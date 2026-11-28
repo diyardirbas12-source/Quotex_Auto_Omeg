@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
                         Card(colors = CardDefaults.cardColors(containerColor = panel), shape = RoundedCornerShape(18.dp)) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("DEFAULT STAKE", color = accent, fontSize = 12.sp)
-                                Text("$1.00 USD", fontSize = 26.sp, color = Color.White)
+                                Text("\$1.00 USD", fontSize = 26.sp, color = Color.White)
                                 Text("Display setting only — no trade is placed.", color = Color.LightGray, fontSize = 12.sp)
                             }
                         }
