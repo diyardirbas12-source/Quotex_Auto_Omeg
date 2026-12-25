@@ -45,6 +45,14 @@ final class OhlcResearch {
         }
     }
 
+    static String normalizeQuotexSymbol(String raw) {
+        if(raw==null) throw new IllegalArgumentException("Quotex OTC symbol is required.");
+        String symbol=raw.trim();
+        if(!symbol.matches("(?i)[A-Z0-9]{3,16}_otc"))
+            throw new IllegalArgumentException("Use a Quotex OTC symbol such as EURUSD_otc; other brokers are not allowed.");
+        return symbol.substring(0,symbol.length()-4).toUpperCase(Locale.US)+"_otc";
+    }
+
     static Report downloadQuotexOtcAndTrain(Context context,String apiKey,String symbol) throws Exception {
         if(apiKey==null || apiKey.trim().isEmpty()) throw new IllegalArgumentException("Enter your independent OTC data API key in the app.");
         return downloadOtcSource(context,apiKey,symbol,false);
@@ -57,11 +65,8 @@ final class OhlcResearch {
         LinkedHashSet<String> unique=new LinkedHashSet<>();
         for(String raw:symbols) {
             if(raw==null) continue;
-            String symbol=raw.trim();
-            if(symbol.isEmpty()) continue;
-            if(!symbol.matches("(?i)[A-Z0-9]{3,16}_otc"))
-                throw new IllegalArgumentException("Invalid Quotex OTC symbol: "+symbol);
-            symbol=symbol.substring(0,symbol.length()-4).toUpperCase(Locale.US)+"_otc";
+            if(raw.trim().isEmpty()) continue;
+            String symbol=normalizeQuotexSymbol(raw);
             unique.add(symbol);
         }
         if(unique.isEmpty()) throw new IllegalArgumentException("No valid Quotex OTC symbols.");
@@ -98,9 +103,7 @@ final class OhlcResearch {
     }
 
     private static Report downloadOtcSource(Context context,String apiKey,String symbol,boolean sandbox) throws Exception {
-        if(symbol==null || !symbol.matches("(?i)[A-Z0-9]{3,16}_otc") || symbol.startsWith("po.") ||
-                symbol.startsWith("fx.") || symbol.startsWith("iq.") || symbol.startsWith("bd."))
-            throw new IllegalArgumentException("Use a Quotex OTC symbol such as EURUSD_otc; other brokers are not allowed in this model.");
+        symbol=normalizeQuotexSymbol(symbol);
         String prefix=sandbox?"https://otcfeed.com/v1/sandbox/candles?":"https://otcfeed.com/v1/candles?";
         String url=prefix+"symbol="+java.net.URLEncoder.encode(symbol,"UTF-8")+"&tf=1m&limit=5000";
         HttpURLConnection connection=(HttpURLConnection)new URL(url).openConnection();
