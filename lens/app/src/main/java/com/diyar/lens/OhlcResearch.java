@@ -57,18 +57,20 @@ final class OhlcResearch {
         LinkedHashSet<String> unique=new LinkedHashSet<>();
         for(String raw:symbols) {
             if(raw==null) continue;
-            String symbol=raw.trim().toUpperCase(Locale.US);
+            String symbol=raw.trim();
             if(symbol.isEmpty()) continue;
-            if(!symbol.matches("[A-Z0-9]{3,16}_OTC"))
+            if(!symbol.matches("(?i)[A-Z0-9]{3,16}_otc"))
                 throw new IllegalArgumentException("Invalid Quotex OTC symbol: "+symbol);
+            symbol=symbol.substring(0,symbol.length()-4).toUpperCase(Locale.US)+"_otc";
             unique.add(symbol);
         }
         if(unique.isEmpty()) throw new IllegalArgumentException("No valid Quotex OTC symbols.");
         if(unique.size()>5) throw new IllegalArgumentException("Free plan batch is capped at five symbols per day.");
-        int candles=0,samples=0,trained=0,failed=0;
+        int candles=0,samples=0,trained=0,failed=0,attempted=0;
         StringBuilder report=new StringBuilder("Quotex OTC multi-symbol collection (each pair trained separately)\n");
         report.append("No pooling across assets; symbols keep individual weights and reports.\n\n");
         for(String symbol:unique) {
+            attempted++;
             try {
                 Report r=downloadOtcSource(context,apiKey,symbol,false);
                 candles+=r.bars; samples+=r.samples;
@@ -83,12 +85,12 @@ final class OhlcResearch {
                         message.contains("Daily quota")) break;
             }
         }
-        report.append("TOTAL: ").append(unique.size()).append(" selected • ")
+        report.append("TOTAL: ").append(attempted).append(" attempted of ").append(unique.size()).append(" selected • ")
             .append(trained).append(" models met the research training minimum • ")
             .append(candles).append(" valid candles • ").append(samples)
             .append(" next-candle labels • ").append(failed).append(" failed.\n")
             .append("Pairs are not pooled. A model marked trained has not necessarily shown an out-of-sample edge.");
-        return new BatchReport(report.toString(),unique.size(),trained,candles,samples,failed);
+        return new BatchReport(report.toString(),attempted,trained,candles,samples,failed);
     }
 
     static Report downloadQuotexSandboxAndTrain(Context context,String symbol) throws Exception {
