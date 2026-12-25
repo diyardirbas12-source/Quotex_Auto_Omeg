@@ -28,7 +28,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class Main extends Activity {
-    private static final int CAPTURE=41, OVERLAY=42, NOTIFICATIONS=43, PICK_OHLC=44, SAVE_OTC_ZIP=45, PICK_OTC_ZIP=46;
+    private static final int CAPTURE=41, OVERLAY=42, NOTIFICATIONS=43, PICK_OHLC=44, SAVE_OTC_ZIP=45, PICK_OTC_ZIP=46, PICK_TRAINING=47;
     private LinearLayout content;
     private EditText left,top,right,bottom,interval,offset,threshold,otcApiKeyInput,otcSymbolInput;
     private TextView status,scan,modelStats,researchStats;
@@ -87,7 +87,7 @@ public class Main extends Activity {
         });
         heading.addView(language);
         hero.addView(heading);
-        TextView version=text("VERSION 0.5.7  •  AUTO VISUAL OUTCOMES",9,Color.rgb(135,154,174),true);
+        TextView version=text("VERSION 0.5.8  •  AUTO VISUAL OUTCOMES",9,Color.rgb(135,154,174),true);
         version.setPadding(0,dp(14),0,0);
         hero.addView(version);
         content.addView(hero);
@@ -181,6 +181,9 @@ public class Main extends Activity {
         export.setOnClickListener(v -> exportCsv());
         learning.addView(space(8));
         learning.addView(export);
+        Button importTraining=button(s("استيراد سجل التدريب السابق CSV","IMPORT PREVIOUS TRAINING CSV"),false);
+        importTraining.setOnClickListener(v -> pickTrainingCsv());
+        learning.addView(importTraining);
 
         content.addView(learning);
 
@@ -326,6 +329,8 @@ public class Main extends Activity {
             Toast.makeText(this,s("لم يتم منح إذن التقاط الشاشة","Screen-capture permission was not granted"),Toast.LENGTH_SHORT).show();
         } else if(request==PICK_OHLC && result==RESULT_OK && data!=null && data.getData()!=null) {
             runOhlcImport(data.getData());
+        } else if(request==PICK_TRAINING && result==RESULT_OK && data!=null && data.getData()!=null) {
+            importTrainingCsv(data.getData());
         } else if(request==PICK_OTC_ZIP && result==RESULT_OK && data!=null && data.getData()!=null) {
             runOtcZipImport(data.getData());
         } else if(request==SAVE_OTC_ZIP && result==RESULT_OK && data!=null && data.getData()!=null) {
@@ -362,6 +367,43 @@ public class Main extends Activity {
         Toast.makeText(this,s("تم إرسال التسمية؛ تحقق من الحالة بعد لحظة.","Outcome label submitted; check the status shortly."),
             Toast.LENGTH_SHORT).show();
         ui.postDelayed(this::refreshStatus,700);
+    }
+
+
+    private void pickTrainingCsv() {
+        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("text/*");
+        try { startActivityForResult(pick,PICK_TRAINING); }
+        catch(Exception e) {
+            Toast.makeText(this,s("تعذر فتح منتقي ملفات CSV","Unable to open CSV file picker"),Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void importTrainingCsv(Uri uri) {
+        Toast.makeText(this,s("جارٍ استيراد سجل التدريب السابق…","Importing previous training history…"),Toast.LENGTH_SHORT).show();
+        researchExecutor.execute(() -> {
+            LearningStore importedStore=new LearningStore(this);
+            try {
+                java.io.InputStream input=getContentResolver().openInputStream(uri);
+                if(input==null) throw new java.io.IOException("Cannot open selected CSV");
+                int imported=importedStore.importExportCsv(input);
+                importedStore.close();
+                int trained=CandleModel.train(this);
+                runOnUiThread(() -> {
+                    if(isFinishing() || modelStats==null) return;
+                    refreshStatus();
+                    Toast.makeText(this,s("تم استيراد ","Imported ")+imported+
+                        s(" نتيجة تدريب مكتملة. أُعيد فحص النموذج."," completed outcomes. The model was re-evaluated."),
+                        Toast.LENGTH_LONG).show();
+                });
+            } catch(Exception e) {
+                importedStore.close();
+                String error=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                runOnUiThread(() -> Toast.makeText(this,
+                    s("تعذر استيراد CSV: ","CSV import failed: ")+error,Toast.LENGTH_LONG).show());
+            }
+        });
     }
 
     private void exportCsv() {

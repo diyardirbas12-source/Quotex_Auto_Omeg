@@ -8,6 +8,11 @@ import android.database.sqlite.SQLiteOpenHelper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 
 final class LearningStore extends SQLiteOpenHelper {
     static final class Sample {
@@ -263,6 +268,70 @@ final class LearningStore extends SQLiteOpenHelper {
             if(c.moveToFirst()) s.pending=c.getInt(0);
         }
         return s;
+    }
+
+
+    /** Imports only completed training labels from this app's CSV export.
+     * Weak historical visual rows remain excluded from model training. */
+    synchronized int importExportCsv(InputStream input) throws IOException {
+        if(input==null) throw new IOException("Missing CSV stream");
+        SQLiteDatabase db=getWritableDatabase();
+        int imported=0;
+        db.beginTransaction();
+        try(BufferedReader reader=new BufferedReader(new InputStreamReader(input,StandardCharsets.UTF_8))) {
+            String line=reader.readLine(); // header
+            while((line=reader.readLine())!=null) {
+                try {
+                    int firstComma=line.indexOf(',');
+                    if(firstComma<=0) continue;
+                    long createdAt=Long.parseLong(line.substring(0,firstComma).trim());
+                    int quoteStart=firstComma+1;
+                    while(quoteStart<line.length() && Character.isWhitespace(line.charAt(quoteStart))) quoteStart++;
+                    if(quoteStart>=line.length() || line.charAt(quoteStart)!='"') continue;
+                    int quoteEnd=line.indexOf('"',quoteStart+1);
+                    if(quoteEnd<0) continue;
+                    String packed=line.substring(quoteStart+1,quoteEnd);
+                    String tail=line.substring(quoteEnd+1);
+                    if(tail.startsWith(",")) tail=tail.substring(1);
+                    String[] fields=tail.split(",",-1);
+                    if(fields.length<4 || unpack(packed)==null) continue;
+                    int label=Integer.parseInt(fields[0].trim());
+                    double predicted=Double.parseDouble(fields[1].trim());
+                    int signal=Integer.parseInt(fields[2].trim());
+                    int seconds=Integer.parseInt(fields[3].trim());
+                    String source=fields.length>=5?fields[4].trim():"manual";
+                    if((label!=0 && label!=1) || Double.isNaN(predicted) || Double.isInfinite(predicted) ||
+                            (signal!=0 && signal!=1) || (!"manual".equals(source) && !"auto".equals(source))) continue;
+                    if(seconds<5 || seconds>300) seconds=10;
+                    try(Cursor duplicate=db.rawQuery(
+                            "SELECT 1 FROM samples WHERE created_at=? AND features=? AND label=? AND source=? LIMIT 1",
+                            new String[]{String.valueOf(createdAt),packed,String.valueOf(label),source})) {
+                        if(duplicate.moveToFirst()) continue;
+                    }
+                    ContentValues row=new ContentValues();
+                    row.put("created_at",createdAt);
+                    row.put("features",packed);
+                    row.put("label",label);
+                    row.put("predicted",Math.max(0,Math.min(1,predicted)));
+                    row.put("signal",signal);
+                    row.put("interval_seconds",seconds);
+                    row.put("source",source);
+                    if(db.insert("samples",null,row)!=-1) imported++;
+                } catch(RuntimeException ignored) {
+                    // Ignore malformed rows without aborting valid rows in the file.
+                }
+            }
+            db.execSQL("DELETE FROM samples WHERE source='manual' AND id NOT IN "+
+                "(SELECT id FROM samples WHERE source='manual' ORDER BY id DESC LIMIT ?)",
+                new Object[]{MAX_MANUAL_SAMPLES});
+            db.execSQL("DELETE FROM samples WHERE source='auto' AND id NOT IN "+
+                "(SELECT id FROM samples WHERE source='auto' ORDER BY id DESC LIMIT ?)",
+                new Object[]{MAX_MANUAL_SAMPLES});
+            db.setTransactionSuccessful();
+            return imported;
+        } finally {
+            db.endTransaction();
+        }
     }
 
     synchronized String exportCsv() {

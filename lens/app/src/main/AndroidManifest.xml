@@ -7,7 +7,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Quotex Lens"
+        android:label="Quotex Lens Auto"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
