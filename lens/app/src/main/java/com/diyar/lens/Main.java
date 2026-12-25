@@ -398,6 +398,98 @@ public class Main extends Activity {
         });
     }
 
+
+    private void runQuotexOtcBatchDownload() {
+        String key=otcApiKeyInput.getText().toString().trim();
+        if(key.isEmpty()) {
+            Toast.makeText(this,s("أدخل مفتاح OTCFeed المجاني. لا تدخل كلمة مرور Quotex.",
+                "Enter your free OTCFeed API key. Never enter your Quotex password."),
+                Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] symbols={"EURUSD_otc","GBPUSD_otc","USDJPY_otc","USDPKR_otc","XAUUSD_otc"};
+        researchStats.setText(s("سيتم طلب خمسة رموز متتالية. يحفظ التطبيق بيانات وأوزانًا منفصلة لكل رمز…",
+            "Five symbols will be fetched sequentially. Data and model weights are stored separately for each pair…"));
+        researchExecutor.execute(() -> {
+            try {
+                OhlcResearch.BatchReport report=OhlcResearch.downloadQuotexOtcBatchAndTrain(this,key,symbols);
+                runOnUiThread(() -> {
+                    if(isFinishing() || researchStats==null) return;
+                    researchStats.setText(report.summary);
+                    if(otcApiKeyInput!=null) otcApiKeyInput.setText("");
+                });
+            } catch(Exception e) {
+                final String message=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                runOnUiThread(() -> {
+                    if(isFinishing() || researchStats==null) return;
+                    researchStats.setText(s("فشل جمع بيانات OTC: ","OTC batch collection failed: ")+message);
+                    if(otcApiKeyInput!=null) otcApiKeyInput.setText("");
+                });
+            }
+        });
+    }
+
+    private void exportOtcBatchZip() {
+        Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        create.addCategory(Intent.CATEGORY_OPENABLE);
+        create.setType("application/zip");
+        create.putExtra(Intent.EXTRA_TITLE,"Quotex-OTC-Training.zip");
+        try { startActivityForResult(create,SAVE_OTC_ZIP); }
+        catch(Exception e) {
+            Toast.makeText(this,s("تعذر فتح نافذة حفظ الملف","Unable to open the save dialog"),Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void writeOtcBatchZip(Uri uri) {
+        researchStats.setText(s("جارٍ تجهيز ملفات CSV وتقارير كل زوج…","Preparing CSV files and per-symbol model reports…"));
+        researchExecutor.execute(() -> {
+            String[] symbols={"EURUSD_otc","GBPUSD_otc","USDJPY_otc","USDPKR_otc","XAUUSD_otc"};
+            try {
+                java.io.OutputStream raw=getContentResolver().openOutputStream(uri);
+                if(raw==null) throw new java.io.IOException("Cannot open destination");
+                try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(raw)) {
+                    java.io.File folder=new java.io.File(getFilesDir(),"quotex_otc_training");
+                    StringBuilder index=new StringBuilder("Quotex OTC research export\nPairs are independent; do not pool their labels.\n\n");
+                    for(String symbol:symbols) {
+                        String safe=symbol.toLowerCase(Locale.US);
+                        java.io.File csv=new java.io.File(folder,safe+"_1m.csv");
+                        android.content.SharedPreferences pref=getSharedPreferences("ohlc_research_"+safe,0);
+                        String summary=pref.getString("summary","No model collected for "+symbol);
+                        index.append("===== ").append(symbol).append(" =====\n").append(summary).append("\n\n");
+                        if(csv.isFile()) {
+                            zip.putNextEntry(new java.util.zip.ZipEntry("candles/"+csv.getName()));
+                            try(java.io.InputStream in=new java.io.BufferedInputStream(new java.io.FileInputStream(csv))) {
+                                byte[] buffer=new byte[8192]; int n;
+                                while((n=in.read(buffer))!=-1) zip.write(buffer,0,n);
+                            }
+                            zip.closeEntry();
+                        }
+                        String weights=pref.getString("weights","");
+                        if(!weights.isEmpty()) {
+                            zip.putNextEntry(new java.util.zip.ZipEntry("models/"+safe+"_weights.txt"));
+                            zip.write(weights.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                            zip.closeEntry();
+                        }
+                    }
+                    zip.putNextEntry(new java.util.zip.ZipEntry("reports/index.txt"));
+                    zip.write(index.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    zip.closeEntry();
+                }
+                runOnUiThread(() -> {
+                    if(!isFinishing() && researchStats!=null)
+                        researchStats.setText(s("تم تصدير البيانات والتقارير. افحص أداء كل زوج مقابل خط الأساس.",
+                            "OTC datasets and reports exported. Check each pair against its baseline."));
+                });
+            } catch(Exception e) {
+                final String message=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                runOnUiThread(() -> {
+                    if(!isFinishing() && researchStats!=null)
+                        researchStats.setText(s("فشل تصدير بيانات OTC: ","OTC export failed: ")+message);
+                });
+            }
+        });
+    }
+
     private void runQuotexOtcDownload() {
         String key=otcApiKeyInput.getText().toString().trim();
         String symbol=otcSymbolInput.getText().toString().trim();
