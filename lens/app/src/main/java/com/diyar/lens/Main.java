@@ -415,12 +415,12 @@ public class Main extends Activity {
                 Toast.LENGTH_LONG).show();
             return;
         }
-        String[] symbols={"EURUSD_otc","GBPUSD_otc","USDJPY_otc","USDPKR_otc","XAUUSD_otc"};
-        researchStats.setText(s("سيتم طلب خمسة رموز متتالية. يحفظ التطبيق بيانات وأوزانًا منفصلة لكل رمز…",
-            "Five symbols will be fetched sequentially. Data and model weights are stored separately for each pair…"));
+        String preferred=otcSymbolInput.getText().toString().trim();
+        researchStats.setText(s("سيكتشف التطبيق رموز Quotex OTC المتاحة ويجمع حتى خمسة أزواج، مع إبقاء كل زوج مستقلًا وتراكم شموعه محليًا…",
+            "Discovering available Quotex OTC symbols; collecting up to five pairs separately and accumulating each pair locally…"));
         researchExecutor.execute(() -> {
             try {
-                OhlcResearch.BatchReport report=OhlcResearch.downloadQuotexOtcBatchAndTrain(this,key,symbols);
+                OhlcResearch.BatchReport report=OhlcResearch.discoverAndTrainTopQuotexSymbols(this,key,preferred);
                 runOnUiThread(() -> {
                     if(isFinishing() || researchStats==null) return;
                     researchStats.setText(report.summary);
