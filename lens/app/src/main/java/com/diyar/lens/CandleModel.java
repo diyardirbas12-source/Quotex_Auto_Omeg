@@ -26,7 +26,7 @@ final class CandleModel {
     private static final String READY="ready";
     private static final String COUNT="count";
     private static final int FEATURE_COUNT=8;
-    private static final int MIN_TOTAL=500;
+    private static final int MIN_TOTAL=650;
     private static final int MIN_PER_CLASS=150;
     private CandleModel() {}
 
@@ -68,9 +68,10 @@ final class CandleModel {
 
         // Chronological holdout: the final fifth is never used to fit the
         // validation model. This is more informative than scoring training data.
-        int split=Math.max(1,(int)Math.floor(rows.size()*0.8));
-        List<LearningStore.Sample> training=new ArrayList<>(rows.subList(0,split));
-        List<LearningStore.Sample> holdout=new ArrayList<>(rows.subList(split,rows.size()));
+        int split=Math.max(16,(int)Math.floor(rows.size()*0.8));
+        // Purge eight observations on both sides: adjacent screen features share most of their candle history.
+        List<LearningStore.Sample> training=new ArrayList<>(rows.subList(0,split-8));
+        List<LearningStore.Sample> holdout=new ArrayList<>(rows.subList(Math.min(rows.size(),split+8),rows.size()));
         double[] validationWeights=fit(training);
         int holdoutUp=0,holdoutDown=0;
         for(LearningStore.Sample s:holdout) {
