@@ -10,7 +10,7 @@ A local-only Android screen-analysis prototype for chart observation and manual 
 - Lightweight colored-candle cluster extraction from screen pixels.
 - Eight normalized features describing recent candle direction, momentum, range and sequence.
 - A local SQLite store for cycle samples and manually confirmed outcomes.
-- On-device logistic-regression training after at least 30 labeled samples with at least 8 examples per class.
+- On-device logistic-regression training after at least 100 labeled samples with at least 30 examples per class.
 - A configurable cycle length (5–300 seconds), manual clock offset (±120 seconds), and confidence threshold (55–90%).
 - A pre-cycle notification when the next aligned cycle is five seconds away.
 - Directional hit-rate and Brier-score reporting for calls that passed the confidence threshold.
@@ -24,7 +24,7 @@ A local-only Android screen-analysis prototype for chart observation and manual 
 4. Keep Quotex visible in the captured display and make sure candle colors are distinctly green and red. Color parsing is heuristic and depends on the chart theme.
 5. The cycle timer uses the phone's Unix clock plus the manually configured offset. A broker/server offset must be measured independently; the app cannot discover it from pixels.
 6. Each pre-cycle event adds one pending feature sample. After that monitored candle has fully closed, press **ACTUAL: UP** or **ACTUAL: DOWN** to label the most recently completed pending cycle.
-7. The model remains in collection mode until there are at least 30 labeled samples and at least 8 in each direction. More balanced samples from the same asset, chart theme, zoom and interval are strongly preferable.
+7. The model remains in collection mode until there are at least 100 labeled samples and at least 30 in each direction. More balanced samples from the same asset, chart theme, zoom and interval are strongly preferable.
 8. CSV export is available for inspection and external analysis.
 
 ## Model and accuracy caveats
