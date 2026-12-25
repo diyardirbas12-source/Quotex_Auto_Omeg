@@ -33,9 +33,12 @@ final class CandleModel {
     static Prediction predict(Context context,double[] features,int thresholdPercent) {
         SharedPreferences p=context.getSharedPreferences(PREFS,0);
         int count=p.getInt(COUNT,0);
-        if(features==null || features.length!=FEATURE_COUNT ||
-                !p.getBoolean(READY,false) || !p.getBoolean("validation_qualified",false) || p.getInt("model_version",0)<4 || count<MIN_TOTAL) {
+        if(features==null || features.length!=FEATURE_COUNT || !validFeatures(features) ||
+                p.getInt("model_version",0)<4 || count<MIN_TOTAL) {
             return new Prediction(false,0.5,count,"COLLECTING");
+        }
+        if(!p.getBoolean(READY,false) || !p.getBoolean("validation_qualified",false)) {
+            return new Prediction(false,0.5,count,"NOT_VALIDATED");
         }
         double[] w=readWeights(p);
         if(w==null || !validFeatures(features)) {
