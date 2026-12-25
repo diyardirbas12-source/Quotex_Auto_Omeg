@@ -82,3 +82,6 @@ A successful historical test does not establish a profitable binary-options stra
 - Candles are sorted chronologically, incomplete/forming bars are excluded, OHLC invariants are checked, and model windows crossing gaps are discarded. The report retains data-source provenance.
 - The OTC research model is stored separately from the screen-pixel model and does not issue live signals. A 3-day sample may be insufficient to meet the 2,000-label minimum; in that case no trained research model is marked ready.
 - OTCFeed documentation and free limits: https://otcfeed.com/docs and https://otcfeed.com/free-otc-data-api. OTCFeed states that Quotex does not publish a public OTC API; the service is third-party and its price feed is not an official broker guarantee.
+
+## 0.5.2 — next-candle research estimate
+When OHLC training succeeds, the report also shows a research-only next 1-minute candle estimate based on the last closed candle and the model trained on the earlier chronological partitions. The final 15% remains excluded from the production fit and is used only for the reported untouched test. This estimate uses delayed historical data on the free OTC plan; it is not a live Quotex signal and does not establish an edge.
