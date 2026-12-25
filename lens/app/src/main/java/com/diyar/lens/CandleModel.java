@@ -7,8 +7,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Small, local logistic-regression model. It deliberately refuses to produce
- * a directional call until the user has supplied a minimum balanced set of completed outcomes.
+ * Small, local logistic-regression model. It trains from completed manual labels
+ * and high-quality automatic visual outcome estimates. It excludes weak historical
+ * pseudo-labels and issues no direction unless the balanced sample and holdout gates pass.
+ * Automatic labels are still visual estimates, not broker-verified OHLC.
  */
 final class CandleModel {
     static final class Prediction {
@@ -26,6 +28,7 @@ final class CandleModel {
     private static final String READY="ready";
     private static final String COUNT="count";
     private static final int FEATURE_COUNT=8;
+    private static final int MODEL_VERSION=6;
     private static final int MIN_TOTAL=650;
     private static final int MIN_PER_CLASS=150;
     private CandleModel() {}
@@ -33,17 +36,17 @@ final class CandleModel {
     static Prediction predict(Context context,double[] features,int thresholdPercent) {
         SharedPreferences p=context.getSharedPreferences(PREFS,0);
         int count=p.getInt(COUNT,0);
-        if(p.getInt("model_version",0)<5) {
+        if(p.getInt("model_version",0)<MODEL_VERSION) {
             LearningStore store=new LearningStore(context);
-            try { count=store.stats().total; }
+            try { count=store.stats().trainingTotal; }
             finally { store.close(); }
             p.edit().putBoolean(READY,false).putBoolean("validation_qualified",false)
-                .remove(WEIGHTS).putInt(COUNT,count).putInt("model_version",5)
+                .remove(WEIGHTS).putInt(COUNT,count).putInt("model_version",MODEL_VERSION)
                 .putBoolean("validation_available",false).apply();
             return new Prediction(false,0.5,count,count<MIN_TOTAL?"COLLECTING":"NOT_VALIDATED");
         }
         if(features==null || features.length!=FEATURE_COUNT || !validFeatures(features) ||
-                p.getInt("model_version",0)<5 || count<MIN_TOTAL) {
+                p.getInt("model_version",0)<MODEL_VERSION || count<MIN_TOTAL) {
             return new Prediction(false,0.5,count,"COLLECTING");
         }
         if(!p.getBoolean(READY,false) || !p.getBoolean("validation_qualified",false)) {
@@ -74,7 +77,7 @@ final class CandleModel {
         if(rows.size()<MIN_TOTAL || up<MIN_PER_CLASS || down<MIN_PER_CLASS) {
             prefs.edit().putBoolean(READY,false).putBoolean("validation_qualified",false)
                 .remove(WEIGHTS).putInt(COUNT,rows.size()).putBoolean("validation_available",false)
-                .putInt("model_version",5).apply();
+                .putInt("model_version",MODEL_VERSION).apply();
             return rows.size();
         }
 
@@ -124,7 +127,7 @@ final class CandleModel {
         // Production model is fitted on all available samples after evaluation.
         if(!validationAvailable || !prefs.getBoolean("validation_qualified",false)) {
             prefs.edit().putBoolean(READY,false).putBoolean("validation_qualified",false)
-                .remove(WEIGHTS).putInt("model_version",5).apply();
+                .remove(WEIGHTS).putInt("model_version",MODEL_VERSION).apply();
             return rows.size();
         }
         double[] productionWeights=fit(rows);
@@ -139,7 +142,7 @@ final class CandleModel {
         }
         prefs.edit().putString(WEIGHTS,packed.toString())
             .putBoolean(READY,true).putBoolean("validation_qualified",true).putInt(COUNT,rows.size())
-            .putInt("model_version",5).apply();
+            .putInt("model_version",MODEL_VERSION).apply();
         return rows.size();
     }
 
