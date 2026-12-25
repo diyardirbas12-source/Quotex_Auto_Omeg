@@ -48,6 +48,7 @@ public class Monitor extends Service {
     private WindowManager windowManager;
     private TextView overlay;
     private WindowManager.LayoutParams overlayParams;
+    private LearningStore learningStore;
     private volatile double[] latestFeatures;
     private volatile String latestDetail="Waiting for first chart frame";
     private volatile String latestPrediction="No prediction yet";
@@ -91,6 +92,8 @@ public class Monitor extends Service {
     };
 
     @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override public void onCreate() { super.onCreate(); learningStore=new LearningStore(this); }
 
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
         currentStartId=startId;
@@ -172,7 +175,7 @@ public class Monitor extends Service {
             } else {
                 CandleModel.Prediction prediction=CandleModel.predict(this,result.features,p.getInt("threshold",62));
                 if(!prediction.ready) {
-                    latestPrediction="Learning phase: "+prediction.samples+"/30 labeled samples; no prediction";
+                    latestPrediction="Learning phase: "+prediction.samples+"/100 labeled samples; no prediction";
                 } else {
                     int confidence=(int)Math.round(Math.max(prediction.pUp,1.0-prediction.pUp)*100.0);
                     if("UP".equals(prediction.label))
@@ -205,9 +208,9 @@ public class Monitor extends Service {
                 else if("DOWN".equals(p.label)) message="Model bias DOWN • P(up) "+Math.round(p.pUp*100)+"%. Experimental only.";
                 else message="WAIT • model confidence below your threshold. No call.";
             } else {
-                message="Model is untrained ("+p.samples+"/30 labeled examples). No call.";
+                message="Model is untrained ("+p.samples+"/100 labeled examples). No call.";
             }
-            new LearningStore(this).addPending(features,pUp,p.ready && !"WAIT".equals(p.label),boundary+seconds*1000L);
+            learningStore.addPending(features,pUp,p.ready && !"WAIT".equals(p.label),boundary+seconds*1000L);
         }
         latestPrediction=message;
         String alertTitle="Quotex Lens • 5-second pre-alert";
@@ -221,8 +224,7 @@ public class Monitor extends Service {
         if(label!=0 && label!=1) return;
         android.content.SharedPreferences prefs=getSharedPreferences("bounds",0);
         long adjustedNow=System.currentTimeMillis()+prefs.getInt("offset",0);
-        LearningStore store=new LearningStore(this);
-        LearningStore.Pending pending=store.takeLatestEligible(adjustedNow);
+        LearningStore.Pending pending=learningStore.takeLatestEligible(adjustedNow);
         if(pending==null) {
             getSharedPreferences("lens_runtime",0).edit()
                 .putString("status","No completed cycle awaiting a label")
@@ -231,9 +233,9 @@ public class Monitor extends Service {
             return;
         }
         int seconds=prefs.getInt("interval",10);
-        store.add(pending.features,label,pending.predicted,pending.signal,seconds);
+        learningStore.add(pending.features,label,pending.predicted,pending.signal,seconds);
         int total=CandleModel.train(this);
-        LearningStore.Stats stats=store.stats();
+        LearningStore.Stats stats=learningStore.stats();
         String state="Saved actual outcome "+(label==1?"UP":"DOWN")+
             " • "+stats.total+" labeled • "+stats.pending+" pending";
         getSharedPreferences("lens_runtime",0).edit().putString("status","Training data updated")
@@ -347,6 +349,7 @@ public class Monitor extends Service {
         if(reader!=null) { try { reader.setOnImageAvailableListener(null,null); reader.close(); } catch(Exception ignored) {} reader=null; }
         if(projection!=null) { try { projection.stop(); } catch(Exception ignored) {} projection=null; }
         if(captureThread!=null) { captureThread.quitSafely(); captureThread=null; }
+        if(learningStore!=null) { learningStore.close(); learningStore=null; }
         getSharedPreferences("lens_runtime",0).edit().putString("status","Monitor stopped")
             .putString("countdown","").apply();
         stopForeground(true);
