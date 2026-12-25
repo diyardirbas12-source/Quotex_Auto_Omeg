@@ -75,7 +75,7 @@ final class CandleModel {
         for(LearningStore.Sample s:holdout) {
             if(s.label==1) holdoutUp++; else holdoutDown++;
         }
-        boolean validationAvailable=validationWeights!=null && holdout.size()>=10 &&
+        boolean validationAvailable=storeVisualCount(context)==0 && validationWeights!=null && holdout.size()>=10 &&
             holdoutUp>=3 && holdoutDown>=3;
         if(validationAvailable) {
             int correct=0,baseline=Math.max(holdoutUp,holdoutDown);
@@ -115,6 +115,11 @@ final class CandleModel {
             .putBoolean(READY,true).putInt(COUNT,rows.size())
             .putInt("model_version",2).apply();
         return rows.size();
+    }
+
+    private static int storeVisualCount(Context context) {
+        LearningStore store=new LearningStore(context);
+        try { return store.stats().visual; } finally { store.close(); }
     }
 
     private static double[] fit(List<LearningStore.Sample> rows) {
