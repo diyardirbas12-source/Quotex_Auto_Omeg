@@ -28,7 +28,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class Main extends Activity {
-    private static final int CAPTURE=41, OVERLAY=42, NOTIFICATIONS=43, PICK_OHLC=44, SAVE_OTC_ZIP=45;
+    private static final int CAPTURE=41, OVERLAY=42, NOTIFICATIONS=43, PICK_OHLC=44, SAVE_OTC_ZIP=45, PICK_OTC_ZIP=46;
     private LinearLayout content;
     private EditText left,top,right,bottom,interval,offset,threshold,otcApiKeyInput,otcSymbolInput;
     private TextView status,scan,modelStats,researchStats;
@@ -87,7 +87,7 @@ public class Main extends Activity {
         });
         heading.addView(language);
         hero.addView(heading);
-        TextView version=text("VERSION 0.5.4  •  MULTI-ASSET OTC RESEARCH",9,Color.rgb(135,154,174),true);
+        TextView version=text("VERSION 0.5.5  •  CUMULATIVE OTC RESEARCH",9,Color.rgb(135,154,174),true);
         version.setPadding(0,dp(14),0,0);
         hero.addView(version);
         content.addView(hero);
@@ -230,6 +230,9 @@ public class Main extends Activity {
         Button exportOtc=button(s("تصدير بيانات OTC والنماذج ZIP","EXPORT OTC DATA + MODELS ZIP"),false);
         exportOtc.setOnClickListener(v -> exportOtcBatchZip());
         ohlc.addView(exportOtc);
+        Button importOtcZip=button(s("استيراد ZIP لعدة أزواج OTC وإعادة التدريب","IMPORT MULTI-PAIR OTC ZIP + RETRAIN"),false);
+        importOtcZip.setOnClickListener(v -> pickOtcZip());
+        ohlc.addView(importOtcZip);
         Button otcSandbox=button(s("تجربة عينة OTC عامة دون مفتاح (Sandbox)","TRAIN PUBLIC OTC SANDBOX SAMPLE (NO KEY)"),false);
         otcSandbox.setOnClickListener(v -> runQuotexSandboxDownload());
         ohlc.addView(otcSandbox);
@@ -323,6 +326,8 @@ public class Main extends Activity {
             Toast.makeText(this,s("لم يتم منح إذن التقاط الشاشة","Screen-capture permission was not granted"),Toast.LENGTH_SHORT).show();
         } else if(request==PICK_OHLC && result==RESULT_OK && data!=null && data.getData()!=null) {
             runOhlcImport(data.getData());
+        } else if(request==PICK_OTC_ZIP && result==RESULT_OK && data!=null && data.getData()!=null) {
+            runOtcZipImport(data.getData());
         } else if(request==SAVE_OTC_ZIP && result==RESULT_OK && data!=null && data.getData()!=null) {
             writeOtcBatchZip(data.getData());
         }
@@ -437,6 +442,37 @@ public class Main extends Activity {
         });
     }
 
+
+    private void pickOtcZip() {
+        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("application/zip");
+        try { startActivityForResult(pick,PICK_OTC_ZIP); }
+        catch(Exception e) { Toast.makeText(this,s("تعذر فتح منتقي ملفات ZIP","Unable to open ZIP file picker"),Toast.LENGTH_LONG).show(); }
+    }
+
+    private void runOtcZipImport(Uri uri) {
+        researchStats.setText(s("جارٍ التحقق من مصدر الحزمة ودمج كل زوج على حدة ثم إعادة التدريب…",
+            "Verifying package provenance, merging each pair separately, and retraining…"));
+        researchExecutor.execute(() -> {
+            try {
+                java.io.InputStream input=getContentResolver().openInputStream(uri);
+                if(input==null) throw new java.io.IOException("Cannot open selected ZIP");
+                OhlcResearch.BatchReport report=OhlcResearch.importQuotexPairScanZip(this,input);
+                runOnUiThread(() -> {
+                    if(isFinishing() || researchStats==null) return;
+                    researchStats.setText(report.summary);
+                });
+            } catch(Exception e) {
+                final String message=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                runOnUiThread(() -> {
+                    if(isFinishing() || researchStats==null) return;
+                    researchStats.setText(s("رفض استيراد حزمة OTC: ","OTC ZIP import rejected: ")+message);
+                });
+            }
+        });
+    }
+
     private void exportOtcBatchZip() {
         Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT);
         create.addCategory(Intent.CATEGORY_OPENABLE);
@@ -451,16 +487,18 @@ public class Main extends Activity {
     private void writeOtcBatchZip(Uri uri) {
         researchStats.setText(s("جارٍ تجهيز ملفات CSV وتقارير كل زوج…","Preparing CSV files and per-symbol model reports…"));
         researchExecutor.execute(() -> {
-            String[] symbols={"EURUSD_otc","GBPUSD_otc","USDJPY_otc","USDPKR_otc","XAUUSD_otc"};
             try {
+                java.io.File folder=new java.io.File(getFilesDir(),"quotex_otc_training");
+                java.io.File[] files=folder.listFiles((dir,name)->name.endsWith("_1m.csv") && !name.contains("_sandbox"));
+                if(files==null) files=new java.io.File[0];
+                java.util.Arrays.sort(files,java.util.Comparator.comparing(java.io.File::getName));
                 java.io.OutputStream raw=getContentResolver().openOutputStream(uri);
                 if(raw==null) throw new java.io.IOException("Cannot open destination");
                 try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(raw)) {
-                    java.io.File folder=new java.io.File(getFilesDir(),"quotex_otc_training");
-                    StringBuilder index=new StringBuilder("Quotex OTC research export\nPairs are independent; do not pool their labels.\n\n");
-                    for(String symbol:symbols) {
-                        String safe=symbol.toLowerCase(Locale.US);
-                        java.io.File csv=new java.io.File(folder,safe+"_1m.csv");
+                    StringBuilder index=new StringBuilder("Quotex OTC research export\\nPairs are independent; do not pool their labels.\\n\\n");
+                    for(java.io.File csv:files) {
+                        String safe=csv.getName().substring(0,csv.getName().length()-"_1m.csv".length());
+                        String symbol=safe.toUpperCase(Locale.US);
                         android.content.SharedPreferences pref=getSharedPreferences("ohlc_research_"+safe,0);
                         String summary=pref.getString("summary","No model collected for "+symbol);
                         index.append("===== ").append(symbol).append(" =====\n").append(summary).append("\n\n");
