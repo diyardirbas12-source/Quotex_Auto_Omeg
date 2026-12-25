@@ -84,7 +84,7 @@ public class Main extends Activity {
         });
         heading.addView(language);
         hero.addView(heading);
-        TextView version=text("VERSION 0.3.0  •  ON-DEVICE ONLY",9,Color.rgb(135,154,174),true);
+        TextView version=text("VERSION 0.3.1  •  ON-DEVICE ONLY",9,Color.rgb(135,154,174),true);
         version.setPadding(0,dp(14),0,0);
         hero.addView(version);
         content.addView(hero);

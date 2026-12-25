@@ -34,7 +34,7 @@ final class CandleModel {
         SharedPreferences p=context.getSharedPreferences(PREFS,0);
         int count=p.getInt(COUNT,0);
         if(features==null || features.length!=FEATURE_COUNT ||
-                !p.getBoolean(READY,false) || count<MIN_TOTAL) {
+                !p.getBoolean(READY,false) || p.getInt("model_version",0)<2 || count<MIN_TOTAL) {
             return new Prediction(false,0.5,count,"COLLECTING");
         }
         double[] w=readWeights(p);

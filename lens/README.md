@@ -1,4 +1,4 @@
-# Quotex Lens for Android — 0.3.0
+# Quotex Lens for Android — 0.3.1
 
 A local-only Android screen-analysis and manual-learning prototype. It observes a user-selected chart rectangle after explicit Android screen-capture consent.
 
@@ -8,6 +8,7 @@ A local-only Android screen-analysis and manual-learning prototype. It observes 
 - Improved red/green candle-pixel classification using channel contrast and adaptive sampling.
 - Visual quality estimate and relative support/resistance zones derived from repeated candle-extreme pixels.
 - Eight bounded features retained for compatibility with the current local learning database.
+- Frame-to-frame candle-group association records visual continuity and requires two consistent frames before a pre-cycle call is considered. It tracks pixel groups by horizontal position; it does not identify a real market candle.
 - Stale-frame protection: a pre-cycle alert is suppressed when the latest usable chart frame is older than three seconds.
 - Cycle timing extracted into a tested helper; a manual “sync at candle close” action aligns to the nearest local cycle boundary.
 - Balanced-class logistic regression with regularization and bounded training-set size.
@@ -37,12 +38,13 @@ The cycle is aligned to the device Unix clock plus the configured offset. The sy
 - Support/resistance values are percentages within the selected screen rectangle, not financial price levels.
 - The model sees only eight visual features. It is not a neural network and has not been validated on broad multi-asset market data.
 - The chronological holdout is a small internal check, not a fully independent market study. Live-call hit rate and Brier score depend on correct manual labels and the calls actually stored.
+- Frame association can fail during chart scrolling or layout changes; it is a visual-stability check, not OHLC reconstruction.
 - Device clock drift, delayed taps, app throttling, screen changes and broker UI updates can affect synchronization.
 - The app does not connect to Quotex APIs, read credentials, click the broker UI, execute trades or manage money. It should not be used as a guarantee or as a basis for risking funds.
 
 ## Install and use
 
-1. Download the QuotexLens-0.3.0-debug artifact from the latest successful GitHub Actions run on the quotex-lens-build branch.
+1. Download the QuotexLens-0.3.1-debug artifact from the latest successful GitHub Actions run on the quotex-lens-build branch.
 2. Install on Android 8.0 or later.
 3. Set the percentage rectangle around the visible chart and save.
 4. Grant overlay permission and approve screen capture when prompted.

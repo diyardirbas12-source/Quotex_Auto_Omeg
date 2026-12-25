@@ -49,6 +49,9 @@ public class Monitor extends Service {
     private TextView overlay;
     private WindowManager.LayoutParams overlayParams;
     private LearningStore learningStore;
+    private final CandleTracker candleTracker=new CandleTracker();
+    private volatile int latestStableFrames=0;
+    private volatile double latestFrameStability=0;
     private volatile double[] latestFeatures;
     private volatile String latestDetail="Waiting for first chart frame";
     private volatile String latestPrediction="No prediction yet";
@@ -171,24 +174,36 @@ public class Monitor extends Service {
             latestFeatures=result.features;
             latestDetail=result.detail;
             if(result.features==null) {
+                candleTracker.reset();
+                latestStableFrames=0;
+                latestFrameStability=0;
+                lastGoodFrameAt=0L;
                 latestPrediction="No model output — adjust chart area or wait for at least 4 candles";
             } else {
+                CandleTracker.Snapshot tracking=candleTracker.update(result.candles,image.getWidth());
+                latestStableFrames=tracking.stableFrames;
+                latestFrameStability=tracking.stability;
                 lastGoodFrameAt=now;
                 String levels="";
                 if(result.supportPercent>=0) levels+=" • S "+result.supportPercent+"%";
                 if(result.resistancePercent>=0) levels+=" • R "+result.resistancePercent+"%";
-                latestDetail=result.detail+levels;
-                CandleModel.Prediction prediction=CandleModel.predict(this,result.features,p.getInt("threshold",62));
-                if(!prediction.ready) {
-                    latestPrediction="Learning phase: "+prediction.samples+"/100 labeled samples; no prediction";
+                latestDetail=result.detail+levels+" • frame match "+
+                    Math.round(tracking.stability*100)+"% ("+tracking.stableFrames+" stable)";
+                if(tracking.stableFrames<2) {
+                    latestPrediction="Stabilizing chart track — waiting for a second consistent frame";
                 } else {
-                    int confidence=(int)Math.round(Math.max(prediction.pUp,1.0-prediction.pUp)*100.0);
-                    if("UP".equals(prediction.label))
-                        latestPrediction="Model bias: UP • P(up) "+Math.round(prediction.pUp*100)+"% • confidence "+confidence+"%";
-                    else if("DOWN".equals(prediction.label))
-                        latestPrediction="Model bias: DOWN • P(up) "+Math.round(prediction.pUp*100)+"% • confidence "+confidence+"%";
-                    else
-                        latestPrediction="WAIT • P(up) "+Math.round(prediction.pUp*100)+"% • below confidence threshold";
+                    CandleModel.Prediction prediction=CandleModel.predict(this,result.features,p.getInt("threshold",62));
+                    if(!prediction.ready) {
+                        latestPrediction="Learning phase: "+prediction.samples+"/100 labeled samples; no prediction";
+                    } else {
+                        int confidence=(int)Math.round(Math.max(prediction.pUp,1.0-prediction.pUp)*100.0);
+                        if("UP".equals(prediction.label))
+                            latestPrediction="Model bias: UP • P(up) "+Math.round(prediction.pUp*100)+"% • confidence "+confidence+"%";
+                        else if("DOWN".equals(prediction.label))
+                            latestPrediction="Model bias: DOWN • P(up) "+Math.round(prediction.pUp*100)+"% • confidence "+confidence+"%";
+                        else
+                            latestPrediction="WAIT • P(up) "+Math.round(prediction.pUp*100)+"% • below confidence threshold";
+                    }
                 }
             }
         } catch(Exception e) {
@@ -203,12 +218,12 @@ public class Monitor extends Service {
         android.content.SharedPreferences prefs=getSharedPreferences("bounds",0);
         String message;
         double pUp=0.5;
-        boolean frameFresh=features!=null && lastGoodFrameAt>0L &&
+        boolean frameFresh=features!=null && latestStableFrames>=2 && lastGoodFrameAt>0L &&
             SystemClock.elapsedRealtime()-lastGoodFrameAt<=3000L;
         if(!frameFresh) {
-            message=features==null
-                ?"No usable candle series. Check chart calibration; no call generated."
-                :"Chart frame is stale. No call generated; check screen capture.";
+            if(features==null) message="No usable candle series. Check chart calibration; no call generated.";
+            else if(latestStableFrames<2) message="Chart tracking is not stable yet. No call generated.";
+            else message="Chart frame is stale. No call generated; check screen capture.";
         } else {
             CandleModel.Prediction p=CandleModel.predict(this,features,prefs.getInt("threshold",62));
             if(p.ready) {
@@ -358,6 +373,9 @@ public class Monitor extends Service {
         if(reader!=null) { try { reader.setOnImageAvailableListener(null,null); reader.close(); } catch(Exception ignored) {} reader=null; }
         if(projection!=null) { try { projection.stop(); } catch(Exception ignored) {} projection=null; }
         if(captureThread!=null) { captureThread.quitSafely(); captureThread=null; }
+        candleTracker.reset();
+        latestStableFrames=0;
+        latestFrameStability=0;
         if(learningStore!=null) { learningStore.close(); learningStore=null; }
         getSharedPreferences("lens_runtime",0).edit().putString("status","Monitor stopped")
             .putString("countdown","").apply();
