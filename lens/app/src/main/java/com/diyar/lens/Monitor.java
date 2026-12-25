@@ -207,7 +207,7 @@ public class Monitor extends Service {
             } else {
                 message="Model is untrained ("+p.samples+"/30 labeled examples). No call.";
             }
-            new LearningStore(this).addPending(features,pUp,boundary+seconds*1000L);
+            new LearningStore(this).addPending(features,pUp,p.ready && !"WAIT".equals(p.label),boundary+seconds*1000L);
         }
         latestPrediction=message;
         String alertTitle="Quotex Lens • 5-second pre-alert";
@@ -222,7 +222,7 @@ public class Monitor extends Service {
         android.content.SharedPreferences prefs=getSharedPreferences("bounds",0);
         long adjustedNow=System.currentTimeMillis()+prefs.getInt("offset",0);
         LearningStore store=new LearningStore(this);
-        LearningStore.Pending pending=store.takeOldestEligible(adjustedNow);
+        LearningStore.Pending pending=store.takeLatestEligible(adjustedNow);
         if(pending==null) {
             getSharedPreferences("lens_runtime",0).edit()
                 .putString("status","No completed cycle awaiting a label")
@@ -231,13 +231,13 @@ public class Monitor extends Service {
             return;
         }
         int seconds=prefs.getInt("interval",10);
-        store.add(pending.features,label,pending.predicted,seconds);
+        store.add(pending.features,label,pending.predicted,pending.signal,seconds);
         int total=CandleModel.train(this);
         LearningStore.Stats stats=store.stats();
         String state="Saved actual outcome "+(label==1?"UP":"DOWN")+
             " • "+stats.total+" labeled • "+stats.pending+" pending";
         getSharedPreferences("lens_runtime",0).edit().putString("status","Training data updated")
-            .putString("detail",state)
+            .putString("detail",state+" • hit rate "+(stats.predictions==0?"—":Math.round(stats.accuracy*100)+"%")+" • Brier "+(stats.predictions==0?"—":String.format(Locale.US,"%.3f",stats.brier)))
             .putString("prediction",stats.total>=30?"Model training refreshed":"Model needs at least 30 balanced examples").apply();
         postAlert("Quotex Lens • outcome saved",state);
     }
@@ -259,7 +259,7 @@ public class Monitor extends Service {
             .setContentTitle("Quotex Lens running")
             .setContentText(text)
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .addAction(new Notification.Action.Builder(null,"Stop",stop).build());
+            .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this,android.R.drawable.ic_media_pause),"Stop",stop).build());
         return b.build();
     }
 
