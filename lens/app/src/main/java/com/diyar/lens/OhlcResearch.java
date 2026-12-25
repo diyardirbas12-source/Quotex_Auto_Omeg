@@ -506,7 +506,9 @@ final class OhlcResearch {
         int testStart=Math.min(used,valBoundary+8);
         Model validation=fit(x,y,0,trainEnd);
         Metrics validationMetrics=evaluate(validation,x,y,validationStart,valBoundary);
-        Metrics test=evaluate(validation,x,y,testStart,used);
+        // Final test model may use the entire pre-test history, but no test label.
+        Model testModel=fit(x,y,0,Math.max(trainEnd,valBoundary-8));
+        Metrics test=evaluate(testModel,x,y,testStart,used);
         // After scoring the untouched final partition, refit research weights on all
         // historical labels so no usable historical row is left out of the final artifact.
         // The reported final test remains the pre-refit benchmark.
