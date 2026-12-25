@@ -59,7 +59,6 @@ public class Monitor extends Service {
     private final ExecutorService automaticTrainingExecutor=Executors.newSingleThreadExecutor();
     private final AtomicBoolean automaticTrainingQueued=new AtomicBoolean(false);
     private long verifierPendingId=-1L;
-    private int lastAutoLabeledCandleX=-1;
     private volatile String latestAutoStatus="";
     private volatile int latestStableFrames=0;
     private long lastHistoryScan=0L;
@@ -388,22 +387,12 @@ public class Monitor extends Service {
             return;
         }
         CandleAnalyzer.Candle candidate=result.candles.get(result.candles.size()-2);
-        CandleAnalyzer.Candle previous=result.candles.get(result.candles.size()-3);
-        int candleSpacing=Math.abs(candidate.x-previous.x);
-        int reuseTolerance=Math.max(4,candleSpacing/2);
-        // Do not count the same visible candle again on each short monitoring cycle.
-        if(lastAutoLabeledCandleX>=0 &&
-                Math.abs(candidate.x-lastAutoLabeledCandleX)<reuseTolerance) {
-            autoOutcomeVerifier.reset();
-            return;
-        }
         int label=autoOutcomeVerifier.observe(candidate.direction,candidate.x,
             tracking.stableFrames,tracking.stability,result.quality,elapsedNow,
             Math.max(8,screenWidth/80));
         if(label<0) return;
 
         if(learningStore.completeAutoOutcome(pending,label)) {
-            lastAutoLabeledCandleX=candidate.x;
             learningStore.labelLiveBiasSnapshot(pending.cycleEnd,label,"visual_auto");
             LearningStore.Stats stats=learningStore.stats();
             latestAutoStatus=" • training pool "+stats.trainingTotal+"/650";
