@@ -46,7 +46,9 @@ final class OhlcResearch {
     }
 
     private static Report downloadOtcSource(Context context,String apiKey,String symbol,boolean sandbox) throws Exception {
-        if(symbol==null || !symbol.matches("[A-Za-z0-9._-]{3,40}")) throw new IllegalArgumentException("Invalid OTC symbol");
+        if(symbol==null || !symbol.matches("(?i)[A-Z0-9]{3,16}_otc") || symbol.startsWith("po.") ||
+                symbol.startsWith("fx.") || symbol.startsWith("iq.") || symbol.startsWith("bd."))
+            throw new IllegalArgumentException("Use a Quotex OTC symbol such as EURUSD_otc; other brokers are not allowed in this model.");
         String prefix=sandbox?"https://otcfeed.com/v1/sandbox/candles?":"https://otcfeed.com/v1/candles?";
         String url=prefix+"symbol="+java.net.URLEncoder.encode(symbol,"UTF-8")+"&tf=1m&limit=5000";
         HttpURLConnection connection=(HttpURLConnection)new URL(url).openConnection();
@@ -72,6 +74,10 @@ final class OhlcResearch {
                 throw new IOException("OTC provider error: "+root.optString("error","HTTP "+code)+
                     " "+root.optString("code",""));
             }
+            String returnedSymbol=root.optString("symbol",symbol);
+            if(!symbol.equalsIgnoreCase(returnedSymbol)) throw new IOException("Provider symbol mismatch: "+returnedSymbol);
+            String returnedBroker=root.optString("broker","quotex");
+            if(!"quotex".equalsIgnoreCase(returnedBroker)) throw new IOException("Rejected non-Quotex source: "+returnedBroker);
             JSONArray candles=root.optJSONArray("candles");
             if(candles==null || candles.length()==0) throw new IOException("Provider returned no candles for "+symbol);
             TreeMap<Long,JSONObject> ordered=new TreeMap<>();
