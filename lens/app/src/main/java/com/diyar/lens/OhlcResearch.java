@@ -276,8 +276,10 @@ final class OhlcResearch {
         Model validation=fit(x,y,0,trainEnd);
         Metrics validationMetrics=evaluate(validation,x,y,trainEnd,valEnd);
         Metrics test=evaluate(validation,x,y,valEnd,used);
-        // Final research model may use train+validation only after the final 15% test is scored.
-        Model production=fit(x,y,0,valEnd);
+        // After scoring the untouched final partition, refit research weights on all
+        // historical labels so no usable historical row is left out of the final artifact.
+        // The reported final test remains the pre-refit benchmark.
+        Model production=fit(x,y,0,used);
         int testUp=0,testDown=0;
         for(int i=valEnd;i<used;i++) if(y[i]==1) testUp++; else testDown++;
         String packed=pack(production);
@@ -294,7 +296,7 @@ final class OhlcResearch {
             "This research model is not connected to live screen predictions.",
             b.n,b.skipped,b.first,b.last,used,up,down,
             validationMetrics.accuracy*100,validationMetrics.brier,
-            test.accuracy*100,test.baseline*100,test.brier,test.n,testUp,testDown);
+            test.accuracy*100,test.baseline*100,test.brier,test.n,testUp,testDown,used);
         text += "\\nLatest closed candle: "+b.last+
             " | next 1m research estimate: "+nextDirection+
             " | raw model P(UP): "+String.format(Locale.US,"%.1f%%",nextUp*100.0)+
