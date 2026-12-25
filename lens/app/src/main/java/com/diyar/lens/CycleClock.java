@@ -19,6 +19,12 @@ final class CycleClock {
             - (deviceTimeMillis + offsetMillis);
     }
 
+    /** True only while still before the next candle boundary and inside its lead window. */
+    static boolean isPreAlertDue(long adjustedNow,long boundary,long leadMillis) {
+        long remaining=boundary-adjustedNow;
+        return leadMillis>0 && remaining>0 && remaining<=leadMillis;
+    }
+
     /**
      * Call this at the exact visible candle-close instant. It aligns the
      * nearest epoch-based boundary to the observed close. It cannot discover

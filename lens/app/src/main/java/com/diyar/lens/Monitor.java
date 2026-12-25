@@ -34,7 +34,7 @@ public class Monitor extends Service {
     static final String ACTION_STOP="com.diyar.lens.STOP_MONITOR";
 
     private static final String CHANNEL_MONITOR="lens_monitor";
-    private static final String CHANNEL_ALERTS="lens_alerts";
+    private static final String CHANNEL_ALERTS="lens_alerts_5s_v2";
     private static final int NOTIFICATION_ID=701;
     private static final int ALERT_ID=702;
 
@@ -61,6 +61,8 @@ public class Monitor extends Service {
     private volatile String latestPrediction="No prediction yet";
     private long lastFrameAt=0L;
     private volatile long lastGoodFrameAt=0L;
+    private volatile double latestFrameQuality=0.0;
+    private volatile int latestCandleCount=0;
     private long lastAlertBoundary=Long.MIN_VALUE;
     private int screenWidth,screenHeight,densityDpi;
     private int currentStartId;
@@ -78,7 +80,7 @@ public class Monitor extends Service {
                 long boundary=CycleClock.nextBoundary(deviceNow,seconds,offset);
                 long remaining=boundary-adjusted;
 
-                if(boundary!=lastAlertBoundary && remaining<=5000L) {
+                if(boundary!=lastAlertBoundary && CycleClock.isPreAlertDue(adjusted,boundary,5000L)) {
                     lastAlertBoundary=boundary;
                     sendPreCycleAlert(boundary,seconds,adjusted);
                 }
@@ -94,7 +96,7 @@ public class Monitor extends Service {
             } catch(Exception e) {
                 latestDetail="Timing monitor error: "+e.getClass().getSimpleName();
             }
-            if(timerHandler!=null) timerHandler.postDelayed(this,200L);
+            if(timerHandler!=null) timerHandler.postDelayed(this,remaining<=6000L?50L:200L);
         }
     };
 
@@ -177,11 +179,15 @@ public class Monitor extends Service {
             CandleAnalyzer.Result result=CandleAnalyzer.analyze(image,x0,y0,x1,y1);
             latestFeatures=result.features;
             latestDetail=result.detail;
+            latestFrameQuality=result.quality;
+            latestCandleCount=result.candles==null?0:result.candles.size();
             if(result.features==null) {
                 candleTracker.reset();
                 autoOutcomeVerifier.reset(); verifierPendingId=-1L;
                 latestStableFrames=0;
                 latestFrameStability=0;
+                latestFrameQuality=0;
+                latestCandleCount=0;
                 lastGoodFrameAt=0L;
                 latestPrediction="No model output — adjust chart area or wait for at least 4 candles";
             } else {
@@ -205,7 +211,7 @@ public class Monitor extends Service {
                 latestDetail=result.detail+levels+" • frame match "+
                     Math.round(tracking.stability*100)+"% ("+tracking.stableFrames+" stable)"+latestAutoStatus;
                 evaluateAutoOutcome(result,tracking,p,now);
-                if(tracking.stableFrames<2) {
+                if(tracking.stableFrames<3) {
                     latestPrediction="Stabilizing chart track — waiting for a second consistent frame";
                 } else {
                     CandleModel.Prediction prediction=CandleModel.predict(this,result.features,p.getInt("threshold",62));
@@ -213,7 +219,7 @@ public class Monitor extends Service {
                         if("NOT_VALIDATED".equals(prediction.label))
                             latestPrediction="Model trained but failed strict independent validation; no signal";
                         else
-                            latestPrediction="Learning phase: "+prediction.samples+"/650 manually verified samples; no prediction";
+                            latestPrediction="Learning phase: "+prediction.samples+"/650 completed outcomes; no prediction";
                     } else {
                         int confidence=(int)Math.round(Math.max(prediction.pUp,1.0-prediction.pUp)*100.0);
                         if("UP".equals(prediction.label))
@@ -235,32 +241,69 @@ public class Monitor extends Service {
     private void sendPreCycleAlert(long boundary,int seconds,long adjustedNow) {
         double[] features=latestFeatures;
         android.content.SharedPreferences prefs=getSharedPreferences("bounds",0);
+        boolean arabic=getSharedPreferences("lens_ui",0).getBoolean("arabic",true);
         String message;
         double pUp=0.5;
-        boolean frameFresh=features!=null && latestStableFrames>=2 && lastGoodFrameAt>0L &&
-            SystemClock.elapsedRealtime()-lastGoodFrameAt<=3000L;
-        if(!frameFresh) {
-            if(features==null) message="No usable candle series. Check chart calibration; no call generated.";
-            else if(latestStableFrames<2) message="Chart tracking is not stable yet. No call generated.";
-            else message="Chart frame is stale. No call generated; check screen capture.";
+        long age=lastGoodFrameAt>0L?SystemClock.elapsedRealtime()-lastGoodFrameAt:Long.MAX_VALUE;
+        String frameFailure=PreSignalGate.frameFailure(
+            features!=null,age,latestStableFrames,latestFrameStability,
+            latestFrameQuality,latestCandleCount);
+        boolean stored=false;
+
+        if(frameFailure!=null) {
+            if("NO_CANDLES".equals(frameFailure))
+                message=arabic?"انتظار (WAIT): لم تُكتشف شموع كافية على رسم Quotex.":"WAIT: not enough visible Quotex candles were detected.";
+            else if("STALE_FRAME".equals(frameFailure))
+                message=arabic?"انتظار (WAIT): صورة الرسم قديمة؛ أبقِ Quotex ظاهرًا.":"WAIT: chart frame is stale; keep Quotex visible.";
+            else if("UNSTABLE_TRACK".equals(frameFailure))
+                message=arabic?"انتظار (WAIT): حركة الشموع غير مستقرة بعد.":"WAIT: candle tracking is not stable yet.";
+            else if("LOW_QUALITY".equals(frameFailure))
+                message=arabic?"انتظار (WAIT): وضوح الشموع أو تطابق الإطارات منخفض.":"WAIT: candle visibility or frame match is too low.";
+            else
+                message=arabic?"انتظار (WAIT): تعذر التحقق من الشموع الحالية.":"WAIT: current candles could not be verified.";
         } else {
             CandleModel.Prediction p=CandleModel.predict(this,features,prefs.getInt("threshold",62));
-            if(p.ready) {
-                pUp=p.pUp;
-                if("UP".equals(p.label)) message="Model bias UP • P(up) "+Math.round(p.pUp*100)+"%. Experimental only.";
-                else if("DOWN".equals(p.label)) message="Model bias DOWN • P(up) "+Math.round(p.pUp*100)+"%. Experimental only.";
-                else message="WAIT • model confidence below your threshold. No call.";
+            PreSignalGate.Decision decision=PreSignalGate.decide(p.ready,p.label);
+            pUp=p.pUp;
+            if("UP".equals(decision.label)) {
+                message=arabic
+                    ? "صعود (UP) • قبل افتتاح شمعة الدقيقة التالية بنحو 5 ثوانٍ • احتمال النموذج "+Math.round(p.pUp*100)+"% • إشارة تجريبية."
+                    : "UP • about 5 seconds before the next 1-minute candle • model P(up) "+Math.round(p.pUp*100)+"% • experimental.";
+            } else if("DOWN".equals(decision.label)) {
+                message=arabic
+                    ? "هبوط (DOWN) • قبل افتتاح شمعة الدقيقة التالية بنحو 5 ثوانٍ • احتمال الصعود "+Math.round(p.pUp*100)+"% • إشارة تجريبية."
+                    : "DOWN • about 5 seconds before the next 1-minute candle • model P(up) "+Math.round(p.pUp*100)+"% • experimental.";
+            } else if("NOT_VALIDATED".equals(p.label)) {
+                message=arabic
+                    ? "انتظار (WAIT): النموذج لم يجتز الاختبار المستقل؛ لن أصدر اتجاهًا غير مؤهل."
+                    : "WAIT: model did not pass independent validation; no unqualified direction is issued.";
+            } else if("COLLECTING".equals(p.label)) {
+                message=arabic
+                    ? "انتظار (WAIT): بيانات التدريب المكتملة "+p.samples+"/650؛ لا توجد إشارة مؤهلة بعد."
+                    : "WAIT: "+p.samples+"/650 completed training outcomes; no qualified signal yet.";
             } else {
-                message="Model is not qualified ("+p.samples+"/650 completed outcomes or failed holdout). No call.";
+                message=arabic
+                    ? "انتظار (WAIT): ثقة النموذج أقل من العتبة المطلوبة."
+                    : "WAIT: model confidence is below the required threshold.";
             }
-            learningStore.addPending(features,pUp,p.ready && !"WAIT".equals(p.label),boundary+seconds*1000L,seconds);
+            learningStore.addPending(features,pUp,p.ready &&
+                ("UP".equals(decision.label)||"DOWN".equals(decision.label)),
+                boundary+seconds*1000L,seconds);
+            stored=true;
         }
+
         latestPrediction=message;
-        String alertTitle="Quotex Lens • 5-second pre-alert";
+        String alertTitle=arabic?"Quotex Lens • تنبيه قبل 5 ثوانٍ":"Quotex Lens • 5-second pre-alert";
         postAlert(alertTitle,message);
-        updateOverlay("NEXT CYCLE • "+message);
-        getSharedPreferences("lens_runtime",0).edit().putString("prediction",message)
-            .putString("status","Pre-cycle alert sent").apply();
+        updateOverlay("NEXT CANDLE • "+message);
+        updateMonitorNotification("Next candle in about 5 seconds • "+message);
+        getSharedPreferences("lens_runtime",0).edit()
+            .putString("prediction",message)
+            .putString("status",stored?"5-second live-chart alert sent":"5-second alert sent • WAIT")
+            .putLong("last_pre_signal_boundary",boundary)
+            .putLong("last_pre_signal_at",System.currentTimeMillis())
+            .putString("detail",latestDetail)
+            .apply();
     }
 
     private static final long AUTO_CLOSE_GRACE_MS=1800L;
@@ -338,7 +381,11 @@ public class Monitor extends Service {
         NotificationManager nm=getSystemService(NotificationManager.class);
         if(nm==null) return;
         nm.createNotificationChannel(new NotificationChannel(CHANNEL_MONITOR,"Quotex Lens monitor",NotificationManager.IMPORTANCE_LOW));
-        nm.createNotificationChannel(new NotificationChannel(CHANNEL_ALERTS,"Quotex Lens pre-cycle alerts",NotificationManager.IMPORTANCE_HIGH));
+        NotificationChannel alerts=new NotificationChannel(CHANNEL_ALERTS,
+            "Quotex Lens • alerts 5 seconds before candle",NotificationManager.IMPORTANCE_HIGH);
+        alerts.enableVibration(true);
+        alerts.setVibrationPattern(new long[]{0,250,120,350});
+        nm.createNotificationChannel(alerts);
     }
 
     private Notification buildMonitorNotification(String text) {
@@ -367,7 +414,8 @@ public class Monitor extends Service {
             Notification n=new Notification.Builder(this,CHANNEL_ALERTS)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(title).setContentText(message).setStyle(new Notification.BigTextStyle().bigText(message))
-                .setContentIntent(open).setAutoCancel(true).build();
+                .setContentIntent(open).setCategory(Notification.CATEGORY_ALARM)
+                .setAutoCancel(true).build();
             NotificationManager nm=getSystemService(NotificationManager.class);
             if(nm!=null) nm.notify(ALERT_ID,n);
         } catch(SecurityException ignored) {
@@ -461,6 +509,8 @@ public class Monitor extends Service {
         candleTracker.reset();
         latestStableFrames=0;
         latestFrameStability=0;
+        latestFrameQuality=0;
+        latestCandleCount=0;
         if(learningStore!=null) { learningStore.close(); learningStore=null; }
         getSharedPreferences("lens_runtime",0).edit().putString("status","Monitor stopped")
             .putString("countdown","").apply();

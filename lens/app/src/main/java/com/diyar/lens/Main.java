@@ -76,7 +76,7 @@ public class Main extends Activity {
         LinearLayout hero=card();
         hero.addView(text("QUOTEX LENS AUTO",24,Color.WHITE,true));
         hero.addView(text(s("تحليل الشموع والتعلّم التلقائي","Automatic candle analysis and learning"),14,Color.rgb(77,211,190),true));
-        hero.addView(text("VERSION 0.6.1  •  QUOTEX OTC DATA",10,Color.rgb(135,154,174),false));
+        hero.addView(text("VERSION 0.6.2  •  5-SECOND SIGNAL",10,Color.rgb(135,154,174),false));
         content.addView(hero);
         // Keep internal settings fields for existing capture service; no manual controls.
         left=new EditText(this); top=new EditText(this); right=new EditText(this); bottom=new EditText(this);
@@ -107,7 +107,9 @@ public class Main extends Activity {
         otc.addView(researchStats);
         content.addView(otc);
         LinearLayout actions=card();
-        actions.addView(section(s("التشغيل","START"),s("افتح رسم Quotex واضبطه على شموع الدقيقة. ابدأ المراقبة وامنح إذن الشاشة عند الطلب.","Open the Quotex chart on 1-minute candles. Start monitoring and grant screen permission when prompted.")));
+        actions.addView(section(s("إشارة قبل افتتاح الشمعة بـ 5 ثوانٍ","5-SECOND PRE-CANDLE SIGNAL"),
+            s("اضبط رسم Quotex على شموع دقيقة واحدة. ابدأ مشاركة الشاشة من هنا، ثم انتقل إلى Quotex واترك الرسم ظاهرًا. يعمل Lens في الخلفية ويراقب الشاشة ويرسل تنبيهًا قبل حد الدقيقة بنحو 5 ثوانٍ. لا تنتقل إلى تطبيق آخر أثناء التحليل.",
+              "Set the Quotex chart to 1-minute candles. Start screen sharing here, then switch to Quotex and keep its chart visible. Lens runs in the foreground service while Quotex stays on screen and alerts about 5 seconds before the minute boundary. Do not switch to another app during analysis.")));
         Button start=button(s("بدء التحليل والتعلّم","START ANALYSIS"),true);
         start.setOnClickListener(v -> beginCapture());
         actions.addView(start);
@@ -134,8 +136,9 @@ public class Main extends Activity {
         top.setText(String.valueOf(p.getInt("t",20)));
         right.setText(String.valueOf(p.getInt("r",100)));
         bottom.setText(String.valueOf(p.getInt("b",75)));
-        interval.setText(String.valueOf(p.getInt("interval",60)));
-        offset.setText(String.valueOf(p.getInt("offset",0)));
+        interval.setText("60");
+        offset.setText("0");
+        p.edit().putInt("interval",60).putInt("offset",0).apply();
         threshold.setText(String.valueOf(p.getInt("threshold",62)));
         refreshStatus();
         syncOtcIfDue();
