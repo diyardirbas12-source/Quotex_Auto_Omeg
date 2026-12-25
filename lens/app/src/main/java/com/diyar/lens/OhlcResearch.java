@@ -120,7 +120,7 @@ final class OhlcResearch {
             throw new IOException("Preferred symbol "+safePreferred+" is not currently listed as a Quotex OTC symbol");
         BatchReport batch=downloadQuotexOtcBatchAndTrain(context,apiKey,selected.toArray(new String[0]));
         return new BatchReport("Provider discovered "+all.length()+" total symbols; selected up to five Quotex OTC pairs with the preferred pair first.\n"+
-            batch.summary,batch.symbolsAttempted,batch.symbolsTrained,batch.totalCandles,batch.totalSamples,batch.failed);
+            batch.summary,batch.symbolsAttempted,batch.symbolsTrained,batch.symbolsQualified,batch.totalCandles,batch.totalSamples,batch.failed);
     }
 
     static BatchReport downloadQuotexOtcBatchAndTrain(Context context,String apiKey,String[] symbols) {
@@ -136,7 +136,7 @@ final class OhlcResearch {
         }
         if(unique.isEmpty()) throw new IllegalArgumentException("No valid Quotex OTC symbols.");
         if(unique.size()>5) throw new IllegalArgumentException("Free plan batch is capped at five symbols per day.");
-        int candles=0,samples=0,trained=0,failed=0,attempted=0;
+        int candles=0,samples=0,trained=0,qualified=0,failed=0,attempted=0;
         StringBuilder report=new StringBuilder("Quotex OTC multi-symbol collection (each pair trained separately)\n");
         report.append("No pooling across assets; symbols keep individual weights and reports.\n\n");
         for(String symbol:unique) {
@@ -145,6 +145,7 @@ final class OhlcResearch {
                 Report r=downloadOtcSource(context,apiKey,symbol,false);
                 candles+=r.bars; samples+=r.samples;
                 if(r.ready) trained++;
+                if(r.edgeQualified) qualified++;
                 report.append("• ").append(symbol).append("\n").append(r.summary).append("\n\n");
             } catch(Exception e) {
                 failed++;
@@ -156,10 +157,11 @@ final class OhlcResearch {
         }
         report.append("TOTAL: ").append(attempted).append(" attempted of ").append(unique.size()).append(" selected • ")
             .append(trained).append(" models met the research training minimum • ")
+            .append(qualified).append(" passed strict out-of-sample edge checks • ")
             .append(candles).append(" valid candles • ").append(samples)
             .append(" next-candle labels • ").append(failed).append(" failed.\n")
             .append("Pairs are not pooled. A model marked trained has not necessarily shown an out-of-sample edge.");
-        return new BatchReport(report.toString(),attempted,trained,candles,samples,failed);
+        return new BatchReport(report.toString(),attempted,trained,qualified,candles,samples,failed);
     }
 
     static Report downloadQuotexSandboxAndTrain(Context context,String symbol) throws Exception {
@@ -232,7 +234,7 @@ final class OhlcResearch {
                 "\nIncomplete/forming bars excluded from this response: "+incomplete+
                 (sandbox?"\nSandbox replay only; not live or current market data.":"\nIndependent provider; not affiliated with Quotex. Free-key responses are delayed; archive grows locally across collection days.");
             Report report=new Report(enriched,trained.weights,trained.bars,trained.samples,trained.skipped+incomplete,
-                trained.ready,trained.accuracy,trained.baseline,trained.brier);
+                trained.ready,trained.edgeQualified,trained.accuracy,trained.baseline,trained.brier);
             save(context,report,source);
             saveSymbol(context,report,source,symbol,sandbox);
             return report;
