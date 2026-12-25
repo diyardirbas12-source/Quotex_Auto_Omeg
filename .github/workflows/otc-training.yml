@@ -1,0 +1,32 @@
+name: Collect and train Quotex OTC sandbox
+on:
+  workflow_dispatch:
+  push:
+    branches: [quotex-lens-build]
+    paths:
+      - 'lens/research/**'
+      - '.github/workflows/otc-training.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  collect-and-train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Download Quotex-labelled OTC sandbox candles and train
+        run: python3 lens/research/train_otc_sandbox.py
+      - name: Upload source candles, training report and model
+        uses: actions/upload-artifact@v4
+        with:
+          name: Quotex-OTC-Sandbox-Training
+          path: training-output/
+          if-no-files-found: error
+          retention-days: 30
