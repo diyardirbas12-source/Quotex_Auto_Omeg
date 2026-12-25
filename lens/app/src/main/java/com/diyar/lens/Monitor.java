@@ -324,7 +324,7 @@ public class Monitor extends Service {
         }
     }
 
-    private boolean overlayExpanded=false;
+    private boolean overlayExpanded=true;
     private void showOverlay() {
         if(!Settings.canDrawOverlays(this)) {
             getSharedPreferences("lens_runtime",0).edit().putString("status","Capture active; overlay permission missing").apply();
@@ -384,9 +384,8 @@ public class Monitor extends Service {
             if(overlay==null) return;
             String state=latestPrediction;
             if(state.length()>90) state=state.substring(0,87)+"…";
-            String next=overlayExpanded ? "QUOTEX LENS • LIVE\\n"+state+"\\n"+countdown+"\\nTap to collapse • Drag to move"
+            String next=overlayExpanded ? "QUOTEX LENS • LIVE\n"+state+"\n"+countdown+"\nTap to collapse • Drag to move"
                 : "LENS • "+countdown;
-            next=next.replace("\\\\n","\\n");
             if(!next.contentEquals(overlay.getText())) overlay.setText(next);
         });
     }
