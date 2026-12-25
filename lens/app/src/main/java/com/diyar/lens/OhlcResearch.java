@@ -244,7 +244,7 @@ final class OhlcResearch {
             used++;
         }
         if(used<MIN_SAMPLES || up<100 || down<100) {
-            String text="OHLC rows: "+b.n+" | usable labels: "+used+" (UP "+up+", DOWN "+down+")\n"+
+            String text="Dataset: "+datasetDescription+"\nOHLC rows: "+b.n+" | usable labels: "+used+" (UP "+up+", DOWN "+down+")\n"+
                 "Insufficient for a reliable research split. Need at least "+MIN_SAMPLES+" non-doji next-candle labels.";
             return new Report(text,"",b.n,used,b.skipped,false,0,0,0);
         }
