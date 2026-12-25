@@ -237,7 +237,7 @@ def main():
             validation_model = fit(xs, ys, 0, train_end)
             validation = evaluate(validation_model, xs, ys, train_end, val_end)
             final_test = evaluate(validation_model, xs, ys, val_end, len(ys))
-            production = fit(xs, ys, 0, val_end)
+            production = fit(xs, ys, 0, len(ys))
             next_x = feature_vector(candles[-8:])
             next_p_up = predict(production, next_x)
             model_file = {
@@ -247,10 +247,11 @@ def main():
                                   "mean_range_scaled", "range_expansion", "up_ratio", "direction_run"],
                 "weights": production["weights"], "mean": production["mean"], "scale": production["scale"],
                 "trained_on": {"first_target_utc": datetime.fromtimestamp(target_times[0], timezone.utc).isoformat(),
-                               "last_target_utc": datetime.fromtimestamp(target_times[val_end-1], timezone.utc).isoformat()},
+                               "last_target_utc": datetime.fromtimestamp(target_times[-1], timezone.utc).isoformat()},
                 "test_period": {"first_target_utc": datetime.fromtimestamp(target_times[val_end], timezone.utc).isoformat(),
                                 "last_target_utc": datetime.fromtimestamp(target_times[-1], timezone.utc).isoformat()},
                 "source": report["source"], "symbol": SYMBOL, "timeframe": TIMEFRAME,
+                "post_evaluation_refit": "All available historical labels, including the final test window, were used to produce this research-only artifact after the holdout metrics were computed.",
                 "sandbox": True, "live": False, "screen_model_compatible": False,
                 "ready_for_live_quotex_trading": False
             }
@@ -264,7 +265,9 @@ def main():
                                                     "not_a_live_signal": True},
                 "model_file": "otc_research_model.json",
                 "model_epochs": production["epochs"],
-                "warning": "Fixed historical sandbox replay from 11–13 Dec 2026. Not current feed, not an official Quotex API, no payout/latency simulation, and not a verified profitable edge."
+                "production_fit_samples": len(ys),
+                "production_fit_note": "Refit on all 3,244 historical examples after the final 15% test had already been scored by a model fitted only on the first 70%. The reported final test remains the pre-refit benchmark; it is not an independent test of the refitted weights.",
+                "warning": "Fixed historical sandbox replay from 11–13 Dec 2026. Not current feed, not an official Quotex API, no payout/latency simulation, and not a verified profitable edge. The production artifact was refit on all historical rows after holdout scoring."
             })
         (OUT / "training_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
         (OUT / "README.txt").write_text(
