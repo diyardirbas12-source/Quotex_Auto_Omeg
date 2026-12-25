@@ -25,7 +25,7 @@ final class LearningStore extends SQLiteOpenHelper {
         double accuracy,brier;
     }
 
-    private static final int DATABASE_VERSION=2;
+    private static final int DATABASE_VERSION=3;
     private static final int MAX_STORED_SAMPLES=5000;
     private static final int MAX_TRAINING_SAMPLES=2000;
 
@@ -36,11 +36,15 @@ final class LearningStore extends SQLiteOpenHelper {
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE samples (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, features TEXT NOT NULL, label INTEGER NOT NULL, predicted REAL NOT NULL, signal INTEGER NOT NULL, interval_seconds INTEGER NOT NULL)");
         db.execSQL("CREATE TABLE pending (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, cycle_end INTEGER NOT NULL, features TEXT NOT NULL, predicted REAL NOT NULL, signal INTEGER NOT NULL)");
+        db.execSQL("ALTER TABLE samples ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'");
         db.execSQL("CREATE INDEX idx_pending_cycle_end ON pending(cycle_end)");
         db.execSQL("CREATE INDEX idx_samples_created_at ON samples(created_at)");
     }
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
         // Version 1 databases remain compatible; indexes are created lazily below.
+        if(oldVersion<3) {
+            db.execSQL("ALTER TABLE samples ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'");
+        }
         if(oldVersion<2) {
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_pending_cycle_end ON pending(cycle_end)");
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_samples_created_at ON samples(created_at)");
@@ -109,6 +113,24 @@ final class LearningStore extends SQLiteOpenHelper {
         } finally { db.endTransaction(); }
     }
 
+    synchronized boolean addVisualHistory(double[] features,int label,int intervalSeconds) {
+        String packed=pack(features);
+        if(packed==null || (label!=0 && label!=1)) return false;
+        SQLiteDatabase db=getWritableDatabase();
+        try(Cursor c=db.rawQuery("SELECT 1 FROM samples WHERE source='visual' AND features=? AND label=? AND interval_seconds=? LIMIT 1",
+                new String[]{packed,String.valueOf(label),String.valueOf(intervalSeconds)})) {
+            if(c.moveToFirst()) return false;
+        }
+        ContentValues v=new ContentValues();
+        v.put("created_at",System.currentTimeMillis()); v.put("features",packed);
+        v.put("label",label); v.put("predicted",0.5); v.put("signal",0);
+        v.put("interval_seconds",intervalSeconds); v.put("source","visual");
+        db.insertOrThrow("samples",null,v);
+        db.execSQL("DELETE FROM samples WHERE id NOT IN (SELECT id FROM samples ORDER BY id DESC LIMIT ?)",
+            new Object[]{MAX_STORED_SAMPLES});
+        return true;
+    }
+
     synchronized void add(double[] features,int label,double predicted,boolean signal,int intervalSeconds) {
         String packed=pack(features);
         if(packed==null || (label!=0 && label!=1) ||
@@ -161,13 +183,13 @@ final class LearningStore extends SQLiteOpenHelper {
     }
 
     synchronized String exportCsv() {
-        StringBuilder out=new StringBuilder("created_at,features,label,predicted,signal,interval_seconds\n");
+        StringBuilder out=new StringBuilder("created_at,features,label,predicted,signal,interval_seconds,source\n");
         try(Cursor c=getReadableDatabase().rawQuery(
-                "SELECT created_at,features,label,predicted,signal,interval_seconds FROM samples ORDER BY id ASC",null)) {
+                "SELECT created_at,features,label,predicted,signal,interval_seconds,source FROM samples ORDER BY id ASC",null)) {
             while(c.moveToNext()) {
                 out.append(c.getLong(0)).append(",\"").append(c.getString(1)).append("\",")
                    .append(c.getInt(2)).append(",").append(c.getDouble(3)).append(",")
-                   .append(c.getInt(4)).append(",").append(c.getInt(5)).append("\n");
+                   .append(c.getInt(4)).append(",").append(c.getInt(5)).append(",").append(c.getString(6)).append("\n");
             }
         }
         return out.toString();
