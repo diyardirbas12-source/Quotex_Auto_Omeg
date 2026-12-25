@@ -205,7 +205,10 @@ public class Monitor extends Service {
                 } else {
                     CandleModel.Prediction prediction=CandleModel.predict(this,result.features,p.getInt("threshold",62));
                     if(!prediction.ready) {
-                        latestPrediction="Learning phase: "+prediction.samples+"/100 labeled samples; no prediction";
+                        if("NOT_VALIDATED".equals(prediction.label))
+                            latestPrediction="Model trained but failed strict independent validation; no signal";
+                        else
+                            latestPrediction="Learning phase: "+prediction.samples+"/650 manually verified samples; no prediction";
                     } else {
                         int confidence=(int)Math.round(Math.max(prediction.pUp,1.0-prediction.pUp)*100.0);
                         if("UP".equals(prediction.label))
@@ -243,7 +246,7 @@ public class Monitor extends Service {
                 else if("DOWN".equals(p.label)) message="Model bias DOWN • P(up) "+Math.round(p.pUp*100)+"%. Experimental only.";
                 else message="WAIT • model confidence below your threshold. No call.";
             } else {
-                message="Model is untrained ("+p.samples+"/100 labeled examples). No call.";
+                message="Model is not qualified ("+p.samples+"/650 manually verified samples or failed holdout). No call.";
             }
             learningStore.addPending(features,pUp,p.ready && !"WAIT".equals(p.label),boundary+seconds*1000L);
         }
@@ -275,7 +278,7 @@ public class Monitor extends Service {
             " • "+stats.total+" labeled • "+stats.pending+" pending";
         getSharedPreferences("lens_runtime",0).edit().putString("status","Training data updated")
             .putString("detail",state+" • hit rate "+(stats.predictions==0?"—":Math.round(stats.accuracy*100)+"%")+" • Brier "+(stats.predictions==0?"—":String.format(Locale.US,"%.3f",stats.brier)))
-            .putString("prediction",stats.total>=30?"Model training refreshed":"Model needs at least 30 balanced examples").apply();
+            .putString("prediction",stats.total>=650?"Model retrained; strict holdout qualification required":"Model needs at least 650 balanced manual labels").apply();
         postAlert("Quotex Lens • outcome saved",state);
     }
 
