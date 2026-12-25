@@ -21,7 +21,7 @@ final class LearningStore extends SQLiteOpenHelper {
         }
     }
     static final class Stats {
-        int total,up,down,pending,predictions,correct;
+        int total,up,down,pending,predictions,correct,visual;
         double accuracy,brier;
     }
 
@@ -175,6 +175,9 @@ final class LearningStore extends SQLiteOpenHelper {
                 s.brier=c.isNull(5)?0:c.getDouble(5);
                 s.accuracy=s.predictions==0?0:(double)s.correct/s.predictions;
             }
+        }
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM samples WHERE source='visual'",null)) {
+            if(c.moveToFirst()) s.visual=c.getInt(0);
         }
         try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM pending",null)) {
             if(c.moveToFirst()) s.pending=c.getInt(0);
