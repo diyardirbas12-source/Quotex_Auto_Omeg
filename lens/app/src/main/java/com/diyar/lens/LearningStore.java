@@ -150,7 +150,7 @@ final class LearningStore extends SQLiteOpenHelper {
 
     synchronized List<Sample> all() {
         List<Sample> out=new ArrayList<>();
-        String sql="SELECT features,label FROM (SELECT id,features,label FROM samples ORDER BY id DESC LIMIT "+
+        String sql="SELECT features,label FROM (SELECT id,features,label FROM samples WHERE source!='visual' ORDER BY id DESC LIMIT "+
             MAX_TRAINING_SAMPLES+") ORDER BY id ASC";
         try(Cursor c=getReadableDatabase().rawQuery(sql,null)) {
             while(c.moveToNext()) {
