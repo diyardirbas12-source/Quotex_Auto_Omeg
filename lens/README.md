@@ -85,3 +85,17 @@ A successful historical test does not establish a profitable binary-options stra
 
 ## 0.5.2 — next-candle research estimate
 When OHLC training succeeds, the report also shows a research-only next 1-minute candle estimate based on the last closed candle and the model trained on the earlier chronological partitions. The final 15% remains excluded from the production fit and is used only for the reported untouched test. This estimate uses delayed historical data on the free OTC plan; it is not a live Quotex signal and does not establish an edge.
+
+## Collected Quotex OTC sandbox sample — training run
+A no-key GitHub Actions run successfully downloaded the independent provider's fixed Quotex-labelled EURUSD_otc 1-minute sandbox archive for 2026-12-11 through 2026-12-13:
+- 3,386 complete, valid candles; no incomplete candles, invalid OHLC rows or duplicate timestamps were returned.
+- 88 candidate feature windows crossed missing-minute gaps and were discarded.
+- 3,244 next-candle examples remained: 1,597 UP and 1,647 DOWN.
+- Chronological partitions: 70% fit, 15% validation, 15% final holdout.
+- Validation accuracy 49.08%, versus 51.33% majority baseline; Brier 0.2522.
+- Final holdout accuracy 50.72%, versus 52.98% majority baseline; Brier 0.2513. At a 55% confidence threshold only 13.55% of examples were selected and accuracy was 40.91%; no examples crossed 60% confidence.
+- The next-candle estimate in that first run was only P(UP)=53.27%; this is not meaningful conviction.
+- The research artifact is refit on all historical examples after the holdout metrics are scored. The test metrics above belong to the pre-refit model and are not an independent evaluation of the refitted weights.
+- The sample is fixed sandbox data from an independent provider, not current live quotations and not an official Quotex API. It does not demonstrate a profitable edge.
+
+The Actions artifact Quotex-OTC-Sandbox-Training contains the exact sample CSV, training report, model JSON (when the minimum sample count is met), and a README. The CSV is compatible with the Android OHLC file importer. The model JSON is research-only and cannot be loaded by the screen-pixel classifier.
