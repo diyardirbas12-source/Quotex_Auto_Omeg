@@ -35,6 +35,7 @@ final class LearningStore extends SQLiteOpenHelper {
 
     static final class Stats {
         int total,up,down,pending,predictions,correct,visual,automatic,automaticUp,automaticDown;
+        int trainingTotal,trainingUp,trainingDown;
         double accuracy,brier;
     }
 
@@ -242,7 +243,7 @@ final class LearningStore extends SQLiteOpenHelper {
 
     synchronized List<Sample> all() {
         List<Sample> out=new ArrayList<>();
-        String sql="SELECT features,label,source FROM (SELECT id,features,label,source FROM samples WHERE source='manual' ORDER BY id DESC LIMIT "+
+        String sql="SELECT features,label,source FROM (SELECT id,features,label,source FROM samples WHERE source IN ('manual','auto') ORDER BY id DESC LIMIT "+
             MAX_TRAINING_SAMPLES+") ORDER BY id ASC";
         try(Cursor c=getReadableDatabase().rawQuery(sql,null)) {
             while(c.moveToNext()) {
@@ -279,6 +280,16 @@ final class LearningStore extends SQLiteOpenHelper {
                 s.automatic=c.getInt(0);
                 s.automaticUp=c.isNull(1)?0:c.getInt(1);
                 s.automaticDown=c.isNull(2)?0:c.getInt(2);
+            }
+        }
+        String trainingSql="SELECT COUNT(*), SUM(CASE WHEN label=1 THEN 1 ELSE 0 END), "+
+            "SUM(CASE WHEN label=0 THEN 1 ELSE 0 END) FROM "+
+            "(SELECT label FROM samples WHERE source IN ('manual','auto') ORDER BY id DESC LIMIT "+MAX_TRAINING_SAMPLES+")";
+        try(Cursor c=getReadableDatabase().rawQuery(trainingSql,null)) {
+            if(c.moveToFirst()) {
+                s.trainingTotal=c.getInt(0);
+                s.trainingUp=c.isNull(1)?0:c.getInt(1);
+                s.trainingDown=c.isNull(2)?0:c.getInt(2);
             }
         }
         try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM pending",null)) {
