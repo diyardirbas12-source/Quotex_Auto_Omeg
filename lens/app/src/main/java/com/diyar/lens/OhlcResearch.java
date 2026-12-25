@@ -115,10 +115,8 @@ final class OhlcResearch {
             if(selected.size()>=5) break;
         }
         if(selected.isEmpty()) throw new IOException("No Quotex OTC symbols were found in the provider manifest");
-        if(!preferredFound)
-            throw new IOException("Preferred symbol "+safePreferred+" is not currently listed as a Quotex OTC symbol");
         BatchReport batch=downloadQuotexOtcBatchAndTrain(context,apiKey,selected.toArray(new String[0]));
-        return new BatchReport("Provider discovered "+all.length()+" total symbols; selected up to five Quotex OTC pairs with the preferred pair first.\n"+
+        return new BatchReport("Provider discovered "+all.length()+" total symbols; selected up to five Quotex OTC pairs, preferring "+safePreferred+" when listed.\n"+
             batch.summary,batch.symbolsAttempted,batch.symbolsTrained,batch.symbolsQualified,batch.totalCandles,batch.totalSamples,batch.failed);
     }
 

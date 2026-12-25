@@ -26,6 +26,13 @@ import android.content.pm.PackageManager;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import androidx.work.Constraints;
+import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.PeriodicWorkRequest;
+import androidx.work.WorkManager;
 
 public class Main extends Activity {
     private static final int CAPTURE=41, OVERLAY=42, NOTIFICATIONS=43, PICK_OHLC=44, SAVE_OTC_ZIP=45, PICK_OTC_ZIP=46, PICK_TRAINING=47;
@@ -37,6 +44,7 @@ public class Main extends Activity {
     private boolean waitingForOverlay=false;
     private boolean notificationPromptHandled=false;
     private boolean arabic=true;
+    private boolean otcSyncRunning=false;
     private final android.os.Handler ui=new android.os.Handler();
     private final Runnable refresh=new Runnable() {
         @Override public void run() { refreshStatus(); ui.postDelayed(this,1000); }
@@ -47,6 +55,7 @@ public class Main extends Activity {
         getWindow().setStatusBarColor(Color.rgb(10,17,27));
         getWindow().setNavigationBarColor(Color.rgb(10,17,27));
         getWindow().getDecorView().setSystemUiVisibility(0);
+        scheduleDailyOtcSync();
         learningStore=new LearningStore(this);
         arabic=getSharedPreferences("lens_ui",0).getBoolean("arabic",true);
         buildUi();
@@ -67,7 +76,7 @@ public class Main extends Activity {
         LinearLayout hero=card();
         hero.addView(text("QUOTEX LENS AUTO",24,Color.WHITE,true));
         hero.addView(text(s("تحليل الشموع والتعلّم التلقائي","Automatic candle analysis and learning"),14,Color.rgb(77,211,190),true));
-        hero.addView(text("VERSION 0.5.9",10,Color.rgb(135,154,174),false));
+        hero.addView(text("VERSION 0.6.0  •  QUOTEX OTC DATA",10,Color.rgb(135,154,174),false));
         content.addView(hero);
         // Keep internal settings fields for existing capture service; no manual controls.
         left=new EditText(this); top=new EditText(this); right=new EditText(this); bottom=new EditText(this);
@@ -75,8 +84,28 @@ public class Main extends Activity {
         left.setText("0"); top.setText("20"); right.setText("100"); bottom.setText("75");
         interval.setText("60"); offset.setText("0"); threshold.setText("62");
         otcSymbolInput=new EditText(this); otcSymbolInput.setText("EURUSD_otc");
-        otcApiKeyInput=new EditText(this);
-        researchStats=new TextView(this);
+        LinearLayout otc=card();
+        otc.addView(section(s("بيانات شموع Quotex OTC الحقيقية","QUOTEX OTC CANDLE DATA"),
+            s("اربط مصدر OTCFeed المستقل مرة واحدة. سيجمع التطبيق تلقائيًا حتى خمسة أزواج Quotex OTC يوميًا، ويحفظ الشموع محليًا ويدرّب نموذجًا منفصلًا لكل زوج.",
+              "Connect the independent OTCFeed source once. The app automatically collects up to five Quotex OTC pairs per day, stores candles locally and trains a separate model per pair.")));
+        TextView signup=text(s("إنشاء مفتاح مجاني من OTCFeed","Get a free OTCFeed key"),
+            12,Color.rgb(77,211,190),true);
+        signup.setOnClickListener(v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://otcfeed.com/signup"))); }
+            catch(Exception e) { Toast.makeText(this,s("تعذر فتح صفحة المصدر","Unable to open provider page"),Toast.LENGTH_LONG).show(); }
+        });
+        otc.addView(signup);
+        otcApiKeyInput=plainField(s("الصق مفتاح OTCFeed الذي يبدأ بـ otcf_","Paste your OTCFeed key (starts with otcf_)"),true);
+        otc.addView(otcApiKeyInput);
+        Button connect=button(s("حفظ المفتاح وجمع شموع OTC تلقائيًا","SAVE KEY & SYNC QUOTEX OTC"),true);
+        connect.setOnClickListener(v -> connectOtcFeed());
+        otc.addView(connect);
+        researchStats=text(getSharedPreferences("otc_feed",0).getString("summary",
+            s("لم يتم ربط مصدر OTC بعد. أدخل المفتاح المجاني مرة واحدة.","OTC data source is not connected. Enter the free key once.")),
+            11,Color.rgb(184,198,212),false);
+        researchStats.setLineSpacing(dp(3),1f);
+        otc.addView(researchStats);
+        content.addView(otc);
         LinearLayout actions=card();
         actions.addView(section(s("التشغيل","START"),s("افتح رسم Quotex واضبطه على شموع الدقيقة. ابدأ المراقبة وامنح إذن الشاشة عند الطلب.","Open the Quotex chart on 1-minute candles. Start monitoring and grant screen permission when prompted.")));
         Button start=button(s("بدء التحليل والتعلّم","START ANALYSIS"),true);
@@ -109,6 +138,7 @@ public class Main extends Activity {
         offset.setText(String.valueOf(p.getInt("offset",0)));
         threshold.setText(String.valueOf(p.getInt("threshold",62)));
         refreshStatus();
+        syncOtcIfDue();
     }
 
     private boolean saveSettings(boolean showMessage) {
@@ -503,6 +533,76 @@ public class Main extends Activity {
         });
     }
 
+    private void scheduleDailyOtcSync() {
+        Constraints constraints=new Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED).build();
+        PeriodicWorkRequest request=new PeriodicWorkRequest.Builder(
+            OtcFeedSyncWorker.class,24,java.util.concurrent.TimeUnit.HOURS)
+            .setConstraints(constraints).build();
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "quotex-otc-daily-sync",ExistingPeriodicWorkPolicy.KEEP,request);
+    }
+
+    private void connectOtcFeed() {
+        String key=otcApiKeyInput.getText().toString().trim();
+        if(!key.startsWith("otcf_")) {
+            Toast.makeText(this,s("مفتاح غير صحيح. أنشئ مفتاح OTCFeed المجاني أولًا.","Invalid key. Create a free OTCFeed key first."),
+                Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            OtcApiKeyStore.save(this,key);
+            otcApiKeyInput.setText("");
+            getSharedPreferences("otc_feed",0).edit().remove("last_sync_day").apply();
+            Toast.makeText(this,s("حُفظ المفتاح مشفرًا على الجهاز. بدأ جمع البيانات.","Key encrypted on device. Data collection started."),
+                Toast.LENGTH_LONG).show();
+            syncOtcIfDue(true);
+        } catch(Exception e) {
+            Toast.makeText(this,s("تعذر حفظ المفتاح بأمان: ","Could not securely save the key: ")+e.getMessage(),
+                Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void syncOtcIfDue() { syncOtcIfDue(false); }
+
+    private void syncOtcIfDue(boolean force) {
+        if(otcSyncRunning || researchStats==null) return;
+        final String key;
+        try { key=OtcApiKeyStore.load(this); }
+        catch(Exception e) {
+            researchStats.setText(s("تعذر فك تشفير مفتاح OTCFeed. أعد إدخاله.","Cannot decrypt OTCFeed key. Enter it again."));
+            return;
+        }
+        if(key==null || key.trim().isEmpty()) return;
+        String today=LocalDate.now(ZoneOffset.UTC).toString();
+        android.content.SharedPreferences prefs=getSharedPreferences("otc_feed",0);
+        if(!force && today.equals(prefs.getString("last_attempt_day",""))) return;
+        otcSyncRunning=true;
+        prefs.edit().putString("last_attempt_day",today).apply();
+        researchStats.setText(s("جارٍ جلب شموع Quotex OTC المكتملة وتحديث النماذج المنفصلة…",
+            "Fetching completed Quotex OTC candles and updating separate per-pair models…"));
+        researchExecutor.execute(() -> {
+            try {
+                OhlcResearch.BatchReport report=OtcFeedSync.sync(this,key);
+                runOnUiThread(() -> {
+                    otcSyncRunning=false;
+                    if(isFinishing() || researchStats==null) return;
+                    researchStats.setText(report.summary);
+                    refreshStatus();
+                });
+            } catch(Exception e) {
+                String message=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                getSharedPreferences("otc_feed",0).edit().putString("last_error",message).apply();
+                runOnUiThread(() -> {
+                    otcSyncRunning=false;
+                    if(isFinishing() || researchStats==null) return;
+                    researchStats.setText(s("فشل مزامنة شموع OTC: ","OTC candle sync failed: ")+message+
+                        s("\nتحقق من المفتاح والاتصال وحدود الخطة المجانية.","\nCheck the key, connection and free-plan limits."));
+                });
+            }
+        });
+    }
+
     private void refreshStatus() {
         if(isFinishing() || status==null || modelStats==null) return;
         android.content.SharedPreferences p=getSharedPreferences("lens_runtime",0);
@@ -646,7 +746,7 @@ public class Main extends Activity {
         return v;
     }
 
-    @Override protected void onResume() { super.onResume(); ui.post(refresh); }
+    @Override protected void onResume() { super.onResume(); ui.post(refresh); syncOtcIfDue(); }
     @Override protected void onPause() { super.onPause(); ui.removeCallbacks(refresh); }
     @Override protected void onDestroy() {
         researchExecutor.shutdownNow();
