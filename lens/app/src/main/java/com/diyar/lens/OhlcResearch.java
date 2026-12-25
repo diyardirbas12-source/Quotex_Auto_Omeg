@@ -293,11 +293,12 @@ final class OhlcResearch {
             "Chronological split: 70%% train / 15%% validation / 15%% final test\n"+
             "Validation accuracy: %.2f%% | Brier: %.4f\n"+
             "FINAL untouched test: %.2f%% accuracy | majority baseline %.2f%% | Brier %.4f | n=%d (UP %d / DOWN %d)\n"+
+            "Production weights refit on all %d historical labels after test scoring.\n"+
             "This research model is not connected to live screen predictions.",
             b.n,b.skipped,b.first,b.last,used,up,down,
             validationMetrics.accuracy*100,validationMetrics.brier,
             test.accuracy*100,test.baseline*100,test.brier,test.n,testUp,testDown,used);
-        text += "\\nLatest closed candle: "+b.last+
+        text += "\nLatest closed candle: "+b.last+
             " | next 1m research estimate: "+nextDirection+
             " | raw model P(UP): "+String.format(Locale.US,"%.1f%%",nextUp*100.0)+
             " (not live; delayed/historical data; not a trading signal)";
