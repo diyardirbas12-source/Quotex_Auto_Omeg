@@ -188,7 +188,7 @@ final class OhlcResearch {
             String header=reader.readLine();
             if(header==null) throw new IOException("CSV is empty");
             String[] names=header.toLowerCase(Locale.US).replace("﻿","").split(",",-1);
-            int ti=find(names,"datetime","timestamp","time","date");
+            int ti=find(names,"datetime_utc","timestamp_utc","datetime","timestamp","time","date");
             int oi=find(names,"open","o"), hi=find(names,"high","h"), li=find(names,"low","l"), ci=find(names,"close","c");
             if(ti<0||oi<0||hi<0||li<0||ci<0)
                 throw new IOException("Required CSV columns: datetime, open, high, low, close");
@@ -213,9 +213,11 @@ final class OhlcResearch {
     }
 
     private static int find(String[] a,String... options) {
-        for(int i=0;i<a.length;i++) {
-            String s=clean(a[i]).toLowerCase(Locale.US);
-            for(String option:options) if(s.equals(option)) return i;
+        for(String option:options) {
+            for(int i=0;i<a.length;i++) {
+                String s=clean(a[i]).toLowerCase(Locale.US);
+                if(s.equals(option)) return i;
+            }
         }
         return -1;
     }
@@ -230,7 +232,11 @@ final class OhlcResearch {
         try { return OffsetDateTime.parse(s).toInstant().toEpochMilli(); } catch(DateTimeParseException ignored) {}
         try { return LocalDateTime.parse(s.replace(" ","T")).toInstant(ZoneOffset.UTC).toEpochMilli(); }
         catch(DateTimeParseException ignored) {}
-        try { return Long.parseLong(s); } catch(NumberFormatException ignored) {}
+        try {
+            long value=Long.parseLong(s);
+            // CSV epoch values may be seconds (10 digits) or milliseconds (13 digits).
+            return value>=0 && value<100000000000L ? value*1000L : value;
+        } catch(NumberFormatException ignored) {}
         throw new IllegalArgumentException("Invalid timestamp: "+s);
     }
 
