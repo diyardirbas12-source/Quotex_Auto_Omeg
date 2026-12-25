@@ -92,13 +92,8 @@ final class CandleModel {
             double accuracy=(double)correct/holdout.size();
             double majorityBaseline=(double)baseline/holdout.size();
             double brierScore=brier/holdout.size();
-            double n=holdout.size(),z=1.96,z2=z*z;
-            double denominator=1.0+z2/n;
-            double center=accuracy+z2/(2.0*n);
-            double radius=z*Math.sqrt((accuracy*(1.0-accuracy)/n)+(z2/(4.0*n*n)));
-            double wilsonLower=(center-radius)/denominator;
-            boolean qualified=accuracy>majorityBaseline && brierScore<0.25 &&
-                wilsonLower>majorityBaseline;
+            double wilsonLower=wilsonLowerBound(correct,holdout.size());
+            boolean qualified=passesHoldout(holdout.size(),correct,holdoutUp,holdoutDown,brierScore);
             prefs.edit()
                 .putBoolean("validation_available",true)
                 .putBoolean("validation_qualified",qualified)
@@ -139,6 +134,26 @@ final class CandleModel {
     private static int storeVisualCount(Context context) {
         LearningStore store=new LearningStore(context);
         try { return store.stats().visual; } finally { store.close(); }
+    }
+
+
+    static double wilsonLowerBound(int correct,int total) {
+        if(total<=0 || correct<0 || correct>total) return 0.0;
+        double z=1.96,z2=z*z,n=total,p=(double)correct/n;
+        double denominator=1.0+z2/n;
+        double center=p+z2/(2.0*n);
+        double radius=z*Math.sqrt((p*(1.0-p)/n)+(z2/(4.0*n*n)));
+        return (center-radius)/denominator;
+    }
+
+    static boolean passesHoldout(int total,int correct,int up,int down,double brier) {
+        if(total<100 || up<25 || down<25 || up+down!=total ||
+                correct<0 || correct>total || Double.isNaN(brier) || Double.isInfinite(brier))
+            return false;
+        double accuracy=(double)correct/total;
+        double baseline=(double)Math.max(up,down)/total;
+        return accuracy>baseline && brier<0.25 &&
+            wilsonLowerBound(correct,total)>baseline;
     }
 
     private static double[] fit(List<LearningStore.Sample> rows) {
