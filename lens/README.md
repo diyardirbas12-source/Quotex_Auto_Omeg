@@ -159,7 +159,7 @@ The Actions artifact Quotex-OTC-Sandbox-Training contains the exact sample CSV, 
 
 - Completed automatic visual outcomes (source=auto) now enter the screen-model training pool alongside manually confirmed outcomes. Weak historical source=visual pseudo-labels remain excluded.
 - Automatic outcomes require at least four stable tracking frames, a tracking-stability score of 0.75 or higher, image quality of 0.75 or higher, four repeated direction observations spanning at least 900 ms, and a candle-position continuity check.
-- The same visible candle position is not counted again in successive short monitoring cycles, reducing repeated labels for one candle.
+- Each pending forecast is tied to one unique local cycle boundary; if multiple unlabelled cycles are missed, the verifier discards them rather than reusing one current candle for several old forecasts.
 - The model retrains automatically in a background executor after data batches and when the 650-label threshold is first reached. Further retraining is throttled; screen capture is not blocked by model fitting.
 - The active training pool is the latest 2,000 eligible labels. Readiness still requires 650 labels, at least 150 UP and 150 DOWN, a chronological holdout with at least 100 examples and 25 per class, accuracy above the majority baseline, Brier below 0.25, and a 95% Wilson lower bound above baseline.
 - Live-call hit rate and Brier remain calculated only from manually confirmed outcomes. Automatic labels are inferred from screen pixels; they are not broker-verified OHLC, exact close-time data, or proof of a predictive edge. If visual detection is wrong or chart timing is misaligned, the model can learn incorrect labels. A failed holdout keeps next-candle output at WAIT.
