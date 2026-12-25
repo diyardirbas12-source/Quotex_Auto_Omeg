@@ -269,6 +269,8 @@ final class OhlcResearch {
         int testUp=0,testDown=0;
         for(int i=valEnd;i<used;i++) if(y[i]==1) testUp++; else testDown++;
         String packed=pack(production);
+        double nextUp=production.probability(features(b,b.n-1));
+        String nextDirection=nextUp>=0.5?"UP":"DOWN";
         String text=String.format(Locale.US,
             "Dataset: "+datasetDescription+"\n"+
             "Valid candles: %d | skipped/invalid rows: %d\n"+
@@ -281,6 +283,10 @@ final class OhlcResearch {
             b.n,b.skipped,b.first,b.last,used,up,down,
             validationMetrics.accuracy*100,validationMetrics.brier,
             test.accuracy*100,test.baseline*100,test.brier,test.n,testUp,testDown);
+        text += "\\nLatest closed candle: "+b.last+
+            " | next 1m research estimate: "+nextDirection+
+            " | raw model P(UP): "+String.format(Locale.US,"%.1f%%",nextUp*100.0)+
+            " (not live; delayed/historical data; not a trading signal)";
         return new Report(text,packed,b.n,used,b.skipped,true,test.accuracy,test.baseline,test.brier);
     }
 
