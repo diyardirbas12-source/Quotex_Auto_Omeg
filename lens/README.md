@@ -94,7 +94,7 @@ A no-key GitHub Actions run successfully downloaded the independent provider's f
 - Chronological partitions: 70% fit, 15% validation, 15% final holdout.
 - Validation accuracy 49.08%, versus 51.33% majority baseline; Brier 0.2522.
 - Final holdout accuracy 50.72%, versus 52.98% majority baseline; Brier 0.2513. At a 55% confidence threshold only 13.55% of examples were selected and accuracy was 40.91%; no examples crossed 60% confidence.
-- The next-candle estimate in that first run was only P(UP)=53.27%; this is not meaningful conviction.
+- After refitting the final research weights on all 3,244 examples, the next-candle estimate was P(UP)=53.13%; this is not meaningful conviction.
 - The research artifact is refit on all historical examples after the holdout metrics are scored. The test metrics above belong to the pre-refit model and are not an independent evaluation of the refitted weights.
 - The sample is fixed sandbox data from an independent provider, not current live quotations and not an official Quotex API. It does not demonstrate a profitable edge.
 
