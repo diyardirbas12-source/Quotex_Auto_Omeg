@@ -28,6 +28,9 @@ import android.view.WindowManager;
 import android.widget.TextView;
 
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class Monitor extends Service {
     static final String ACTION_LABEL="com.diyar.lens.LABEL_OUTCOME";
@@ -53,7 +56,10 @@ public class Monitor extends Service {
     private LearningStore learningStore;
     private final CandleTracker candleTracker=new CandleTracker();
     private final AutoOutcomeVerifier autoOutcomeVerifier=new AutoOutcomeVerifier();
+    private final ExecutorService automaticTrainingExecutor=Executors.newSingleThreadExecutor();
+    private final AtomicBoolean automaticTrainingQueued=new AtomicBoolean(false);
     private long verifierPendingId=-1L;
+    private int lastAutoLabeledCandleX=-1;
     private volatile String latestAutoStatus="";
     private volatile int latestStableFrames=0;
     private long lastHistoryScan=0L;
@@ -382,23 +388,33 @@ public class Monitor extends Service {
             return;
         }
         CandleAnalyzer.Candle candidate=result.candles.get(result.candles.size()-2);
+        CandleAnalyzer.Candle previous=result.candles.get(result.candles.size()-3);
+        int candleSpacing=Math.abs(candidate.x-previous.x);
+        int reuseTolerance=Math.max(4,candleSpacing/2);
+        // Do not count the same visible candle again on each short monitoring cycle.
+        if(lastAutoLabeledCandleX>=0 &&
+                Math.abs(candidate.x-lastAutoLabeledCandleX)<reuseTolerance) {
+            autoOutcomeVerifier.reset();
+            return;
+        }
         int label=autoOutcomeVerifier.observe(candidate.direction,candidate.x,
             tracking.stableFrames,tracking.stability,result.quality,elapsedNow,
             Math.max(8,screenWidth/80));
         if(label<0) return;
 
         if(learningStore.completeAutoOutcome(pending,label)) {
+            lastAutoLabeledCandleX=candidate.x;
             learningStore.labelLiveBiasSnapshot(pending.cycleEnd,label,"visual_auto");
             LearningStore.Stats stats=learningStore.stats();
-            latestAutoStatus=" • visual estimates "+stats.automatic+" • user-confirmed "+stats.total;
-            // This direction is inferred from screen pixels, not verified market data.
-            // Keep it in the audit dataset; only user-confirmed labels may retrain the model.
+            latestAutoStatus=" • training pool "+stats.trainingTotal+"/650";
+            // Automatically inferred labels are visual observations, not broker-verified OHLC.
             String state="Visual estimate "+(label==1?"UP":"DOWN")+
-                " • estimates "+stats.automatic+" • user-confirmed "+stats.total+
-                " • pending "+stats.pending;
+                " • training pool "+stats.trainingTotal+"/650"+
+                " (auto "+stats.automatic+", manual "+stats.total+")";
+            scheduleAutomaticTraining(stats);
             getSharedPreferences("lens_runtime",0).edit()
                 .putString("auto_learning",state)
-                .putString("status","Automatic visual outcome saved")
+                .putString("status","Automatic visual outcome saved; retraining scheduled")
                 .putString("detail",latestDetail+latestAutoStatus)
                 .apply();
         }
@@ -406,6 +422,50 @@ public class Monitor extends Service {
         verifierPendingId=-1L;
     }
 
+    /** Retrains on-device from eligible auto+manual labels without blocking screen capture. */
+    private void scheduleAutomaticTraining(LearningStore.Stats stats) {
+        if(stats==null) return;
+        int collected=stats.total+stats.automatic;
+        long now=System.currentTimeMillis();
+        android.content.SharedPreferences schedule=getSharedPreferences("lens_auto_training",0);
+        int lastCollected=schedule.getInt("last_collected",0);
+        long lastAttempt=schedule.getLong("last_attempt_at",0L);
+        boolean due;
+        if(collected<650) {
+            due=collected-lastCollected>=10;
+        } else {
+            due=lastCollected<650 || collected-lastCollected>=10 ||
+                (lastAttempt>0L && now>=lastAttempt && now-lastAttempt>=300000L);
+        }
+        if(!due || !automaticTrainingQueued.compareAndSet(false,true)) return;
+        schedule.edit().putInt("last_collected",collected)
+            .putLong("last_attempt_at",now).apply();
+        try {
+            automaticTrainingExecutor.execute(() -> {
+                try {
+                    int trained=CandleModel.train(getApplicationContext());
+                    android.content.SharedPreferences model=getSharedPreferences("lens_model",0);
+                    String state;
+                    if(trained<650) {
+                        state="Automatic training: "+trained+"/650 eligible labels collected; WAIT.";
+                    } else if(model.getBoolean("validation_qualified",false)) {
+                        state="Automatic training completed. Chronological holdout passed; model remains experimental.";
+                    } else {
+                        state="Automatic training completed, but validation did not pass; next-candle output remains WAIT.";
+                    }
+                    getSharedPreferences("lens_runtime",0).edit()
+                        .putString("auto_training",state).apply();
+                } catch(RuntimeException e) {
+                    getSharedPreferences("lens_runtime",0).edit()
+                        .putString("auto_training","Automatic training error: "+e.getClass().getSimpleName()).apply();
+                } finally {
+                    automaticTrainingQueued.set(false);
+                }
+            });
+        } catch(RuntimeException e) {
+            automaticTrainingQueued.set(false);
+        }
+    }
     private void recordOutcome(int label) {
         if(label!=0 && label!=1) return;
         android.content.SharedPreferences prefs=getSharedPreferences("bounds",0);
@@ -629,6 +689,7 @@ public class Monitor extends Service {
         latestFrameStability=0;
         latestFrameQuality=0;
         latestCandleCount=0;
+        automaticTrainingExecutor.shutdownNow();
         if(learningStore!=null) { learningStore.close(); learningStore=null; }
         getSharedPreferences("lens_runtime",0).edit().putString("status","Monitor stopped")
             .putString("countdown","").apply();
