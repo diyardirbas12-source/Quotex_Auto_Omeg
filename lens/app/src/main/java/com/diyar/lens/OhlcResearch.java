@@ -23,7 +23,6 @@ final class OhlcResearch {
     private static final int MIN_SAMPLES = 2000;
     private static final int FEATURES = 8;
     private static final int MAX_LOCAL_SYMBOL_CANDLES = 200000;
-    private static final int MAX_LOCAL_SYMBOL_CANDLES = 200000;
 
     static final class Report {
         final String summary, weights;
