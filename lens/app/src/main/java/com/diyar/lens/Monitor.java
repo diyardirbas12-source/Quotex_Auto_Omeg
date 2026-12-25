@@ -35,8 +35,10 @@ public class Monitor extends Service {
 
     private static final String CHANNEL_MONITOR="lens_monitor";
     private static final String CHANNEL_ALERTS="lens_alerts_5s_v2";
+    private static final String CHANNEL_LIVE_BIAS="lens_live_bias_v1";
     private static final int NOTIFICATION_ID=701;
     private static final int ALERT_ID=702;
+    private static final int LIVE_BIAS_NOTIFICATION_ID=703;
 
     private MediaProjection projection;
     private VirtualDisplay display;
@@ -64,6 +66,7 @@ public class Monitor extends Service {
     private volatile double latestLiveScore=0.0;
     private volatile String latestLastCandleDirection="WAIT";
     private final LiveBiasStabilizer liveBiasStabilizer=new LiveBiasStabilizer();
+    private final LiveSignalGate liveSignalGate=new LiveSignalGate();
     private long lastFrameAt=0L;
     private volatile long lastGoodFrameAt=0L;
     private volatile double latestFrameQuality=0.0;
@@ -218,8 +221,13 @@ public class Monitor extends Service {
                     result.features,latestCandleCount,tracking.stableFrames,
                     tracking.stability,result.quality);
                 LiveChartBias.Result liveBias=liveBiasStabilizer.update(rawLiveBias);
+                String previousLiveBias=latestLiveBias;
                 latestLiveBias=liveBias.direction;
                 latestLiveStrength=liveBias.strengthIndex;
+                if(!liveBias.direction.equals(previousLiveBias) &&
+                        ("UP".equals(liveBias.direction) || "DOWN".equals(liveBias.direction))) {
+                    notifyLiveBias(liveBias.direction,liveBias.strengthIndex);
+                }
                 latestLiveScore=liveBias.score;
                 latestLastCandleDirection=result.candles!=null && !result.candles.isEmpty()
                     ? (result.candles.get(result.candles.size()-1).direction>0?"UP":"DOWN") : "WAIT";
@@ -432,6 +440,12 @@ public class Monitor extends Service {
         alerts.enableVibration(true);
         alerts.setVibrationPattern(new long[]{0,250,120,350});
         nm.createNotificationChannel(alerts);
+        NotificationChannel live=new NotificationChannel(CHANNEL_LIVE_BIAS,
+            "Quotex Lens • real-time chart direction",NotificationManager.IMPORTANCE_HIGH);
+        live.setDescription("Alerts when a stable visible chart direction changes to UP or DOWN.");
+        live.enableVibration(true);
+        live.setVibrationPattern(new long[]{0,180,90,180});
+        nm.createNotificationChannel(live);
     }
 
     private Notification buildMonitorNotification(String text) {
@@ -469,6 +483,39 @@ public class Monitor extends Service {
                 .putString("detail","Notifications are disabled. Enable notification permission to receive pre-cycle alerts.").apply();
         }
     }
+    /** Sends a separate notification for a newly confirmed live chart direction.
+     * This reports the currently visible chart bias, never a next-candle forecast. */
+    private void notifyLiveBias(String direction,int strength) {
+        if(!liveSignalGate.shouldNotify(direction,SystemClock.elapsedRealtime())) return;
+        boolean arabic=getSharedPreferences("lens_ui",0).getBoolean("arabic",true);
+        String title=arabic?"Quotex Lens • اتجاه الرسم اللحظي":"Quotex Lens • Live chart direction";
+        String message;
+        if("UP".equals(direction)) {
+            message=arabic
+                ? "الميل المرئي الحالي: صعود (UP) • مؤشر بصري "+strength+"/100. هذا وصف لحركة الرسم الحالية، وليس توقعًا للشمعة القادمة."
+                : "Current visible bias: UP • visual index "+strength+"/100. This describes the current chart, not the next candle.";
+        } else {
+            message=arabic
+                ? "الميل المرئي الحالي: هبوط (DOWN) • مؤشر بصري "+strength+"/100. هذا وصف لحركة الرسم الحالية، وليس توقعًا للشمعة القادمة."
+                : "Current visible bias: DOWN • visual index "+strength+"/100. This describes the current chart, not the next candle.";
+        }
+        try {
+            PendingIntent open=PendingIntent.getActivity(this,3,new Intent(this,Main.class),
+                PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            Notification n=new Notification.Builder(this,CHANNEL_LIVE_BIAS)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title).setContentText(message)
+                .setStyle(new Notification.BigTextStyle().bigText(message))
+                .setContentIntent(open).setCategory(Notification.CATEGORY_STATUS)
+                .setAutoCancel(true).build();
+            NotificationManager nm=getSystemService(NotificationManager.class);
+            if(nm!=null) nm.notify(LIVE_BIAS_NOTIFICATION_ID,n);
+        } catch(SecurityException ignored) {
+            getSharedPreferences("lens_runtime",0).edit()
+                .putString("detail","Live notifications are disabled. Enable notification permission.").apply();
+        }
+    }
+
 
     private boolean overlayExpanded=true;
     private void showOverlay() {

@@ -668,8 +668,13 @@ public class Main extends Activity {
             "Start screen analysis to inspect the selected chart region."));
         String prediction=p.getString("prediction",s("لا يوجد تنبؤ حتى الآن","No prediction yet"));
         String countdown=p.getString("countdown","");
+        String liveBias=p.getString("live_visual_bias","WAIT");
+        int liveStrength=p.getInt("live_visual_strength",0);
+        String liveLine=s("اتجاه الرسم اللحظي: ","Live chart direction: ")+liveBias+
+            ("WAIT".equals(liveBias)?"":" • "+s("مؤشر بصري ","visual index ")+liveStrength+"/100")+
+            " • "+s("ليس توقعًا للشمعة القادمة","not a next-candle forecast");
         status.setText(state);
-        scan.setText(detail+"\n"+prediction+(countdown.length()>0?"\n"+countdown:""));
+        scan.setText(detail+"\n"+liveLine+"\n"+prediction+(countdown.length()>0?"\n"+countdown:""));
 
         LearningStore.Stats stats=learningStore.stats();
         LearningStore.LiveBiasStats liveStats=learningStore.liveBiasStats();

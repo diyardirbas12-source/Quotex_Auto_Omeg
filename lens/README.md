@@ -145,3 +145,11 @@ The Actions artifact Quotex-OTC-Sandbox-Training contains the exact sample CSV, 
 - Only outcomes explicitly confirmed by the user (`source=manual`) count toward the 650 training labels, the minimum 150 examples per direction, and the chronological holdout evaluation. The displayed live-call hit rate and Brier score now use those user-confirmed outcomes only.
 - Existing version 4 model weights are invalidated on upgrade because they may have included automatic estimates. The model remains WAIT until the user-confirmed set is rebuilt and the independent holdout passes.
 - Automatic collection is not disabled; it is retained as a separate audit stream. No automated visual label is represented as verified Quotex OHLC or official broker data.
+
+ 
+## 0.6.7 — real-time visible chart direction alerts
+- The stabilized live chart bias now produces a separate Android notification when it changes to a confirmed UP or DOWN direction. Three consecutive stabilized frames are still required by the existing live bias stabilizer.
+- Live direction alerts use their own high-importance notification channel, separate from the five-second pre-cycle alert channel.
+- A five-second notification cooldown prevents rapid alternating chart colours from creating notification spam; persistent opposite direction changes can alert after the cooldown.
+- The main app status panel now shows the current live chart direction and its visual index, in addition to the floating overlay.
+- These are screen-derived descriptions of the currently visible chart direction. They are not next-candle predictions, probabilities, verified OHLC, or evidence of trading edge. The next-candle model remains separately gated by 650 user-confirmed labels and chronological validation.
