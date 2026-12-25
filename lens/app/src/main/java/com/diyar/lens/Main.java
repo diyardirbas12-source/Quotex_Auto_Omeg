@@ -30,6 +30,7 @@ public class Main extends Activity {
     private LinearLayout content;
     private EditText left,top,right,bottom,interval,offset,threshold;
     private TextView status,scan,modelStats;
+    private LearningStore learningStore;
     private boolean waitingForOverlay=false;
     private boolean notificationPromptHandled=false;
     private final android.os.Handler ui=new android.os.Handler();
@@ -42,6 +43,7 @@ public class Main extends Activity {
         getWindow().setStatusBarColor(Color.rgb(10,17,27));
         getWindow().setNavigationBarColor(Color.rgb(10,17,27));
         getWindow().getDecorView().setSystemUiVisibility(0);
+        learningStore=new LearningStore(this);
         buildUi();
         loadSettings();
     }
@@ -96,7 +98,7 @@ public class Main extends Activity {
         content.addView(actions);
 
         LinearLayout learning=card();
-        learning.addView(section("ON-DEVICE LEARNING", "The model starts untrained. After each observed cycle closes, record its actual direction. The app trains locally from those labeled outcomes."));
+        learning.addView(section("ON-DEVICE LEARNING", "The model needs at least 100 labeled cycles, including 30 UP and 30 DOWN. Record the actual direction after each observed cycle closes; training stays on-device."));
         modelStats=text("Labeled examples: 0  •  UP: 0  •  DOWN: 0",13,Color.rgb(184,198,212),false);
         learning.addView(modelStats); learning.addView(space(10));
         TextView note=text("Record the completed candle only after it has closed:",13,Color.WHITE,false);
@@ -209,7 +211,7 @@ public class Main extends Activity {
     }
 
     private void exportCsv() {
-        String csv=new LearningStore(this).exportCsv();
+        String csv=learningStore.exportCsv();
         Intent send=new Intent(Intent.ACTION_SEND);
         send.setType("text/csv");
         send.putExtra(Intent.EXTRA_SUBJECT,"Quotex Lens labeled chart samples");
@@ -226,7 +228,7 @@ public class Main extends Activity {
         String countdown=p.getString("countdown","");
         status.setText(s);
         scan.setText(detail+"\n"+prediction+(countdown.length()>0?"\n"+countdown:""));
-        LearningStore.Stats stats=new LearningStore(this).stats();
+        LearningStore.Stats stats=learningStore.stats();
         boolean ready=getSharedPreferences("lens_model",0).getBoolean("ready",false);
         modelStats.setText("Labeled examples: "+stats.total+"  •  UP: "+stats.up+"  •  DOWN: "+stats.down+
             "  •  pending: "+stats.pending+
@@ -293,4 +295,5 @@ public class Main extends Activity {
 
     @Override protected void onResume() { super.onResume(); ui.post(refresh); }
     @Override protected void onPause() { super.onPause(); ui.removeCallbacks(refresh); }
+    @Override protected void onDestroy() { if(learningStore!=null) learningStore.close(); super.onDestroy(); }
 }
