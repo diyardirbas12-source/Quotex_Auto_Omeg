@@ -165,7 +165,7 @@ public class Main extends Activity {
         modelStats.setLineSpacing(dp(4),1f);
         learning.addView(modelStats);
         learning.addView(space(10));
-        TextView note=text(s("سجّل اتجاه الشمعة بعد إغلاقها بالكامل:","Record the actual direction only after the candle has fully closed:"),
+        TextView note=text(s("سجّل اتجاه الشمعة بعد إغلاقها بالكامل. لا يسمح النموذج بإشارة قبل 650 نتيجة يدوية مؤكدة واجتياز الاختبار المستقل:","Record the actual direction only after candle close. No signal is allowed before 650 manually verified outcomes and a passing independent holdout:"),
             12,Color.WHITE,false);
         learning.addView(note);
         learning.addView(space(6));
@@ -224,7 +224,7 @@ public class Main extends Activity {
         Button otcDownload=button(s("جمع شموع OTC وتدريب/اختبار النموذج","FETCH OTC CANDLES + TRAIN/TEST"),true);
         otcDownload.setOnClickListener(v -> runQuotexOtcDownload());
         ohlc.addView(otcDownload);
-        Button otcBatch=button(s("جمع خمسة أصول Quotex OTC وتدريب كل نموذج منفصلًا","COLLECT 5 QUOTEX OTC ASSETS + TRAIN SEPARATE MODELS"),true);
+        Button otcBatch=button(s("اكتشف أفضل خمسة أزواج Quotex OTC واجمعها منفصلة","DISCOVER TOP 5 QUOTEX OTC PAIRS + TRAIN SEPARATELY"),true);
         otcBatch.setOnClickListener(v -> runQuotexOtcBatchDownload());
         ohlc.addView(otcBatch);
         Button exportOtc=button(s("تصدير بيانات OTC والنماذج ZIP","EXPORT OTC DATA + MODELS ZIP"),false);
@@ -637,7 +637,7 @@ public class Main extends Activity {
                 .append(stats.predictions==0?s("غير متاحة","not available"):Math.round(stats.accuracy*100)+"%")
                 .append(" (").append(stats.predictions).append(")")
             .append("\nBrier: ").append(stats.predictions==0?s("غير متاح","not available"):String.format(Locale.US,"%.3f",stats.brier))
-            .append("\n").append(s("حالة النموذج: ","Model: ")).append(ready?s("مدرّب محليًا","trained locally"):s("جمع العينات","collecting samples"));
+            .append("\n").append(s("حالة النموذج: ","Model: ")).append(ready?s("مؤهل بعد الاختبار","qualified after holdout"):(stats.total>=650 && model.getBoolean("validation_available",false)?s("تدرب لكنه لم يجتز شرط الأفضلية","trained but failed the edge gate"):s("جمع العينات","collecting samples")));
 
         if(model.getBoolean("validation_available",false)) {
             text.append("\n").append(s("اختبار زمني محجوز (آخر 20%): ","Chronological holdout (last 20%): "))
