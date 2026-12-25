@@ -74,3 +74,11 @@ While screen monitoring is active, stable chart frames are scanned at most once 
 - The repository does not bundle the 17 MB sample; the app downloads it on the device. Network permission is used only for this HTTPS download.
 
 A successful historical test does not establish a profitable binary-options strategy. No payout model, latency/slippage model, or Quotex server-time synchronization is included. Do not treat this research model as a live signal.
+
+## 0.5.1 — independent Quotex OTC sample path
+- Added a no-key OTCFeed public sandbox replay fetch for EURUSD_otc (fixed 11–13 Dec 2026 sample). It is explicitly marked as sandbox/non-live.
+- Added optional direct HTTPS retrieval of closed 1-minute candles through an OTCFeed free API key for a user-selected symbol. The key is typed into the app, held only in memory for the request, and cleared from the field afterward; it is not written to app storage. Never enter Quotex passwords or session IDs.
+- The provider is independent and not affiliated with Quotex. The free tier is delayed by 15 minutes, limited to up to 3 days of history, five symbols per day and has no live stream. The app does not use or require any paid tier.
+- Candles are sorted chronologically, incomplete/forming bars are excluded, OHLC invariants are checked, and model windows crossing gaps are discarded. The report retains data-source provenance.
+- The OTC research model is stored separately from the screen-pixel model and does not issue live signals. A 3-day sample may be insufficient to meet the 2,000-label minimum; in that case no trained research model is marked ready.
+- OTCFeed documentation and free limits: https://otcfeed.com/docs and https://otcfeed.com/free-otc-data-api. OTCFeed states that Quotex does not publish a public OTC API; the service is third-party and its price feed is not an official broker guarantee.
