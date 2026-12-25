@@ -25,6 +25,23 @@ public class OhlcResearchTest {
         return csv.toString();
     }
 
+
+    @Test public void normalizesQuotexOtcSuffixWithoutChangingSymbolIdentity() {
+        assertEquals("EURUSD_otc",OhlcResearch.normalizeQuotexSymbol("eurusd_OTC"));
+        assertEquals("XAUUSD_otc",OhlcResearch.normalizeQuotexSymbol("XAUUSD_otc"));
+    }
+
+    @Test public void rejectsOtherBrokerPrefixesAndMalformedSymbols() {
+        for(String symbol:new String[]{"po.EURUSD_otc","fx.EURUSD","iq.EURUSD_otc","EURUSD","EUR USD_otc",""}) {
+            try {
+                OhlcResearch.normalizeQuotexSymbol(symbol);
+                fail("Should reject symbol: "+symbol);
+            } catch(IllegalArgumentException expected) {
+                assertNotNull(expected.getMessage());
+            }
+        }
+    }
+
     @Test public void trainsAndUsesChronologicalTest() throws Exception {
         OhlcResearch.Report report=OhlcResearch.analyze(new StringReader(synthetic(2300)));
         assertTrue(report.ready);
