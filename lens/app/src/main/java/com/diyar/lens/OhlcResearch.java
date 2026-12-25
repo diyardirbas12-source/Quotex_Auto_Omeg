@@ -26,12 +26,12 @@ final class OhlcResearch {
     static final class Report {
         final String summary, weights;
         final int bars, samples, skipped;
-        final boolean ready;
+        final boolean ready,edgeQualified;
         final double accuracy, baseline, brier;
-        Report(String summary,String weights,int bars,int samples,int skipped,boolean ready,
-               double accuracy,double baseline,double brier) {
+        Report(String summary,String weights,int bars,int samples,int skipped,boolean ready,double accuracy,double baseline,double brier) {
             this.summary=summary; this.weights=weights; this.bars=bars; this.samples=samples;
             this.skipped=skipped; this.ready=ready; this.accuracy=accuracy;
+            this.edgeQualified=false;
             this.baseline=baseline; this.brier=brier;
         }
     }
@@ -56,6 +56,70 @@ final class OhlcResearch {
     static Report downloadQuotexOtcAndTrain(Context context,String apiKey,String symbol) throws Exception {
         if(apiKey==null || apiKey.trim().isEmpty()) throw new IllegalArgumentException("Enter your independent OTC data API key in the app.");
         return downloadOtcSource(context,apiKey,symbol,false);
+    }
+
+
+    static BatchReport discoverAndTrainTopQuotexSymbols(Context context,String apiKey,String preferredSymbol) throws Exception {
+        if(apiKey==null || apiKey.trim().isEmpty())
+            throw new IllegalArgumentException("Enter your independent OTC data API key.");
+        String safePreferred=normalizeQuotexSymbol(preferredSymbol);
+        HttpURLConnection connection=(HttpURLConnection)new URL("https://otcfeed.com/v1/symbols").openConnection();
+        connection.setConnectTimeout(20000);
+        connection.setReadTimeout(30000);
+        connection.setRequestProperty("User-Agent","QuotexLens/0.5.5");
+        connection.setRequestProperty("Authorization","Bearer "+apiKey.trim());
+        JSONObject root;
+        try {
+            int code=connection.getResponseCode();
+            InputStream response=code>=200 && code<300?connection.getInputStream():connection.getErrorStream();
+            if(response==null) throw new IOException("OTC symbol list HTTP "+code);
+            String body;
+            try(InputStream in=response; ByteArrayOutputStream out=new ByteArrayOutputStream()) {
+                byte[] buffer=new byte[8192]; int n,total=0;
+                while((n=in.read(buffer))!=-1) {
+                    total+=n; if(total>5*1024*1024) throw new IOException("Symbol list too large");
+                    out.write(buffer,0,n);
+                }
+                body=out.toString("UTF-8");
+            }
+            root=new JSONObject(body);
+            if(code<200 || code>=300 || !root.optBoolean("ok",false))
+                throw new IOException("OTC symbol list error: "+root.optString("error","HTTP "+code));
+        } finally { connection.disconnect(); }
+
+        JSONArray all=root.optJSONArray("symbols");
+        if(all==null) throw new IOException("Provider returned no symbol list");
+        TreeMap<Integer,List<String>> ranked=new TreeMap<>(Collections.reverseOrder());
+        boolean preferredFound=false;
+        for(int i=0;i<all.length();i++) {
+            JSONObject item=all.optJSONObject(i);
+            if(item==null) continue;
+            String symbol=item.optString("symbol","");
+            if(!"quotex".equalsIgnoreCase(item.optString("broker",""))) continue;
+            if(!symbol.toLowerCase(Locale.US).endsWith("_otc")) continue;
+            try { symbol=normalizeQuotexSymbol(symbol); } catch(Exception ignored) { continue; }
+            if(symbol.equalsIgnoreCase(safePreferred)) preferredFound=true;
+            int bars=item.optInt("bars_1m",0);
+            List<String> list=ranked.get(bars);
+            if(list==null) { list=new ArrayList<>(); ranked.put(bars,list); }
+            list.add(symbol);
+        }
+        LinkedHashSet<String> selected=new LinkedHashSet<>();
+        if(preferredFound) selected.add(safePreferred);
+        for(List<String> list:ranked.values()) {
+            Collections.sort(list);
+            for(String symbol:list) {
+                if(selected.size()>=5) break;
+                selected.add(symbol);
+            }
+            if(selected.size()>=5) break;
+        }
+        if(selected.isEmpty()) throw new IOException("No Quotex OTC symbols were found in the provider manifest");
+        if(!preferredFound)
+            throw new IOException("Preferred symbol "+safePreferred+" is not currently listed as a Quotex OTC symbol");
+        BatchReport batch=downloadQuotexOtcBatchAndTrain(context,apiKey,selected.toArray(new String[0]));
+        return new BatchReport("Provider discovered "+all.length()+" total symbols; selected up to five Quotex OTC pairs with the preferred pair first.\n"+
+            batch.summary,batch.symbolsAttempted,batch.symbolsTrained,batch.totalCandles,batch.totalSamples,batch.failed);
     }
 
     static BatchReport downloadQuotexOtcBatchAndTrain(Context context,String apiKey,String[] symbols) {
@@ -155,14 +219,21 @@ final class OhlcResearch {
                 ? "OTCFeed fixed public Quotex "+symbol+" 1-minute sandbox archive (11-13 Dec 2026; NOT live data)"
                 : "Quotex "+symbol+" 1-minute OTC candles via independent OTCFeed API (free-tier delay/history limits apply)";
             if(root.optBoolean("history_limited",false)) source+=" [history limited]";
-            Report trained=analyze(new StringReader(csv.toString()),source);
-            String enriched=trained.summary+"\nIncomplete/forming bars excluded: "+incomplete+
-                (sandbox?"\nSandbox replay only; not live or current market data.":"\nIndependent provider; not affiliated with Quotex. Free-key responses are delayed; check feed/data gaps before interpreting results.");
+            ArchiveStats archive=writeSymbolCsv(context,symbol,csv.toString(),sandbox);
+            String trainedSource=source+(sandbox?"":" | locally accumulated per-symbol archive");
+            Report trained;
+            try(Reader reader=new BufferedReader(new InputStreamReader(new FileInputStream(archive.file),StandardCharsets.UTF_8))) {
+                trained=analyze(reader,trainedSource);
+            }
+            String enriched=trained.summary+"\nAPI response complete bars: "+ordered.size()+
+                " • new timestamps added locally: "+archive.added+
+                " • accumulated unique bars retained: "+archive.total+
+                "\nIncomplete/forming bars excluded from this response: "+incomplete+
+                (sandbox?"\nSandbox replay only; not live or current market data.":"\nIndependent provider; not affiliated with Quotex. Free-key responses are delayed; archive grows locally across collection days.");
             Report report=new Report(enriched,trained.weights,trained.bars,trained.samples,trained.skipped+incomplete,
                 trained.ready,trained.accuracy,trained.baseline,trained.brier);
             save(context,report,source);
-            saveSymbol(context,report,source,symbol);
-            writeSymbolCsv(context,symbol,csv.toString());
+            saveSymbol(context,report,source,symbol,sandbox);
             return report;
         } finally { connection.disconnect(); }
     }
@@ -463,9 +534,9 @@ final class OhlcResearch {
         saveToPreferences(c,r,source,"ohlc_research");
     }
 
-    private static void saveSymbol(Context c,Report r,String source,String symbol) {
+    private static void saveSymbol(Context c,Report r,String source,String symbol,boolean sandbox) {
         String safe=symbol.toLowerCase(Locale.US).replaceAll("[^a-z0-9_]","_");
-        saveToPreferences(c,r,source,"ohlc_research_"+safe);
+        saveToPreferences(c,r,source,"ohlc_research_"+safe+(sandbox?"_sandbox":""));
     }
 
     private static void saveToPreferences(Context c,Report r,String source,String name) {
@@ -478,17 +549,57 @@ final class OhlcResearch {
         e.apply();
     }
 
-    private static void writeSymbolCsv(Context c,String symbol,String csv) throws IOException {
+    private static final class ArchiveStats {
+        final File file; final int total,added;
+        ArchiveStats(File file,int total,int added) { this.file=file; this.total=total; this.added=added; }
+    }
+
+    private static ArchiveStats writeSymbolCsv(Context c,String symbol,String csv,boolean sandbox) throws IOException {
         String safe=symbol.toLowerCase(Locale.US).replaceAll("[^a-z0-9_]","_");
         File folder=new File(c.getFilesDir(),"quotex_otc_training");
         if(!folder.exists() && !folder.mkdirs()) throw new IOException("Cannot create OTC training folder");
-        File tmp=new File(folder,safe+"_1m.csv.part");
-        File dst=new File(folder,safe+"_1m.csv");
-        try(Writer writer=new OutputStreamWriter(new FileOutputStream(tmp),StandardCharsets.UTF_8)) {
-            writer.write(csv);
+        File dst=new File(folder,safe+(sandbox?"_sandbox":"")+"_1m.csv");
+        TreeMap<Long,String> merged=new TreeMap<>();
+        if(!sandbox && dst.isFile()) {
+            try(BufferedReader reader=new BufferedReader(new InputStreamReader(new FileInputStream(dst),StandardCharsets.UTF_8))) {
+                String line=reader.readLine();
+                while((line=reader.readLine())!=null) {
+                    if(line.trim().isEmpty()) continue;
+                    String[] cells=line.split(",",-1);
+                    if(cells.length<5) continue;
+                    try { merged.put(parseTime(clean(cells[0])),line); } catch(Exception ignored) {}
+                }
+            }
         }
-        if(dst.exists() && !dst.delete()) throw new IOException("Cannot replace old CSV for "+symbol);
-        if(!tmp.renameTo(dst)) throw new IOException("Cannot save CSV for "+symbol);
+        int added=0;
+        try(BufferedReader reader=new BufferedReader(new StringReader(csv))) {
+            reader.readLine();
+            String line;
+            while((line=reader.readLine())!=null) {
+                if(line.trim().isEmpty()) continue;
+                String[] cells=line.split(",",-1);
+                if(cells.length<5) continue;
+                try {
+                    long timestamp=parseTime(clean(cells[0]));
+                    if(!merged.containsKey(timestamp)) added++;
+                    merged.put(timestamp,line); // newer provider value replaces the same minute
+                } catch(Exception ignored) {}
+            }
+        }
+        while(merged.size()>MAX_LOCAL_SYMBOL_CANDLES) merged.pollFirstEntry();
+        File tmp=new File(folder,dst.getName()+".part");
+        try(Writer writer=new OutputStreamWriter(new BufferedOutputStream(new FileOutputStream(tmp)),StandardCharsets.UTF_8)) {
+            writer.write("datetime,open,high,low,close\\n");
+            for(String row:merged.values()) { writer.write(row); writer.write('\\n'); }
+            writer.flush();
+        }
+        try {
+            java.nio.file.Files.move(tmp.toPath(),dst.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch(Exception moveError) {
+            if(dst.exists() && !dst.delete()) throw new IOException("Cannot replace old CSV for "+symbol,moveError);
+            if(!tmp.renameTo(dst)) throw new IOException("Cannot save CSV for "+symbol,moveError);
+        }
+        return new ArchiveStats(dst,merged.size(),added);
     }
 
     private static double clamp(double x,double min,double max) { return Math.max(min,Math.min(max,x)); }
