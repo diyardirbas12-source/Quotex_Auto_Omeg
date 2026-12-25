@@ -37,9 +37,8 @@ public class OhlcResearchTest {
         assertTrue(report.summary.contains("not a trading signal"));
     }
 
-
     @Test public void acceptsUnixSecondsTimestampsAndDetectsNoArtificialGaps() throws Exception {
-        StringBuilder csv=new StringBuilder("time,open,high,low,close\\n");
+        StringBuilder csv=new StringBuilder("time,open,high,low,close\n");
         double last=1.10000;
         long start=Instant.parse("2026-01-01T00:00:00Z").getEpochSecond();
         for(int i=0;i<2300;i++) {
@@ -48,7 +47,7 @@ public class OhlcResearchTest {
             double high=Math.max(open,close)+0.00005;
             double low=Math.min(open,close)-0.00005;
             csv.append(start+i*60L).append(',').append(open).append(',').append(high)
-                .append(',').append(low).append(',').append(close).append('\\n');
+                .append(',').append(low).append(',').append(close).append('\n');
             last=close;
         }
         OhlcResearch.Report report=OhlcResearch.analyze(new StringReader(csv.toString()));
