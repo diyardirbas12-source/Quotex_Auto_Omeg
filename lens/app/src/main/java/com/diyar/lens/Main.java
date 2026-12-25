@@ -76,7 +76,7 @@ public class Main extends Activity {
         LinearLayout hero=card();
         hero.addView(text("QUOTEX LENS AUTO",24,Color.WHITE,true));
         hero.addView(text(s("تحليل الشموع والتعلّم التلقائي","Automatic candle analysis and learning"),14,Color.rgb(77,211,190),true));
-        hero.addView(text("VERSION 0.6.3  •  HISTORICAL ARCHIVE",10,Color.rgb(135,154,174),false));
+        hero.addView(text("VERSION 0.6.4  •  LIVE CHART BIAS",10,Color.rgb(135,154,174),false));
         content.addView(hero);
         // Keep internal settings fields for existing capture service; no manual controls.
         left=new EditText(this); top=new EditText(this); right=new EditText(this); bottom=new EditText(this);
@@ -118,13 +118,13 @@ public class Main extends Activity {
         actions.addView(stop);
         content.addView(actions);
         LinearLayout live=card();
-        live.addView(section(s("الحالة المباشرة","LIVE STATUS"),s("التعلّم البصري تلقائي عند توفر إطارات صالحة. لا تنفذ صفقات آلية.","Visual learning runs automatically when valid frames are available. No automated trades.")));
+        live.addView(section(s("اتجاه الرسم اللحظي","LIVE CHART DIRECTION"),s("تظهر النافذة العائمة ميل الشموع المرئي ويتحدث مع الإطارات الجديدة. هذا وصف للزخم الحالي وليس توقعًا مضمونًا للشمعة التالية.","The floating overlay shows current visible candle momentum and updates with new frames. This describes current trend, not a validated next-candle forecast.")));
         status=text("",16,Color.WHITE,true);
         scan=text("",13,Color.rgb(171,184,199),false);
         live.addView(status); live.addView(scan);
         content.addView(live);
         LinearLayout learning=card();
-        learning.addView(section(s("التعلّم والاختبار","LEARNING & TEST"),s("تقديرات الشاشة ليست أسعارًا موثقة. لا توجد إشارة قبل اجتياز الاختبار المستقل.","Screen estimates are not verified prices. Signals require an independent test.")));
+        learning.addView(section(s("التعلّم والاختبار","LEARNING & TEST"),s("اتجاه الرسم اللحظي منفصل عن توقع الشمعة التالية. يبقى توقع UP/DOWN قبل الافتتاح مقيدًا باجتياز اختبار النموذج المستقل.","Live chart direction is separate from the next-candle forecast. Pre-open UP/DOWN remains gated by independent model validation.")));
         modelStats=text("",12,Color.rgb(184,198,212),false);
         learning.addView(modelStats);
         content.addView(learning);

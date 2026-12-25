@@ -59,6 +59,8 @@ public class Monitor extends Service {
     private volatile double[] latestFeatures;
     private volatile String latestDetail="Waiting for first chart frame";
     private volatile String latestPrediction="No prediction yet";
+    private volatile String latestLiveBias="WAIT";
+    private volatile int latestLiveStrength=0;
     private long lastFrameAt=0L;
     private volatile long lastGoodFrameAt=0L;
     private volatile double latestFrameQuality=0.0;
@@ -190,12 +192,19 @@ public class Monitor extends Service {
                 latestFrameStability=0;
                 latestFrameQuality=0;
                 latestCandleCount=0;
+                latestLiveBias="WAIT";
+                latestLiveStrength=0;
                 lastGoodFrameAt=0L;
                 latestPrediction="No model output — adjust chart area or wait for at least 4 candles";
             } else {
                 CandleTracker.Snapshot tracking=candleTracker.update(result.candles,image.getWidth());
                 latestStableFrames=tracking.stableFrames;
                 latestFrameStability=tracking.stability;
+                LiveChartBias.Result liveBias=LiveChartBias.analyze(
+                    result.features,latestCandleCount,tracking.stableFrames,
+                    tracking.stability,result.quality);
+                latestLiveBias=liveBias.direction;
+                latestLiveStrength=liveBias.strengthIndex;
                 lastGoodFrameAt=now;
                 // Weak visual labels only; exclude newest two groups.
                 if(tracking.stableFrames>=3 && result.quality>=0.65 &&
@@ -287,6 +296,13 @@ public class Monitor extends Service {
                 message=arabic
                     ? "انتظار (WAIT): ثقة النموذج أقل من العتبة المطلوبة."
                     : "WAIT: model confidence is below the required threshold.";
+            }
+            if("UP".equals(latestLiveBias) || "DOWN".equals(latestLiveBias)) {
+                String liveName="UP".equals(latestLiveBias)
+                    ? (arabic?"صعود UP":"UP") : (arabic?"هبوط DOWN":"DOWN");
+                message += arabic
+                    ? "\nالميل اللحظي للرسم: "+liveName+" • مؤشر بصري "+latestLiveStrength+"/100 • ليس توقعًا للشمعة التالية."
+                    : "\nCurrent chart trend: "+liveName+" • visual index "+latestLiveStrength+"/100 • not a next-candle forecast.";
             }
             learningStore.addPending(features,pUp,p.ready &&
                 ("UP".equals(decision.label)||"DOWN".equals(decision.label)),
@@ -485,14 +501,28 @@ public class Monitor extends Service {
         main.post(() -> {
             if(overlay==null) return;
             String state=latestPrediction;
-            if(state.length()>90) state=state.substring(0,87)+"…";
+            if(state.length()>100) state=state.substring(0,97)+"…";
             boolean arabic=getSharedPreferences("lens_ui",0).getBoolean("arabic",true);
             String archive=HistoricalOtcModel.overlayLabel(arabic);
+            String live;
+            if("UP".equals(latestLiveBias))
+                live=arabic?"اتجاه الرسم الآن: صعود UP":"LIVE CHART TREND: UP";
+            else if("DOWN".equals(latestLiveBias))
+                live=arabic?"اتجاه الرسم الآن: هبوط DOWN":"LIVE CHART TREND: DOWN";
+            else
+                live=arabic?"اتجاه الرسم: انتظار — ثبّت الرسم":"LIVE CHART TREND: WAIT — stabilizing";
+            String strength=arabic?"مؤشر بصري ":"Visual index ";
             String next=overlayExpanded
-                ? "QUOTEX LENS • LIVE\nLIVE: "+state+"\n"+archive+"\n"+countdown+"\nTap to collapse • Drag to move"
-                : "LENS • "+countdown+" • ARCHIVE: UP (OLD)";
+                ? "QUOTEX LENS • LIVE\n"+live+" • "+strength+latestLiveStrength+"/100"
+                    +"\nNEXT CANDLE MODEL: "+state+"\n"+archive+"\n"+countdown
+                    +"\nTap to collapse • Drag to move"
+                : "LENS • "+live+" • "+strength+latestLiveStrength+"/100 • "+countdown;
             getSharedPreferences("lens_runtime",0).edit()
-                .putString("historical_prediction",archive).apply();
+                .putString("historical_prediction",archive)
+                .putString("live_visual_bias",latestLiveBias)
+                .putInt("live_visual_strength",latestLiveStrength)
+                .putString("next_candle_prediction",state)
+                .apply();
             if(!next.contentEquals(overlay.getText())) overlay.setText(next);
         });
     }

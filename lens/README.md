@@ -127,3 +127,13 @@ The Actions artifact Quotex-OTC-Sandbox-Training contains the exact sample CSV, 
 - The model FAILED independent evaluation: final holdout n=479, accuracy 49.69%, majority baseline 53.03%, Brier 0.2509. It is not qualified, has no demonstrated predictive edge, and is not compatible with the live screen-pixel model.
 - The app shows this estimate only as an explicitly labelled ARCHIVE / OLD DATA line in the floating overlay. The live Quotex screen signal remains separately gated and continues to show WAIT until its own model has 650 completed screen-labelled outcomes and passes its independent holdout.
 - This is not a current Quotex prediction, not an official Quotex feed, and not a trade recommendation. It is included to make the historical model and its measured result visible in the Android interface without conflating it with live chart analysis.
+
+
+## 0.6.4 — live chart direction in floating overlay
+- Added a live visual trend estimator based only on the latest detected Quotex chart frame. It updates with the captured screen frames while Quotex remains visible and the foreground MediaProjection service is active.
+- The collapsed floating overlay now shows LIVE CHART TREND: UP or DOWN plus a visual momentum index (0–100). The expanded overlay also shows the separate next-candle model status and the historical sandbox archive.
+- At the five-second pre-open alert, if the 650-label screen model is not qualified, the notification continues to say WAIT for the next candle and also reports the current visible-chart trend as a separate observation. It explicitly states that this is not a forecast of the next candle.
+- The visual trend estimator is a deterministic momentum summary of the last candle-direction features; its 0–100 value is an index, not a probability, confidence score, or measured accuracy.
+- The embedded historical research run remains available as an archive reference only: fixed 11–13 Dec 2026 EURUSD_otc sample; 3,244 labels; its raw-OHLC holdout failed (49.69% vs 53.03% majority baseline; Brier 0.2509). It is not substituted into screen features.
+- The live visual trend is refreshed only while a fresh, stable, sufficiently clear frame is visible. When Quotex is hidden, the frame is stale, or chart detection is unstable, the overlay shows WAIT rather than repeating an old direction.
+- No live Quotex API, exact broker-time synchronization, trade execution, or profitability claim is implemented.
