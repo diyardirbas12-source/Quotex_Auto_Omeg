@@ -30,6 +30,12 @@ public class AutoOutcomeVerifierTest {
         assertEquals(-1,verifier.observe(1,531,4,0.9,0.8,2050,10));
     }
 
+    @Test public void rejectsBorderlineTrackingQualityForTrainingLabels() {
+        AutoOutcomeVerifier verifier=new AutoOutcomeVerifier();
+        assertEquals(-1,verifier.observe(1,500,4,0.70,0.90,1000,10));
+        assertEquals(-1,verifier.observe(1,500,4,0.90,0.70,1350,10));
+    }
+
     @Test public void rejectsPoorImageQualityAndLongGaps() {
         AutoOutcomeVerifier verifier=new AutoOutcomeVerifier();
         assertEquals(-1,verifier.observe(1,500,4,0.9,0.5,1000,10));
