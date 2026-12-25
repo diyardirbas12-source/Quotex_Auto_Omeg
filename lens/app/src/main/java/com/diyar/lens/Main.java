@@ -30,7 +30,8 @@ public class Main extends Activity {
     private LinearLayout content;
     private EditText left,top,right,bottom,interval,offset,threshold;
     private TextView status,scan,modelStats;
-    private boolean waitingForOverlay=false;\n    private boolean notificationPromptHandled=false;
+    private boolean waitingForOverlay=false;
+    private boolean notificationPromptHandled=false;
     private final android.os.Handler ui=new android.os.Handler();
     private final Runnable refresh=new Runnable() {
         @Override public void run() { refreshStatus(); ui.postDelayed(this,800); }
@@ -228,6 +229,9 @@ public class Main extends Activity {
         LearningStore.Stats stats=new LearningStore(this).stats();
         boolean ready=getSharedPreferences("lens_model",0).getBoolean("ready",false);
         modelStats.setText("Labeled examples: "+stats.total+"  •  UP: "+stats.up+"  •  DOWN: "+stats.down+
+            "  •  pending: "+stats.pending+
+            "\nDirectional hit rate: "+(stats.predictions==0?"not available":Math.round(stats.accuracy*100)+"%")+" across "+stats.predictions+" model calls"+
+            "\nBrier score: "+(stats.predictions==0?"not available":String.format(Locale.US,"%.3f",stats.brier))+
             "\nModel: "+(ready?"trained locally":"collecting examples"));
     }
 
