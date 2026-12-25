@@ -80,7 +80,6 @@ final class OhlcResearch {
                 Report r=downloadOtcSource(context,apiKey,symbol,false);
                 candles+=r.bars; samples+=r.samples;
                 if(r.ready) trained++;
-                saveSymbol(context,r,"Quotex "+symbol+" 1-minute OTC via independent OTCFeed API",symbol);
                 report.append("• ").append(symbol).append("\n").append(r.summary).append("\n\n");
             } catch(Exception e) {
                 failed++;
@@ -156,14 +155,15 @@ final class OhlcResearch {
                 ? "OTCFeed fixed public Quotex "+symbol+" 1-minute sandbox archive (11-13 Dec 2026; NOT live data)"
                 : "Quotex "+symbol+" 1-minute OTC candles via independent OTCFeed API (free-tier delay/history limits apply)";
             if(root.optBoolean("history_limited",false)) source+=" [history limited]";
-            Report report=analyze(new StringReader(csv.toString()),source);
+            Report trained=analyze(new StringReader(csv.toString()),source);
+            String enriched=trained.summary+"\nIncomplete/forming bars excluded: "+incomplete+
+                (sandbox?"\nSandbox replay only; not live or current market data.":"\nIndependent provider; not affiliated with Quotex. Free-key responses are delayed; check feed/data gaps before interpreting results.");
+            Report report=new Report(enriched,trained.weights,trained.bars,trained.samples,trained.skipped+incomplete,
+                trained.ready,trained.accuracy,trained.baseline,trained.brier);
             save(context,report,source);
             saveSymbol(context,report,source,symbol);
             writeSymbolCsv(context,symbol,csv.toString());
-            String enriched=report.summary+"\nIncomplete/forming bars excluded: "+incomplete+
-                (sandbox?"\nSandbox replay only; not live or current market data.":"\nIndependent provider; not affiliated with Quotex. Free-key responses are delayed; check feed/data gaps before interpreting results.");
-            return new Report(enriched,report.weights,report.bars,report.samples,report.skipped+incomplete,
-                report.ready,report.accuracy,report.baseline,report.brier);
+            return report;
         } finally { connection.disconnect(); }
     }
 
