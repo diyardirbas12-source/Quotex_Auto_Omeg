@@ -1,44 +1,355 @@
 package com.diyar.lens;
-import android.app.*;
-import android.content.*;
-import android.graphics.*;
-import android.hardware.display.*;
-import android.media.*;
-import android.media.projection.*;
-import android.os.*;
-import android.view.*;
-import android.widget.*;
-import java.nio.ByteBuffer;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.WindowManager;
+import android.widget.TextView;
+
+import java.util.Locale;
+
 public class Monitor extends Service {
- MediaProjection projection; VirtualDisplay display; ImageReader reader; HandlerThread thread; Handler handler; WindowManager wm; TextView overlay; int w,h; long last; boolean stopped;
- public IBinder onBind(Intent i){return null;}
- public int onStartCommand(Intent i,int flags,int id){
- if(i==null||projection!=null)return START_NOT_STICKY;
- NotificationManager nm=getSystemService(NotificationManager.class);
- nm.createNotificationChannel(new NotificationChannel("monitor","Screen monitor",NotificationManager.IMPORTANCE_LOW));
- PendingIntent pi=PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
- startForeground(1,new Notification.Builder(this,"monitor").setSmallIcon(android.R.drawable.ic_menu_view).setContentTitle("Quotex Lens monitoring").setContentText("Open to stop capture").setContentIntent(pi).setOngoing(true).build());
- try{
- MediaProjectionManager m=getSystemService(MediaProjectionManager.class);
- projection=m.getMediaProjection(i.getIntExtra("code",0),(Intent)i.getParcelableExtra("data"));
- projection.registerCallback(new MediaProjection.Callback(){public void onStop(){stopSelf();}},new Handler(Looper.getMainLooper()));
- android.util.DisplayMetrics d=getResources().getDisplayMetrics();w=d.widthPixels;h=d.heightPixels;
- thread=new HandlerThread("capture");thread.start();handler=new Handler(thread.getLooper());
- reader=ImageReader.newInstance(w,h,PixelFormat.RGBA_8888,2);
- reader.setOnImageAvailableListener(r->{try(Image im=r.acquireLatestImage()){if(im==null)return;long now=SystemClock.elapsedRealtime();if(now-last<500)return;last=now;
- Image.Plane p=im.getPlanes()[0];ByteBuffer buf=p.getBuffer();int stride=p.getRowStride(),pixel=p.getPixelStride();
- android.content.SharedPreferences s=getSharedPreferences("bounds",0);
- int x0=w*s.getInt("l",0)/100,x1=w*s.getInt("r",100)/100,y0=h*s.getInt("t",20)/100,y1=h*s.getInt("b",75)/100;
- int green=0,red=0;for(int y=y0;y<y1;y+=5)for(int x=x0;x<x1;x+=5){int k=y*stride+x*pixel;if(k+2>=buf.limit())continue;int a=buf.get(k)&255,g=buf.get(k+1)&255,b=buf.get(k+2)&255;if(g>a*1.35&&g>b*1.15&&g>70)green++;else if(a>g*1.4&&a>b*1.2&&a>70)red++;}
- int gr=green,rr=red;new Handler(Looper.getMainLooper()).post(()->{if(overlay!=null)overlay.setText("Screen scan | G "+gr+" R "+rr+" | No signal");});
- }catch(Exception ignored){}},handler);
- display=projection.createVirtualDisplay("Lens",w,h,d.densityDpi,DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader.getSurface(),null,handler);
- showOverlay();
- }catch(Exception e){stopSelf();}
- return START_NOT_STICKY;
- }
- void showOverlay(){if(!SettingsHelper.allowed(this))return;wm=getSystemService(WindowManager.class);overlay=new TextView(this);overlay.setText("Screen scan | No signal");overlay.setTextColor(-1);overlay.setBackgroundColor(0xDD17232B);overlay.setPadding(12,8,12,8);
- WindowManager.LayoutParams p=new WindowManager.LayoutParams(-2,-2,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;p.y=80;wm.addView(overlay,p);}
- public void onDestroy(){if(overlay!=null&&wm!=null)try{wm.removeView(overlay);}catch(Exception ignored){} if(display!=null)display.release();if(reader!=null)reader.close();if(projection!=null)projection.stop();if(thread!=null)thread.quitSafely();stopForeground(true);super.onDestroy();}
- static class SettingsHelper{static boolean allowed(Context c){return android.provider.Settings.canDrawOverlays(c);}}
+    static final String ACTION_LABEL="com.diyar.lens.LABEL_OUTCOME";
+    static final String ACTION_STOP="com.diyar.lens.STOP_MONITOR";
+
+    private static final String CHANNEL_MONITOR="lens_monitor";
+    private static final String CHANNEL_ALERTS="lens_alerts";
+    private static final int NOTIFICATION_ID=701;
+    private static final int ALERT_ID=702;
+
+    private MediaProjection projection;
+    private VirtualDisplay display;
+    private ImageReader reader;
+    private HandlerThread captureThread;
+    private Handler captureHandler;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private Handler timerHandler;
+    private WindowManager windowManager;
+    private TextView overlay;
+    private WindowManager.LayoutParams overlayParams;
+    private volatile double[] latestFeatures;
+    private volatile String latestDetail="Waiting for first chart frame";
+    private volatile String latestPrediction="No prediction yet";
+    private long lastFrameAt=0L;
+    private long lastAlertBoundary=Long.MIN_VALUE;
+    private int screenWidth,screenHeight,densityDpi;
+    private int currentStartId;
+    private boolean destroyed=false;
+
+    private final Runnable timer=new Runnable() {
+        @Override public void run() {
+            if(destroyed) return;
+            try {
+                android.content.SharedPreferences prefs=getSharedPreferences("bounds",0);
+                int seconds=prefs.getInt("interval",10);
+                int offset=prefs.getInt("offset",0);
+                long cycle=Math.max(5000L,seconds*1000L);
+                long adjusted=System.currentTimeMillis()+offset;
+                long cycleIndex=Math.floorDiv(adjusted,cycle);
+                long boundary=(cycleIndex+1L)*cycle;
+                long remaining=boundary-adjusted;
+
+                if(boundary!=lastAlertBoundary && remaining<=5000L) {
+                    lastAlertBoundary=boundary;
+                    sendPreCycleAlert(boundary,seconds,adjusted);
+                }
+
+                String countdown=String.format(Locale.US,"Next %ds window in %02d.%d s",seconds,
+                    Math.max(0,remaining/1000),Math.max(0,(remaining%1000)/100));
+                android.content.SharedPreferences runtime=getSharedPreferences("lens_runtime",0);
+                runtime.edit().putString("status","Screen capture active")
+                    .putString("detail",latestDetail)
+                    .putString("prediction",latestPrediction)
+                    .putString("countdown",countdown).apply();
+                updateOverlay(countdown);
+            } catch(Exception e) {
+                latestDetail="Timing monitor error: "+e.getClass().getSimpleName();
+            }
+            if(timerHandler!=null) timerHandler.postDelayed(this,200L);
+        }
+    };
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override public int onStartCommand(Intent intent,int flags,int startId) {
+        currentStartId=startId;
+        if(intent!=null && ACTION_LABEL.equals(intent.getAction())) {
+            boolean wasActive=projection!=null;
+            recordOutcome(intent.getIntExtra("label",-1));
+            if(!wasActive) stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        if(intent!=null && ACTION_STOP.equals(intent.getAction())) {
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        if(intent==null || projection!=null) return START_NOT_STICKY;
+
+        createChannels();
+        startForeground(NOTIFICATION_ID,buildMonitorNotification("Chart analysis is starting"));
+        try {
+            MediaProjectionManager manager=(MediaProjectionManager)getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+            Intent data;
+            if(Build.VERSION.SDK_INT>=33) data=intent.getParcelableExtra("data",Intent.class);
+            else data=intent.getParcelableExtra("data");
+            if(data==null) throw new IllegalStateException("Missing screen-capture consent data");
+            projection=manager.getMediaProjection(intent.getIntExtra("code",0),data);
+            if(projection==null) throw new IllegalStateException("Screen capture was not created");
+
+            projection.registerCallback(new MediaProjection.Callback() {
+                @Override public void onStop() { stopSelf(); }
+            },main);
+
+            android.util.DisplayMetrics metrics=getResources().getDisplayMetrics();
+            screenWidth=metrics.widthPixels;
+            screenHeight=metrics.heightPixels;
+            densityDpi=metrics.densityDpi;
+            captureThread=new HandlerThread("QuotexLensCapture");
+            captureThread.start();
+            captureHandler=new Handler(captureThread.getLooper());
+            reader=ImageReader.newInstance(screenWidth,screenHeight,PixelFormat.RGBA_8888,2);
+            reader.setOnImageAvailableListener(this::analyzeFrame,captureHandler);
+            display=projection.createVirtualDisplay("QuotexLensScreen",screenWidth,screenHeight,densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader.getSurface(),null,captureHandler);
+            if(display==null) throw new IllegalStateException("Unable to create screen capture surface");
+
+            showOverlay();
+            timerHandler=main;
+            latestDetail="Waiting for chart pixels in the calibrated area";
+            latestPrediction="No signal until enough candles and a trained model are available";
+            timerHandler.post(timer);
+            updateMonitorNotification("Screen analysis is active");
+        } catch(Exception e) {
+            latestDetail="Unable to start capture: "+e.getMessage();
+            getSharedPreferences("lens_runtime",0).edit().putString("status","Capture failed")
+                .putString("detail",latestDetail).apply();
+            stopSelf(startId);
+        }
+        return START_NOT_STICKY;
+    }
+
+    private void analyzeFrame(ImageReader source) {
+        Image image=null;
+        try {
+            image=source.acquireLatestImage();
+            if(image==null) return;
+            long now=SystemClock.elapsedRealtime();
+            if(now-lastFrameAt<280L) return;
+            lastFrameAt=now;
+
+            android.content.SharedPreferences p=getSharedPreferences("bounds",0);
+            int l=p.getInt("l",0),t=p.getInt("t",20),r=p.getInt("r",100),b=p.getInt("b",75);
+            int x0=image.getWidth()*l/100;
+            int y0=image.getHeight()*t/100;
+            int x1=image.getWidth()*r/100;
+            int y1=image.getHeight()*b/100;
+            CandleAnalyzer.Result result=CandleAnalyzer.analyze(image,x0,y0,x1,y1);
+            latestFeatures=result.features;
+            latestDetail=result.detail;
+            if(result.features==null) {
+                latestPrediction="No model output — adjust chart area or wait for at least 4 candles";
+            } else {
+                CandleModel.Prediction prediction=CandleModel.predict(this,result.features,p.getInt("threshold",62));
+                if(!prediction.ready) {
+                    latestPrediction="Learning phase: "+prediction.samples+"/30 labeled samples; no prediction";
+                } else {
+                    int confidence=(int)Math.round(Math.max(prediction.pUp,1.0-prediction.pUp)*100.0);
+                    if("UP".equals(prediction.label))
+                        latestPrediction="Model bias: UP • P(up) "+Math.round(prediction.pUp*100)+"% • confidence "+confidence+"%";
+                    else if("DOWN".equals(prediction.label))
+                        latestPrediction="Model bias: DOWN • P(up) "+Math.round(prediction.pUp*100)+"% • confidence "+confidence+"%";
+                    else
+                        latestPrediction="WAIT • P(up) "+Math.round(prediction.pUp*100)+"% • below confidence threshold";
+                }
+            }
+        } catch(Exception e) {
+            latestDetail="Frame analysis error: "+e.getClass().getSimpleName();
+        } finally {
+            if(image!=null) image.close();
+        }
+    }
+
+    private void sendPreCycleAlert(long boundary,int seconds,long adjustedNow) {
+        double[] features=latestFeatures;
+        android.content.SharedPreferences prefs=getSharedPreferences("bounds",0);
+        String message;
+        double pUp=0.5;
+        if(features==null) {
+            message="No usable candle series. Check chart calibration; no call generated.";
+        } else {
+            CandleModel.Prediction p=CandleModel.predict(this,features,prefs.getInt("threshold",62));
+            if(p.ready) {
+                pUp=p.pUp;
+                if("UP".equals(p.label)) message="Model bias UP • P(up) "+Math.round(p.pUp*100)+"%. Experimental only.";
+                else if("DOWN".equals(p.label)) message="Model bias DOWN • P(up) "+Math.round(p.pUp*100)+"%. Experimental only.";
+                else message="WAIT • model confidence below your threshold. No call.";
+            } else {
+                message="Model is untrained ("+p.samples+"/30 labeled examples). No call.";
+            }
+            new LearningStore(this).addPending(features,pUp,boundary+seconds*1000L);
+        }
+        latestPrediction=message;
+        String alertTitle="Quotex Lens • 5-second pre-alert";
+        postAlert(alertTitle,message);
+        updateOverlay("NEXT CYCLE • "+message);
+        getSharedPreferences("lens_runtime",0).edit().putString("prediction",message)
+            .putString("status","Pre-cycle alert sent").apply();
+    }
+
+    private void recordOutcome(int label) {
+        if(label!=0 && label!=1) return;
+        android.content.SharedPreferences prefs=getSharedPreferences("bounds",0);
+        long adjustedNow=System.currentTimeMillis()+prefs.getInt("offset",0);
+        LearningStore store=new LearningStore(this);
+        LearningStore.Pending pending=store.takeOldestEligible(adjustedNow);
+        if(pending==null) {
+            getSharedPreferences("lens_runtime",0).edit()
+                .putString("status","No completed cycle awaiting a label")
+                .putString("detail","Wait until a full monitored cycle has closed, then record its actual direction.").apply();
+            postAlert("Outcome not recorded","No completed unlabelled cycle is ready yet.");
+            return;
+        }
+        int seconds=prefs.getInt("interval",10);
+        store.add(pending.features,label,pending.predicted,seconds);
+        int total=CandleModel.train(this);
+        LearningStore.Stats stats=store.stats();
+        String state="Saved actual outcome "+(label==1?"UP":"DOWN")+
+            " • "+stats.total+" labeled • "+stats.pending+" pending";
+        getSharedPreferences("lens_runtime",0).edit().putString("status","Training data updated")
+            .putString("detail",state)
+            .putString("prediction",stats.total>=30?"Model training refreshed":"Model needs at least 30 balanced examples").apply();
+        postAlert("Quotex Lens • outcome saved",state);
+    }
+
+    private void createChannels() {
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        if(nm==null) return;
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL_MONITOR,"Quotex Lens monitor",NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL_ALERTS,"Quotex Lens pre-cycle alerts",NotificationManager.IMPORTANCE_HIGH));
+    }
+
+    private Notification buildMonitorNotification(String text) {
+        PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,Main.class),
+            PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,Monitor.class).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder b=new Notification.Builder(this,CHANNEL_MONITOR)
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setContentTitle("Quotex Lens running")
+            .setContentText(text)
+            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+            .addAction(new Notification.Action.Builder(null,"Stop",stop).build());
+        return b.build();
+    }
+
+    private void updateMonitorNotification(String text) {
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        if(nm!=null) nm.notify(NOTIFICATION_ID,buildMonitorNotification(text));
+    }
+
+    private void postAlert(String title,String message) {
+        try {
+            PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,Main.class),
+                PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            Notification n=new Notification.Builder(this,CHANNEL_ALERTS)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(title).setContentText(message).setStyle(new Notification.BigTextStyle().bigText(message))
+                .setContentIntent(open).setAutoCancel(true).build();
+            NotificationManager nm=getSystemService(NotificationManager.class);
+            if(nm!=null) nm.notify(ALERT_ID,n);
+        } catch(SecurityException ignored) {
+            getSharedPreferences("lens_runtime",0).edit()
+                .putString("detail","Notifications are disabled. Enable notification permission to receive pre-cycle alerts.").apply();
+        }
+    }
+
+    private void showOverlay() {
+        if(!Settings.canDrawOverlays(this)) return;
+        windowManager=getSystemService(WindowManager.class);
+        overlay=new TextView(this);
+        overlay.setText("QUOTEX LENS • CALIBRATING");
+        overlay.setTextColor(Color.WHITE);
+        overlay.setTextSize(12);
+        overlay.setPadding(dp(12),dp(9),dp(12),dp(9));
+        overlay.setBackgroundColor(Color.rgb(20,43,54));
+        overlay.setElevation(dp(8));
+        overlayParams=new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT);
+        overlayParams.gravity=Gravity.TOP|Gravity.START;
+        overlayParams.x=dp(12); overlayParams.y=dp(90);
+        overlay.setOnTouchListener(new ViewTouchMover());
+        try { windowManager.addView(overlay,overlayParams); } catch(Exception e) { overlay=null; }
+    }
+
+    private final class ViewTouchMover implements android.view.View.OnTouchListener {
+        private int startX,startY;
+        private float touchX,touchY;
+        @Override public boolean onTouch(android.view.View view,MotionEvent event) {
+            if(overlayParams==null || windowManager==null) return false;
+            if(event.getAction()==MotionEvent.ACTION_DOWN) {
+                startX=overlayParams.x; startY=overlayParams.y;
+                touchX=event.getRawX(); touchY=event.getRawY(); return true;
+            }
+            if(event.getAction()==MotionEvent.ACTION_MOVE) {
+                overlayParams.x=startX+(int)(event.getRawX()-touchX);
+                overlayParams.y=startY+(int)(event.getRawY()-touchY);
+                try { windowManager.updateViewLayout(overlay,overlayParams); } catch(Exception ignored) {}
+                return true;
+            }
+            return event.getAction()==MotionEvent.ACTION_UP;
+        }
+    }
+
+    private void updateOverlay(String countdown) {
+        main.post(() -> {
+            if(overlay==null) return;
+            String state=latestPrediction;
+            if(state.length()>65) state=state.substring(0,62)+"…";
+            overlay.setText("LENS  •  "+state+"\n"+countdown);
+        });
+    }
+
+    private int dp(float value) {
+        return (int)(value*getResources().getDisplayMetrics().density+0.5f);
+    }
+
+    @Override public void onDestroy() {
+        destroyed=true;
+        if(timerHandler!=null) timerHandler.removeCallbacks(timer);
+        if(overlay!=null && windowManager!=null) {
+            try { windowManager.removeView(overlay); } catch(Exception ignored) {}
+            overlay=null;
+        }
+        if(display!=null) { try { display.release(); } catch(Exception ignored) {} display=null; }
+        if(reader!=null) { try { reader.setOnImageAvailableListener(null,null); reader.close(); } catch(Exception ignored) {} reader=null; }
+        if(projection!=null) { try { projection.stop(); } catch(Exception ignored) {} projection=null; }
+        if(captureThread!=null) { captureThread.quitSafely(); captureThread=null; }
+        getSharedPreferences("lens_runtime",0).edit().putString("status","Monitor stopped")
+            .putString("countdown","").apply();
+        stopForeground(true);
+        super.onDestroy();
+    }
 }
