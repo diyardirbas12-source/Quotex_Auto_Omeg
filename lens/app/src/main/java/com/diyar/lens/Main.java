@@ -35,7 +35,7 @@ import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 
 public class Main extends Activity {
-    private static final int CAPTURE=41, OVERLAY=42, NOTIFICATIONS=43, PICK_OHLC=44, SAVE_OTC_ZIP=45, PICK_OTC_ZIP=46, PICK_TRAINING=47;
+    private static final int CAPTURE=41, OVERLAY=42, NOTIFICATIONS=43, PICK_OHLC=44, SAVE_OTC_ZIP=45, PICK_OTC_ZIP=46, PICK_TRAINING=47, SAVE_LIVE_BIAS_CSV=48;
     private LinearLayout content;
     private EditText left,top,right,bottom,interval,offset,threshold,otcApiKeyInput,otcSymbolInput;
     private TextView status,scan,modelStats,researchStats;
@@ -76,7 +76,7 @@ public class Main extends Activity {
         LinearLayout hero=card();
         hero.addView(text("QUOTEX LENS AUTO",24,Color.WHITE,true));
         hero.addView(text(s("تحليل الشموع والتعلّم التلقائي","Automatic candle analysis and learning"),14,Color.rgb(77,211,190),true));
-        hero.addView(text("VERSION 0.6.4  •  LIVE CHART BIAS",10,Color.rgb(135,154,174),false));
+        hero.addView(text("VERSION 0.6.5  •  STABLE TREND + DATA LOG",10,Color.rgb(135,154,174),false));
         content.addView(hero);
         // Keep internal settings fields for existing capture service; no manual controls.
         left=new EditText(this); top=new EditText(this); right=new EditText(this); bottom=new EditText(this);
@@ -127,6 +127,9 @@ public class Main extends Activity {
         learning.addView(section(s("التعلّم والاختبار","LEARNING & TEST"),s("اتجاه الرسم اللحظي منفصل عن توقع الشمعة التالية. يبقى توقع UP/DOWN قبل الافتتاح مقيدًا باجتياز اختبار النموذج المستقل.","Live chart direction is separate from the next-candle forecast. Pre-open UP/DOWN remains gated by independent model validation.")));
         modelStats=text("",12,Color.rgb(184,198,212),false);
         learning.addView(modelStats);
+        Button exportLiveBias=button(s("تصدير سجل لقطات الشموع CSV","EXPORT PRE-CANDLE SNAPSHOTS CSV"),false);
+        exportLiveBias.setOnClickListener(v -> pickSaveLiveBiasCsv());
+        learning.addView(exportLiveBias);
         content.addView(learning);
 
         LinearLayout archive=card();
@@ -225,6 +228,8 @@ public class Main extends Activity {
             runOtcZipImport(data.getData());
         } else if(request==SAVE_OTC_ZIP && result==RESULT_OK && data!=null && data.getData()!=null) {
             writeOtcBatchZip(data.getData());
+        } else if(request==SAVE_LIVE_BIAS_CSV && result==RESULT_OK && data!=null && data.getData()!=null) {
+            writeLiveBiasCsv(data.getData());
         }
     }
 
@@ -306,6 +311,45 @@ public class Main extends Activity {
     }
 
 
+
+
+    private void pickSaveLiveBiasCsv() {
+        Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        create.addCategory(Intent.CATEGORY_OPENABLE);
+        create.setType("text/csv");
+        create.putExtra(Intent.EXTRA_TITLE,"Quotex-Live-Bias-Snapshots.csv");
+        try { startActivityForResult(create,SAVE_LIVE_BIAS_CSV); }
+        catch(Exception e) {
+            Toast.makeText(this,s("تعذر فتح نافذة حفظ سجل الشموع","Unable to open the snapshot export dialog"),Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void writeLiveBiasCsv(Uri uri) {
+        Toast.makeText(this,s("جارٍ تجهيز سجل اللقطات…","Preparing live chart snapshot log…"),Toast.LENGTH_SHORT).show();
+        researchExecutor.execute(() -> {
+            LearningStore exportStore=new LearningStore(this);
+            try {
+                String csv=exportStore.exportLiveBiasCsv();
+                java.io.OutputStream output=getContentResolver().openOutputStream(uri);
+                if(output==null) throw new java.io.IOException("Cannot open CSV destination");
+                try(java.io.OutputStream out=output) {
+                    out.write(csv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    out.flush();
+                }
+                LearningStore.LiveBiasStats stats=exportStore.liveBiasStats();
+                runOnUiThread(() -> Toast.makeText(this,
+                    s("تم حفظ ","Saved ")+stats.total+s(" لقطة. المعلّمة يدويًا: "," snapshots. Manually labeled: ")+
+                    stats.manualLabels+s("؛ التقديرات البصرية منفصلة: ","; visual estimates remain separate: ")+
+                    stats.visualEstimateLabels,Toast.LENGTH_LONG).show());
+            } catch(Exception e) {
+                String message=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                runOnUiThread(() -> Toast.makeText(this,
+                    s("فشل تصدير السجل: ","Snapshot export failed: ")+message,Toast.LENGTH_LONG).show());
+            } finally {
+                exportStore.close();
+            }
+        });
+    }
 
     private EditText plainField(String hint,boolean secret) {
         EditText e=new EditText(this);
@@ -628,6 +672,7 @@ public class Main extends Activity {
         scan.setText(detail+"\n"+prediction+(countdown.length()>0?"\n"+countdown:""));
 
         LearningStore.Stats stats=learningStore.stats();
+        LearningStore.LiveBiasStats liveStats=learningStore.liveBiasStats();
         android.content.SharedPreferences model=getSharedPreferences("lens_model",0);
         boolean ready=model.getBoolean("ready",false);
         StringBuilder text=new StringBuilder();
@@ -641,6 +686,11 @@ public class Main extends Activity {
                 .append(" (").append(stats.predictions).append(")")
             .append("\nBrier: ").append(stats.predictions==0?s("غير متاح","not available"):String.format(Locale.US,"%.3f",stats.brier))
             .append("\n").append(s("حالة النموذج: ","Model: ")).append(ready?s("مؤهل بعد الاختبار","qualified after holdout"):(stats.total>=650 && model.getBoolean("validation_available",false)?s("تدرب لكنه لم يجتز شرط الأفضلية","trained but failed the edge gate"):s("جمع العينات","collecting samples")));
+
+        text.append("\n").append(s("لقطات ما قبل الشمعة: ","Pre-candle screen snapshots: ")).append(liveStats.total)
+            .append(" • ").append(s("موسومة: ","labeled: ")).append(liveStats.labeled)
+            .append(" • ").append(s("يدويًا: ","manual: ")).append(liveStats.manualLabels)
+            .append(" • ").append(s("تقدير بصري: ","visual estimates: ")).append(liveStats.visualEstimateLabels);
 
         if(model.getBoolean("validation_available",false)) {
             text.append("\n").append(s("اختبار زمني محجوز (آخر 20%): ","Chronological holdout (last 20%): "))
