@@ -275,6 +275,102 @@ final class OhlcResearch {
 
     private OhlcResearch() {}
 
+
+    static BatchReport importQuotexPairScanZip(Context context,InputStream archive) throws Exception {
+        if(archive==null) throw new IOException("No ZIP input");
+        Map<String,String> csvFiles=new HashMap<>();
+        JSONObject manifest=null;
+        int totalBytes=0,entries=0;
+        try(java.util.zip.ZipInputStream zip=new java.util.zip.ZipInputStream(new BufferedInputStream(archive),StandardCharsets.UTF_8)) {
+            java.util.zip.ZipEntry entry;
+            while((entry=zip.getNextEntry())!=null) {
+                if(entry.isDirectory()) { zip.closeEntry(); continue; }
+                entries++;
+                if(entries>100) throw new IOException("ZIP contains too many entries");
+                String name=entry.getName().replace('\\','/');
+                if(name.startsWith("/") || name.contains("../")) throw new IOException("Unsafe ZIP path");
+                ByteArrayOutputStream out=new ByteArrayOutputStream();
+                byte[] buffer=new byte[8192]; int n;
+                while((n=zip.read(buffer))!=-1) {
+                    totalBytes+=n;
+                    if(totalBytes>50*1024*1024) throw new IOException("Uncompressed ZIP exceeds 50 MB limit");
+                    out.write(buffer,0,n);
+                }
+                byte[] bytes=out.toByteArray();
+                if(name.endsWith("pair_scan_report.json")) {
+                    manifest=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+                } else if(name.startsWith("quotex-pair-scan/") && name.endsWith("_1m.csv")) {
+                    String base=name.substring(name.lastIndexOf('/')+1);
+                    String symbol=base.substring(0,base.length()-"_1m.csv".length());
+                    symbol=normalizeQuotexSymbol(symbol);
+                    csvFiles.put(symbol,new String(bytes,StandardCharsets.UTF_8));
+                } else if(name.endsWith("_1m.csv")) {
+                    String base=name.substring(name.lastIndexOf('/')+1);
+                    String symbol=base.substring(0,base.length()-"_1m.csv".length());
+                    symbol=normalizeQuotexSymbol(symbol);
+                    csvFiles.put(symbol,new String(bytes,StandardCharsets.UTF_8));
+                }
+                zip.closeEntry();
+            }
+        }
+        if(manifest==null) throw new IOException("Missing pair_scan_report.json source manifest");
+        if(!"OTCFeed independent source".equals(manifest.optString("provider","")) ||
+                !"quotex".equalsIgnoreCase(manifest.optString("broker_filter","")) ||
+                !"endswith _otc".equalsIgnoreCase(manifest.optString("symbol_filter","")))
+            throw new IOException("ZIP manifest does not prove an OTCFeed Quotex-only dataset");
+        JSONObject symbols=manifest.optJSONObject("symbols");
+        if(symbols==null) throw new IOException("Manifest has no per-symbol metadata");
+        int attempted=0,trained=0,qualified=0,candles=0,samples=0,failed=0;
+        StringBuilder summary=new StringBuilder("Imported OTCFeed Quotex scan ZIP. Every symbol remains separate.\\n");
+        summary.append("No-key public previews are delayed and very short; accumulation creates more history only when new timestamps arrive.\\n\\n");
+        java.util.Iterator<String> iterator=symbols.keys();
+        while(iterator.hasNext()) {
+            String symbol=normalizeQuotexSymbol(iterator.next());
+            JSONObject meta=symbols.optJSONObject(symbol);
+            if(meta==null) {
+                // Some manifests retain case variants; retry normalized key.
+                meta=symbols.optJSONObject(symbol.toUpperCase(Locale.US));
+            }
+            if(meta==null || !"quotex".equalsIgnoreCase(meta.optString("broker",""))) continue;
+            String csv=csvFiles.get(symbol);
+            if(csv==null) {
+                failed++;
+                summary.append(symbol).append(" — CSV missing from ZIP\\n");
+                continue;
+            }
+            attempted++;
+            try {
+                ArchiveStats archiveStats=writeSymbolCsv(context,symbol,csv,false);
+                String source="OTCFeed independent Quotex "+symbol+" 1m preview imported from multi-symbol scan ZIP";
+                Report research;
+                try(Reader reader=new BufferedReader(new InputStreamReader(new FileInputStream(archiveStats.file),StandardCharsets.UTF_8))) {
+                    research=analyze(reader,source);
+                }
+                String detail=research.summary+"\\nNew unique timestamps added by this import: "+archiveStats.added+
+                    " | accumulated unique candles: "+archiveStats.total+
+                    "\\nSource is independent and not affiliated with Quotex. Public previews are delayed and not live.";
+                Report saved=new Report(detail,research.weights,research.bars,research.samples,research.skipped,
+                    research.ready,research.edgeQualified,research.accuracy,research.baseline,research.brier);
+                saveSymbol(context,saved,source,symbol,false);
+                candles+=saved.bars;
+                samples+=saved.samples;
+                if(saved.ready) trained++;
+                if(saved.edgeQualified) qualified++;
+                summary.append("===== ").append(symbol).append(" =====\\n").append(detail).append("\\n\\n");
+            } catch(Exception e) {
+                failed++;
+                summary.append(symbol).append(" — FAILED: ")
+                    .append(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()).append("\\n");
+            }
+        }
+        summary.append("TOTAL: ").append(attempted).append(" attempted • ").append(trained)
+            .append(" met minimum training samples • ").append(qualified)
+            .append(" passed strict out-of-sample qualification • ").append(candles)
+            .append(" accumulated bars counted across symbols • ").append(samples).append(" next-candle labels • ")
+            .append(failed).append(" failures. Do not treat multi-symbol sums as one price series.");
+        return new BatchReport(summary.toString(),attempted,trained,qualified,candles,samples,failed);
+    }
+
     static Report downloadAndTrain(Context context) throws Exception {
         File target=new File(context.getFilesDir(),"eurusd_1m_reference.csv");
         HttpURLConnection connection=(HttpURLConnection)new URL(DATA_URL).openConnection();
