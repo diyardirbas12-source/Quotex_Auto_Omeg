@@ -1,4 +1,4 @@
-# Quotex Lens for Android — 0.3.1
+# Quotex Lens for Android — 0.3.2
 
 A local-only Android screen-analysis and manual-learning prototype. It observes a user-selected chart rectangle after explicit Android screen-capture consent.
 
@@ -44,7 +44,7 @@ The cycle is aligned to the device Unix clock plus the configured offset. The sy
 
 ## Install and use
 
-1. Download the QuotexLens-0.3.1-debug artifact from the latest successful GitHub Actions run on the quotex-lens-build branch.
+1. Download the QuotexLens-0.3.2-debug artifact from the latest successful GitHub Actions run on the quotex-lens-build branch.
 2. Install on Android 8.0 or later.
 3. Set the percentage rectangle around the visible chart and save.
 4. Grant overlay permission and approve screen capture when prompted.
