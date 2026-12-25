@@ -66,7 +66,7 @@ final class OhlcResearch {
         HttpURLConnection connection=(HttpURLConnection)new URL("https://otcfeed.com/v1/symbols").openConnection();
         connection.setConnectTimeout(20000);
         connection.setReadTimeout(30000);
-        connection.setRequestProperty("User-Agent","QuotexLens/0.5.5");
+        connection.setRequestProperty("User-Agent","QuotexLens/0.6.0");
         connection.setRequestProperty("Authorization","Bearer "+apiKey.trim());
         JSONObject root;
         try {
@@ -177,7 +177,7 @@ final class OhlcResearch {
         }
         HttpURLConnection connection=(HttpURLConnection)new URL(url).openConnection();
         connection.setConnectTimeout(20000); connection.setReadTimeout(60000);
-        connection.setRequestProperty("User-Agent","QuotexLens/0.5.1");
+        connection.setRequestProperty("User-Agent","QuotexLens/0.6.0");
         if(!sandbox) connection.setRequestProperty("Authorization","Bearer "+apiKey.trim());
         try {
             int code=connection.getResponseCode();
@@ -224,7 +224,7 @@ final class OhlcResearch {
             if(ordered.size()<100) throw new IOException("Only "+ordered.size()+" complete OTC candles returned");
             String source=sandbox
                 ? "OTCFeed fixed public Quotex "+symbol+" 1-minute sandbox archive (11-13 Dec 2026; NOT live data)"
-                : "Quotex "+symbol+" 1-minute OTC candles via independent OTCFeed API (free-tier delay/history limits apply)";
+                : "Quotex "+symbol+" 1-minute OTC candles via independent OTCFeed API (free key: 15-minute delay; history limits apply)";
             if(root.optBoolean("history_limited",false)) source+=" [history limited]";
             ArchiveStats archive=writeSymbolCsv(context,symbol,csv.toString(),sandbox);
             String trainedSource=source+(sandbox?"":" | locally accumulated per-symbol archive");
@@ -389,7 +389,7 @@ final class OhlcResearch {
         HttpURLConnection connection=(HttpURLConnection)new URL(DATA_URL).openConnection();
         connection.setConnectTimeout(20000);
         connection.setReadTimeout(60000);
-        connection.setRequestProperty("User-Agent","QuotexLens/0.5.0");
+        connection.setRequestProperty("User-Agent","QuotexLens/0.6.0");
         connection.setRequestProperty("Accept-Encoding","identity");
         try {
             int code=connection.getResponseCode();
@@ -549,10 +549,13 @@ final class OhlcResearch {
             b.n,b.skipped,b.first,b.last,used,up,down,
             validationMetrics.accuracy*100,validationMetrics.brier,
             test.accuracy*100,test.baseline*100,test.brier,test.n,testUp,testDown,used,edgeQualified?"PASS":"FAIL",test.wilsonLower*100,test.baseline*100);
+        String nextDirectionArabic="UP".equals(nextDirection)?"صعود":
+            ("DOWN".equals(nextDirection)?"هبوط":"انتظار — لا توجد أفضلية مثبتة");
         text += "\nLatest closed candle: "+b.last+
             " | next 1m research estimate: "+nextDirection+
             " | raw model P(UP): "+String.format(Locale.US,"%.1f%%",nextUp*100.0)+
-            " (not live; delayed/historical data; not a trading signal)";
+            "\nاتجاه الشمعة التالية (بحثي): "+nextDirectionArabic+
+            "\n(بيانات OTCFeed المجانية متأخرة 15 دقيقة؛ ليست إشارة لحظية أو ضمانًا للربح)";
         return new Report(text,packed,b.n,used,b.skipped,true,edgeQualified,test.accuracy,test.baseline,test.brier);
     }
 

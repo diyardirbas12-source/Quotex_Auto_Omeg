@@ -86,8 +86,8 @@ public class Main extends Activity {
         otcSymbolInput=new EditText(this); otcSymbolInput.setText("EURUSD_otc");
         LinearLayout otc=card();
         otc.addView(section(s("بيانات شموع Quotex OTC الحقيقية","QUOTEX OTC CANDLE DATA"),
-            s("اربط مصدر OTCFeed المستقل مرة واحدة. سيجمع التطبيق تلقائيًا حتى خمسة أزواج Quotex OTC يوميًا، ويحفظ الشموع محليًا ويدرّب نموذجًا منفصلًا لكل زوج.",
-              "Connect the independent OTCFeed source once. The app automatically collects up to five Quotex OTC pairs per day, stores candles locally and trains a separate model per pair.")));
+            s("اربط مصدر OTCFeed المستقل مرة واحدة. سيجمع التطبيق حتى خمسة أزواج يوميًا ويدرّب نموذجًا منفصلًا لكل زوج. بيانات الخطة المجانية متأخرة 15 دقيقة؛ لذلك يعرض UP أو DOWN فقط عند اجتياز الاختبار المستقل، وإلا يعرض انتظار.",
+              "Connect the independent OTCFeed source once. It collects up to five pairs daily and trains each separately. Free data is delayed 15 minutes; UP or DOWN appears only after independent qualification, otherwise WAIT.")));
         TextView signup=text(s("إنشاء مفتاح مجاني من OTCFeed","Get a free OTCFeed key"),
             12,Color.rgb(77,211,190),true);
         signup.setOnClickListener(v -> {
