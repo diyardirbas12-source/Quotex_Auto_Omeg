@@ -80,6 +80,11 @@ public class Monitor extends Service {
                 int offset=prefs.getInt("offset",0);
                 long deviceNow=System.currentTimeMillis();
                 long adjusted=deviceNow+offset;
+                long frameAge=lastGoodFrameAt>0L?SystemClock.elapsedRealtime()-lastGoodFrameAt:Long.MAX_VALUE;
+                if(frameAge>2000L) {
+                    latestLiveBias="WAIT";
+                    latestLiveStrength=0;
+                }
                 long boundary=CycleClock.nextBoundary(deviceNow,seconds,offset);
                 long remaining=boundary-adjusted;
                 nextDelay=remaining<=6000L?50L:200L;
@@ -243,6 +248,8 @@ public class Monitor extends Service {
                 }
             }
         } catch(Exception e) {
+            latestLiveBias="WAIT";
+            latestLiveStrength=0;
             latestDetail="Frame analysis error: "+e.getClass().getSimpleName();
         } finally {
             if(image!=null) image.close();
