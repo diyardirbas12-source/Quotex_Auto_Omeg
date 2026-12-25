@@ -495,7 +495,7 @@ public class Main extends Activity {
                 java.io.OutputStream raw=getContentResolver().openOutputStream(uri);
                 if(raw==null) throw new java.io.IOException("Cannot open destination");
                 try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(raw)) {
-                    StringBuilder index=new StringBuilder("Quotex OTC research export\\nPairs are independent; do not pool their labels.\\n\\n");
+                    StringBuilder index=new StringBuilder("Quotex OTC research export\nPairs are independent; do not pool their labels.\n\n");
                     for(java.io.File csv:files) {
                         String safe=csv.getName().substring(0,csv.getName().length()-"_1m.csv".length());
                         String symbol=safe.toUpperCase(Locale.US);
@@ -644,8 +644,12 @@ public class Main extends Activity {
                 .append(Math.round(model.getFloat("validation_accuracy",0)*100)).append("% • Brier ")
                 .append(String.format(Locale.US,"%.3f",model.getFloat("validation_brier",0)))
                 .append(" • n=").append(model.getInt("validation_count",0))
-                .append("\n").append(s("خط أساس الفئة الأكثر تكرارًا: ","Majority-class baseline: "))
-                .append(Math.round(model.getFloat("validation_baseline",0)*100)).append("%");
+                .append("\n").append(s("خط الأساس للفئة الأكثر تكرارًا: ","Majority-class baseline: "))
+                .append(Math.round(model.getFloat("validation_baseline",0)*100)).append("%")
+                .append("\n").append(s("الحد السفلي لفاصل الثقة 95%: ","95% Wilson lower bound: "))
+                .append(Math.round(model.getFloat("validation_wilson_lower",0)*100)).append("%")
+                .append("\n").append(s("اجتاز شرط الأفضلية المستقلة: ","Passed strict out-of-sample gate: "))
+                .append(model.getBoolean("validation_qualified",false)?s("نعم","YES"):s("لا — لا توجد إشارة","NO — no signal"));
         } else {
             text.append("\n").append(s("الاختبار الزمني يحتاج نتائج يدوية موثقة وكافية في الاتجاهين.",
                 "Holdout requires enough manually verified outcomes and both directions."));
