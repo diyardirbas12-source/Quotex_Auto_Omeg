@@ -14,8 +14,8 @@ final class AutoOutcomeVerifier {
 
     int observe(int direction,int x,int stableFrames,double stability,double quality,
                 long elapsedRealtime,int xTolerance) {
-        if((direction!=1 && direction!=-1) || stableFrames<3 ||
-                stability<0.60 || quality<0.65) {
+        if((direction!=1 && direction!=-1) || stableFrames<4 ||
+                stability<0.75 || quality<0.75) {
             reset();
             return -1;
         }
