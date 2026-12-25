@@ -30,7 +30,7 @@ import java.util.concurrent.Executors;
 public class Main extends Activity {
     private static final int CAPTURE=41, OVERLAY=42, NOTIFICATIONS=43, PICK_OHLC=44;
     private LinearLayout content;
-    private EditText left,top,right,bottom,interval,offset,threshold;
+    private EditText left,top,right,bottom,interval,offset,threshold,otcApiKeyInput,otcSymbolInput;
     private TextView status,scan,modelStats,researchStats;
     private final ExecutorService researchExecutor=Executors.newSingleThreadExecutor();
     private LearningStore learningStore;
@@ -200,6 +200,31 @@ public class Main extends Activity {
         Button importCsv=button(s("استيراد ملف OHLC من الهاتف","IMPORT OHLC CSV FROM PHONE"),false);
         importCsv.setOnClickListener(v -> pickOhlcCsv());
         ohlc.addView(importCsv);
+
+        TextView otcHelp=text(s("لجمع شموع OTC من مصدر مستقل: أنشئ مفتاحًا مجانيًا لدى المزوّد، ثم أدخله هنا. لا تدخل كلمة مرور Quotex أو SSID. الخطة المجانية متأخرة 15 دقيقة وتوفر حتى 3 أيام فقط.",
+            "For OTC candles from an independent provider: create its free API key and enter it here. Never enter your Quotex password or SSID. Free tier is 15 minutes delayed and limited to up to 3 days."),
+            11,Color.rgb(171,184,199),false);
+        otcHelp.setLineSpacing(dp(2),1f);
+        ohlc.addView(space(12));
+        ohlc.addView(section(s("مصدر شموع Quotex OTC (طرف ثالث)","QUOTEX OTC DATA SOURCE (THIRD PARTY)"),
+            s("المصدر غير رسمي وغير تابع لـQuotex. المفتاح يُستخدم للطلب عبر HTTPS فقط ولا يحفظه التطبيق على القرص.",
+              "The provider is unofficial and not affiliated with Quotex. The key is used for HTTPS requests only and is not stored on disk.")));
+        ohlc.addView(otcHelp);
+        otcSymbolInput=plainField("EURUSD_otc",false);
+        otcSymbolInput.setText("EURUSD_otc");
+        ohlc.addView(otcSymbolInput);
+        otcApiKeyInput=plainField(s("مفتاح OTCFeed المجاني","Free OTCFeed API key"),true);
+        ohlc.addView(otcApiKeyInput);
+        Button getKey=button(s("إنشاء مفتاح مجاني للمصدر","CREATE FREE PROVIDER KEY"),false);
+        getKey.setOnClickListener(v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://otcfeed.com/signup"))); }
+            catch(Exception e) { Toast.makeText(this,s("تعذر فتح صفحة التسجيل","Unable to open signup page"),Toast.LENGTH_LONG).show(); }
+        });
+        ohlc.addView(getKey);
+        Button otcDownload=button(s("جمع شموع OTC وتدريب/اختبار النموذج","FETCH OTC CANDLES + TRAIN/TEST"),true);
+        otcDownload.setOnClickListener(v -> runQuotexOtcDownload());
+        ohlc.addView(otcDownload);
+
         content.addView(ohlc);
 
         LinearLayout disclosure=card();
@@ -332,6 +357,50 @@ public class Main extends Activity {
         startActivity(Intent.createChooser(send,s("تصدير بيانات التدريب","Export training data")));
     }
 
+
+
+    private EditText plainField(String hint,boolean secret) {
+        EditText e=new EditText(this);
+        e.setSingleLine(true); e.setTextSize(13); e.setTextColor(Color.WHITE);
+        e.setHintTextColor(Color.rgb(104,121,139)); e.setHint(hint);
+        e.setInputType(secret ? android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD :
+            android.text.InputType.TYPE_CLASS_TEXT);
+        e.setPadding(dp(9),dp(5),dp(9),dp(5));
+        GradientDrawable bg=new GradientDrawable();
+        bg.setColor(Color.rgb(10,19,30)); bg.setCornerRadius(dp(9));
+        bg.setStroke(dp(1),Color.rgb(48,68,88)); e.setBackground(bg);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(45));
+        lp.topMargin=dp(5); e.setLayoutParams(lp);
+        return e;
+    }
+
+    private void runQuotexOtcDownload() {
+        String key=otcApiKeyInput.getText().toString().trim();
+        String symbol=otcSymbolInput.getText().toString().trim();
+        if(key.isEmpty()) {
+            Toast.makeText(this,s("أدخل مفتاح المزوّد المجاني، وليس كلمة مرور Quotex.","Enter the free provider API key, not your Quotex password."),Toast.LENGTH_LONG).show();
+            return;
+        }
+        researchStats.setText(s("جارٍ جلب شموع OTC المكتملة وفرزها ثم تدريب النموذج واختباره…",
+            "Fetching closed OTC candles, sorting them, then training and testing the model…"));
+        researchExecutor.execute(() -> {
+            try {
+                OhlcResearch.Report report=OhlcResearch.downloadQuotexOtcAndTrain(this,key,symbol);
+                runOnUiThread(() -> {
+                    if(isFinishing() || researchStats==null) return;
+                    researchStats.setText(report.summary);
+                    if(otcApiKeyInput!=null) otcApiKeyInput.setText("");
+                });
+            } catch(Exception e) {
+                final String message=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                runOnUiThread(() -> {
+                    if(isFinishing() || researchStats==null) return;
+                    researchStats.setText(s("تعذر جلب شموع OTC أو تدريبها: ","OTC retrieval/training failed: ")+message);
+                    if(otcApiKeyInput!=null) otcApiKeyInput.setText("");
+                });
+            }
+        });
+    }
 
     private void pickOhlcCsv() {
         Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT);
