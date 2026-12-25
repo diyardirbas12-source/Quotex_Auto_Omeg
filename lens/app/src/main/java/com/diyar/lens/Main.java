@@ -118,13 +118,13 @@ public class Main extends Activity {
         actions.addView(stop);
         content.addView(actions);
         LinearLayout live=card();
-        live.addView(section(s("اتجاه الرسم اللحظي","LIVE CHART DIRECTION"),s("تظهر النافذة العائمة ميل الشموع المرئي ويتحدث مع الإطارات الجديدة. هذا وصف للزخم الحالي وليس توقعًا مضمونًا للشمعة التالية.","The floating overlay shows current visible candle momentum and updates with new frames. This describes current trend, not a validated next-candle forecast.")));
+        live.addView(section(s("اتجاه الرسم اللحظي","LIVE CHART DIRECTION"),s("تعرض النافذة آخر شمعة مرئية منفصلة عن ميل مجموعة الشموع الحديثة. لا يتبدل الميل إلا بعد ترشيح الإطارات وتأكيد ثلاث قراءات متتابعة. المؤشر مقياس بصري غير احتمالي، وليس توقعًا للشمعة التالية.","The overlay separates the last visible candle from recent chart bias. The bias changes only after frame filtering and three consecutive confirmations. The index is a visual measure, not a probability or a next-candle forecast.")));
         status=text("",16,Color.WHITE,true);
         scan=text("",13,Color.rgb(171,184,199),false);
         live.addView(status); live.addView(scan);
         content.addView(live);
         LinearLayout learning=card();
-        learning.addView(section(s("التعلّم والاختبار","LEARNING & TEST"),s("اتجاه الرسم اللحظي منفصل عن توقع الشمعة التالية. يبقى توقع UP/DOWN قبل الافتتاح مقيدًا باجتياز اختبار النموذج المستقل.","Live chart direction is separate from the next-candle forecast. Pre-open UP/DOWN remains gated by independent model validation.")));
+        learning.addView(section(s("التعلّم والاختبار","LEARNING & TEST"),s("يحفظ التطبيق لقطة عند تنبيه ما قبل الشمعة، ثم يربطها بنتيجة الدورة عند توفرها. التسمية اليدوية منفصلة عن التقدير البصري الآلي؛ لا تُعامل التقديرات الآلية كحقيقة سوقية مؤكدة.","The app saves a snapshot at the pre-candle alert and links it to the later cycle outcome. Manual labels are kept separate from automatic visual estimates; automatic estimates are not verified market ground truth.")));
         modelStats=text("",12,Color.rgb(184,198,212),false);
         learning.addView(modelStats);
         Button exportLiveBias=button(s("تصدير سجل لقطات الشموع CSV","EXPORT PRE-CANDLE SNAPSHOTS CSV"),false);
