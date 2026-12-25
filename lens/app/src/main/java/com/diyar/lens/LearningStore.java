@@ -11,21 +11,29 @@ import java.util.Locale;
 
 final class LearningStore extends SQLiteOpenHelper {
     static final class Sample {
-        final double[] features; final int label;
+        final double[] features;
+        final int label;
         Sample(double[] features,int label) { this.features=features; this.label=label; }
     }
+
     static final class Pending {
-        final long id,cycleEnd; final double[] features; final double predicted; final boolean signal;
-        Pending(long id,long cycleEnd,double[] features,double predicted,boolean signal) {
-            this.id=id; this.cycleEnd=cycleEnd; this.features=features; this.predicted=predicted; this.signal=signal;
+        final long id,cycleEnd;
+        final double[] features;
+        final double predicted;
+        final boolean signal;
+        final int intervalSeconds;
+        Pending(long id,long cycleEnd,double[] features,double predicted,boolean signal,int intervalSeconds) {
+            this.id=id; this.cycleEnd=cycleEnd; this.features=features;
+            this.predicted=predicted; this.signal=signal; this.intervalSeconds=intervalSeconds;
         }
     }
+
     static final class Stats {
-        int total,up,down,pending,predictions,correct,visual;
+        int total,up,down,pending,predictions,correct,visual,automatic;
         double accuracy,brier;
     }
 
-    private static final int DATABASE_VERSION=3;
+    private static final int DATABASE_VERSION=4;
     private static final int MAX_MANUAL_SAMPLES=4000;
     private static final int MAX_VISUAL_SAMPLES=1000;
     private static final int MAX_TRAINING_SAMPLES=2000;
@@ -35,20 +43,23 @@ final class LearningStore extends SQLiteOpenHelper {
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
-        db.execSQL("CREATE TABLE samples (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, features TEXT NOT NULL, label INTEGER NOT NULL, predicted REAL NOT NULL, signal INTEGER NOT NULL, interval_seconds INTEGER NOT NULL)");
-        db.execSQL("CREATE TABLE pending (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, cycle_end INTEGER NOT NULL, features TEXT NOT NULL, predicted REAL NOT NULL, signal INTEGER NOT NULL)");
-        db.execSQL("ALTER TABLE samples ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'");
+        db.execSQL("CREATE TABLE samples (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, features TEXT NOT NULL, label INTEGER NOT NULL, predicted REAL NOT NULL, signal INTEGER NOT NULL, interval_seconds INTEGER NOT NULL, source TEXT NOT NULL DEFAULT 'manual')");
+        db.execSQL("CREATE TABLE pending (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, cycle_end INTEGER NOT NULL, features TEXT NOT NULL, predicted REAL NOT NULL, signal INTEGER NOT NULL, interval_seconds INTEGER NOT NULL DEFAULT 10)");
         db.execSQL("CREATE INDEX idx_pending_cycle_end ON pending(cycle_end)");
         db.execSQL("CREATE INDEX idx_samples_created_at ON samples(created_at)");
+        db.execSQL("CREATE INDEX idx_samples_source ON samples(source)");
     }
+
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
-        // Version 1 databases remain compatible; indexes are created lazily below.
-        if(oldVersion<3) {
+        if(oldVersion<3)
             db.execSQL("ALTER TABLE samples ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'");
-        }
         if(oldVersion<2) {
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_pending_cycle_end ON pending(cycle_end)");
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_samples_created_at ON samples(created_at)");
+        }
+        if(oldVersion<4) {
+            db.execSQL("ALTER TABLE pending ADD COLUMN interval_seconds INTEGER NOT NULL DEFAULT 10");
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_samples_source ON samples(source)");
         }
     }
 
@@ -77,11 +88,10 @@ final class LearningStore extends SQLiteOpenHelper {
         return f;
     }
 
-    synchronized void addPending(double[] features,double predicted,boolean signal,long cycleEnd) {
+    synchronized void addPending(double[] features,double predicted,boolean signal,long cycleEnd,int intervalSeconds) {
         String packed=pack(features);
         if(packed==null || Double.isNaN(predicted) || Double.isInfinite(predicted)) return;
         SQLiteDatabase db=getWritableDatabase();
-        // A service restart within the same cycle must not create duplicate labels.
         try(Cursor c=db.rawQuery("SELECT 1 FROM pending WHERE cycle_end=? LIMIT 1",
                 new String[]{String.valueOf(cycleEnd)})) {
             if(c.moveToFirst()) return;
@@ -92,26 +102,89 @@ final class LearningStore extends SQLiteOpenHelper {
         values.put("features",packed);
         values.put("predicted",Math.max(0,Math.min(1,predicted)));
         values.put("signal",signal?1:0);
+        values.put("interval_seconds",Math.max(5,Math.min(300,intervalSeconds)));
         db.insert("pending",null,values);
         db.execSQL("DELETE FROM pending WHERE created_at < ?",new Object[]{System.currentTimeMillis()-86400000L});
         db.execSQL("DELETE FROM pending WHERE id NOT IN (SELECT id FROM pending ORDER BY id DESC LIMIT 100)");
     }
 
+    /** Returns one due forecast only. If several cycles were missed, they are discarded
+     * rather than assigning the same current candle to multiple old forecasts. */
+    synchronized Pending peekSingleEligible(long settledThrough) {
+        SQLiteDatabase db=getWritableDatabase();
+        Pending found=null;
+        boolean multiple=false;
+        try(Cursor c=db.rawQuery("SELECT id,cycle_end,features,predicted,signal,interval_seconds FROM pending WHERE cycle_end<=? ORDER BY cycle_end ASC LIMIT 2",
+                new String[]{String.valueOf(settledThrough)})) {
+            if(c.moveToFirst()) {
+                double[] f=unpack(c.getString(2));
+                if(f!=null) found=new Pending(c.getLong(0),c.getLong(1),f,c.getDouble(3),c.getInt(4)==1,c.getInt(5));
+                multiple=c.moveToNext();
+            }
+        }
+        if(multiple) {
+            db.delete("pending","cycle_end<=?",new String[]{String.valueOf(settledThrough)});
+            return null;
+        }
+        return found;
+    }
+
+    /** Saves an automatically observed visual outcome and consumes exactly its pending forecast atomically. */
+    synchronized boolean completeAutoOutcome(Pending pending,int label) {
+        if(pending==null || (label!=0 && label!=1)) return false;
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try {
+            String features=null;
+            double predicted=0.5;
+            int signal=0,seconds=pending.intervalSeconds;
+            try(Cursor c=db.rawQuery("SELECT features,predicted,signal,interval_seconds FROM pending WHERE id=?",
+                    new String[]{String.valueOf(pending.id)})) {
+                if(!c.moveToFirst()) return false;
+                features=c.getString(0);
+                predicted=c.getDouble(1);
+                signal=c.getInt(2);
+                seconds=c.getInt(3);
+            }
+            if(unpack(features)==null) return false;
+            ContentValues row=new ContentValues();
+            row.put("created_at",System.currentTimeMillis());
+            row.put("features",features);
+            row.put("label",label);
+            row.put("predicted",predicted);
+            row.put("signal",signal);
+            row.put("interval_seconds",seconds);
+            row.put("source","auto");
+            db.insertOrThrow("samples",null,row);
+            db.delete("pending","id=?",new String[]{String.valueOf(pending.id)});
+            db.execSQL("DELETE FROM samples WHERE source='auto' AND id NOT IN "+
+                "(SELECT id FROM samples WHERE source='auto' ORDER BY id DESC LIMIT ?)",
+                new Object[]{MAX_MANUAL_SAMPLES});
+            db.setTransactionSuccessful();
+            return true;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     synchronized Pending takeLatestEligible(long now) {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
-        try(Cursor c=db.rawQuery("SELECT id,cycle_end,features,predicted,signal FROM pending WHERE cycle_end<=? ORDER BY cycle_end DESC LIMIT 1",
-                new String[]{String.valueOf(now)})) {
-            if(!c.moveToFirst()) { db.setTransactionSuccessful(); return null; }
-            long id=c.getLong(0),end=c.getLong(1);
-            double[] f=unpack(c.getString(2));
-            double predicted=c.getDouble(3);
-            boolean signal=c.getInt(4)==1;
-            // Keep the latest completed cycle only; this matches the single-label UI.
-            db.delete("pending","cycle_end<=?",new String[]{String.valueOf(now)});
+        try {
+            Pending pending=null;
+            try(Cursor c=db.rawQuery("SELECT id,cycle_end,features,predicted,signal,interval_seconds FROM pending WHERE cycle_end<=? ORDER BY cycle_end DESC LIMIT 1",
+                    new String[]{String.valueOf(now)})) {
+                if(c.moveToFirst()) {
+                    double[] f=unpack(c.getString(2));
+                    if(f!=null) pending=new Pending(c.getLong(0),c.getLong(1),f,c.getDouble(3),c.getInt(4)==1,c.getInt(5));
+                }
+            }
+            if(pending!=null) db.delete("pending","id=?",new String[]{String.valueOf(pending.id)});
             db.setTransactionSuccessful();
-            return f==null?null:new Pending(id,end,f,predicted,signal);
-        } finally { db.endTransaction(); }
+            return pending;
+        } finally {
+            db.endTransaction();
+        }
     }
 
     synchronized boolean addVisualHistory(double[] features,int label,int intervalSeconds) {
@@ -144,16 +217,17 @@ final class LearningStore extends SQLiteOpenHelper {
         v.put("predicted",Math.max(0,Math.min(1,predicted)));
         v.put("signal",signal?1:0);
         v.put("interval_seconds",intervalSeconds);
+        v.put("source","manual");
         SQLiteDatabase db=getWritableDatabase();
         db.insert("samples",null,v);
-        db.execSQL("DELETE FROM samples WHERE source!='visual' AND id NOT IN "+
-            "(SELECT id FROM samples WHERE source!='visual' ORDER BY id DESC LIMIT ?)",
+        db.execSQL("DELETE FROM samples WHERE source='manual' AND id NOT IN "+
+            "(SELECT id FROM samples WHERE source='manual' ORDER BY id DESC LIMIT ?)",
             new Object[]{MAX_MANUAL_SAMPLES});
     }
 
     synchronized List<Sample> all() {
         List<Sample> out=new ArrayList<>();
-        String sql="SELECT features,label FROM (SELECT id,features,label FROM samples WHERE source!='visual' ORDER BY id DESC LIMIT "+
+        String sql="SELECT features,label FROM (SELECT id,features,label FROM samples WHERE source IN ('manual','auto') ORDER BY id DESC LIMIT "+
             MAX_TRAINING_SAMPLES+") ORDER BY id ASC";
         try(Cursor c=getReadableDatabase().rawQuery(sql,null)) {
             while(c.moveToNext()) {
@@ -170,7 +244,7 @@ final class LearningStore extends SQLiteOpenHelper {
         String sql="SELECT COUNT(*), SUM(CASE WHEN label=1 THEN 1 ELSE 0 END), SUM(CASE WHEN label=0 THEN 1 ELSE 0 END), "+
             "SUM(CASE WHEN signal=1 THEN 1 ELSE 0 END), "+
             "SUM(CASE WHEN signal=1 AND ((predicted>=0.5 AND label=1) OR (predicted<0.5 AND label=0)) THEN 1 ELSE 0 END), "+
-            "AVG(CASE WHEN signal=1 THEN (predicted-label)*(predicted-label) ELSE NULL END) FROM samples WHERE source!='visual'";
+            "AVG(CASE WHEN signal=1 THEN (predicted-label)*(predicted-label) ELSE NULL END) FROM samples WHERE source IN ('manual','auto')";
         try(Cursor c=getReadableDatabase().rawQuery(sql,null)) {
             if(c.moveToFirst()) {
                 s.total=c.getInt(0); s.up=c.getInt(1); s.down=c.getInt(2);
@@ -181,6 +255,9 @@ final class LearningStore extends SQLiteOpenHelper {
         }
         try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM samples WHERE source='visual'",null)) {
             if(c.moveToFirst()) s.visual=c.getInt(0);
+        }
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM samples WHERE source='auto'",null)) {
+            if(c.moveToFirst()) s.automatic=c.getInt(0);
         }
         try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM pending",null)) {
             if(c.moveToFirst()) s.pending=c.getInt(0);

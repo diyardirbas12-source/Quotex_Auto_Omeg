@@ -87,7 +87,7 @@ public class Main extends Activity {
         });
         heading.addView(language);
         hero.addView(heading);
-        TextView version=text("VERSION 0.5.6  •  CUMULATIVE OTC RESEARCH",9,Color.rgb(135,154,174),true);
+        TextView version=text("VERSION 0.5.7  •  AUTO VISUAL OUTCOMES",9,Color.rgb(135,154,174),true);
         version.setPadding(0,dp(14),0,0);
         hero.addView(version);
         content.addView(hero);
@@ -159,13 +159,13 @@ public class Main extends Activity {
 
         LinearLayout learning=card();
         learning.addView(section(s("التعلّم المحلي والتحقق","LOCAL LEARNING & VALIDATION"),
-            s("يجمع التطبيق تلقائيًا عينات تقديرية من ألوان الشموع الظاهرة أثناء المراقبة. ليست بيانات أسعار موثقة؛ تجنب تغيير الأصل والفاصل والتكبير.",
-              "During monitoring, visible candle colours supply weak historical labels, not verified prices. Keep asset, interval and zoom consistent.")));
+            s("يجمع التطبيق نتائج مرئية آليًا بعد انتهاء الدورة وثبات الشمعة عبر عدة إطارات. اضبط الدورة لتساوي إطار الشمعة في Quotex، وثبّت الأصل والتكبير؛ هذه تقديرات بصرية وليست OHLC موثقة.",
+              "After each target cycle, the app attempts an automatic visual outcome label only after repeated stable frames. Match this cycle length to the chart candle period and keep asset and zoom unchanged; these remain visual estimates, not verified OHLC.")));
         modelStats=text(s("العينات المسجلة: 0","Labeled examples: 0"),12,Color.rgb(184,198,212),false);
         modelStats.setLineSpacing(dp(4),1f);
         learning.addView(modelStats);
         learning.addView(space(10));
-        TextView note=text(s("سجّل اتجاه الشمعة بعد إغلاقها بالكامل. لا يسمح النموذج بإشارة قبل 650 نتيجة يدوية مؤكدة واجتياز الاختبار المستقل:","Record the actual direction only after candle close. No signal is allowed before 650 manually verified outcomes and a passing independent holdout:"),
+        TextView note=text(s("تُسجّل النتائج تلقائيًا عند توفر شمعة مستقرة. يمكن استخدام الزرين أدناه للتصحيح اليدوي عند الحاجة. لا يسمح النموذج بإشارة قبل 650 نتيجة مكتملة (آلية أو يدوية) واجتياز الاختبار الزمني المستقل:","Outcomes are recorded automatically when a stable candle is available. The buttons below are optional manual corrections. Signals remain disabled until 650 completed outcomes (automatic or manual) and a passing chronological holdout:"),
             12,Color.WHITE,false);
         learning.addView(note);
         learning.addView(space(6));
@@ -629,9 +629,10 @@ public class Main extends Activity {
         android.content.SharedPreferences model=getSharedPreferences("lens_model",0);
         boolean ready=model.getBoolean("ready",false);
         StringBuilder text=new StringBuilder();
-        text.append(s("العينات المصنفة: ","Labeled samples: ")).append(stats.total)
+        text.append(s("النتائج المكتملة: ","Labeled samples: ")).append(stats.total)
             .append("  •  UP: ").append(stats.up).append("  •  DOWN: ").append(stats.down)
-            .append("\n").append(s("عينات بصرية تقديرية: ","Weak visual labels: ")).append(stats.visual)
+            .append("\n").append(s("نتائج بصرية آلية: ","Automatic visual outcomes: ")).append(stats.automatic)
+            .append("\n").append(s("عينات بصرية تاريخية تقديرية (لا تدخل التدريب): ","Historical weak visual labels (excluded from training): ")).append(stats.visual)
             .append("\n").append(s("عينات تنتظر التسمية: ","Pending labels: ")).append(stats.pending)
             .append("\n").append(s("دقة تنبؤات سابقة خارج التدريب: ","Recorded live-call hit rate: "))
                 .append(stats.predictions==0?s("غير متاحة","not available"):Math.round(stats.accuracy*100)+"%")

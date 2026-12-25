@@ -8,7 +8,7 @@ import java.util.Locale;
 
 /**
  * Small, local logistic-regression model. It deliberately refuses to produce
- * a directional call until the user has supplied a minimum balanced dataset.
+ * a directional call until the user has supplied a minimum balanced set of completed outcomes.
  */
 final class CandleModel {
     static final class Prediction {

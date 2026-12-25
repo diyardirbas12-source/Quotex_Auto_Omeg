@@ -50,6 +50,9 @@ public class Monitor extends Service {
     private WindowManager.LayoutParams overlayParams;
     private LearningStore learningStore;
     private final CandleTracker candleTracker=new CandleTracker();
+    private final AutoOutcomeVerifier autoOutcomeVerifier=new AutoOutcomeVerifier();
+    private long verifierPendingId=-1L;
+    private volatile String latestAutoStatus="";
     private volatile int latestStableFrames=0;
     private long lastHistoryScan=0L;
     private volatile double latestFrameStability=0;
@@ -176,6 +179,7 @@ public class Monitor extends Service {
             latestDetail=result.detail;
             if(result.features==null) {
                 candleTracker.reset();
+                autoOutcomeVerifier.reset(); verifierPendingId=-1L;
                 latestStableFrames=0;
                 latestFrameStability=0;
                 lastGoodFrameAt=0L;
@@ -199,7 +203,8 @@ public class Monitor extends Service {
                 if(result.supportPercent>=0) levels+=" • S "+result.supportPercent+"%";
                 if(result.resistancePercent>=0) levels+=" • R "+result.resistancePercent+"%";
                 latestDetail=result.detail+levels+" • frame match "+
-                    Math.round(tracking.stability*100)+"% ("+tracking.stableFrames+" stable)";
+                    Math.round(tracking.stability*100)+"% ("+tracking.stableFrames+" stable)"+latestAutoStatus;
+                evaluateAutoOutcome(result,tracking,p,now);
                 if(tracking.stableFrames<2) {
                     latestPrediction="Stabilizing chart track — waiting for a second consistent frame";
                 } else {
@@ -246,9 +251,9 @@ public class Monitor extends Service {
                 else if("DOWN".equals(p.label)) message="Model bias DOWN • P(up) "+Math.round(p.pUp*100)+"%. Experimental only.";
                 else message="WAIT • model confidence below your threshold. No call.";
             } else {
-                message="Model is not qualified ("+p.samples+"/650 manually verified samples or failed holdout). No call.";
+                message="Model is not qualified ("+p.samples+"/650 completed outcomes or failed holdout). No call.";
             }
-            learningStore.addPending(features,pUp,p.ready && !"WAIT".equals(p.label),boundary+seconds*1000L);
+            learningStore.addPending(features,pUp,p.ready && !"WAIT".equals(p.label),boundary+seconds*1000L,seconds);
         }
         latestPrediction=message;
         String alertTitle="Quotex Lens • 5-second pre-alert";
@@ -256,6 +261,53 @@ public class Monitor extends Service {
         updateOverlay("NEXT CYCLE • "+message);
         getSharedPreferences("lens_runtime",0).edit().putString("prediction",message)
             .putString("status","Pre-cycle alert sent").apply();
+    }
+
+    private static final long AUTO_CLOSE_GRACE_MS=1800L;
+
+    private void evaluateAutoOutcome(CandleAnalyzer.Result result,CandleTracker.Snapshot tracking,
+                                     android.content.SharedPreferences prefs,long elapsedNow) {
+        int seconds=prefs.getInt("interval",10);
+        long adjustedNow=System.currentTimeMillis()+prefs.getInt("offset",0);
+        LearningStore.Pending pending=learningStore.peekSingleEligible(adjustedNow-AUTO_CLOSE_GRACE_MS);
+        if(pending==null) {
+            autoOutcomeVerifier.reset();
+            verifierPendingId=-1L;
+            return;
+        }
+        if(verifierPendingId!=pending.id) {
+            verifierPendingId=pending.id;
+            autoOutcomeVerifier.reset();
+        }
+
+        // VisualHistory already excludes the two rightmost groups because they may be forming.
+        // Use the second-rightmost group here for a more conservative closed-candle estimate.
+        if(result.candles==null || result.candles.size()<5) {
+            autoOutcomeVerifier.reset();
+            return;
+        }
+        CandleAnalyzer.Candle candidate=result.candles.get(result.candles.size()-2);
+        int label=autoOutcomeVerifier.observe(candidate.direction,candidate.x,
+            tracking.stableFrames,tracking.stability,result.quality,elapsedNow,
+            Math.max(8,screenWidth/80));
+        if(label<0) return;
+
+        if(learningStore.completeAutoOutcome(pending,label)) {
+            LearningStore.Stats stats=learningStore.stats();
+            latestAutoStatus=" • auto outcomes "+stats.automatic+" / "+stats.total;
+            // Keep CPU use bounded on mobile: retrain every 5 newly resolved outcomes.
+            if(stats.total>=5 && stats.total%5==0) CandleModel.train(this);
+            String state="Automatically evaluated "+(label==1?"UP":"DOWN")+
+                " • auto "+stats.automatic+" • total "+stats.total+
+                " • pending "+stats.pending;
+            getSharedPreferences("lens_runtime",0).edit()
+                .putString("auto_learning",state)
+                .putString("status","Automatic visual outcome saved")
+                .putString("detail",latestDetail+latestAutoStatus)
+                .apply();
+        }
+        autoOutcomeVerifier.reset();
+        verifierPendingId=-1L;
     }
 
     private void recordOutcome(int label) {
@@ -396,6 +448,7 @@ public class Monitor extends Service {
 
     @Override public void onDestroy() {
         destroyed=true;
+        autoOutcomeVerifier.reset(); verifierPendingId=-1L;
         if(timerHandler!=null) timerHandler.removeCallbacks(timer);
         if(overlay!=null && windowManager!=null) {
             try { windowManager.removeView(overlay); } catch(Exception ignored) {}
