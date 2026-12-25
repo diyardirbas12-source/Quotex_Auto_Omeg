@@ -38,12 +38,21 @@ final class OhlcResearch {
 
     static Report downloadQuotexOtcAndTrain(Context context,String apiKey,String symbol) throws Exception {
         if(apiKey==null || apiKey.trim().isEmpty()) throw new IllegalArgumentException("Enter your independent OTC data API key in the app.");
+        return downloadOtcSource(context,apiKey,symbol,false);
+    }
+
+    static Report downloadQuotexSandboxAndTrain(Context context,String symbol) throws Exception {
+        return downloadOtcSource(context,null,symbol,true);
+    }
+
+    private static Report downloadOtcSource(Context context,String apiKey,String symbol,boolean sandbox) throws Exception {
         if(symbol==null || !symbol.matches("[A-Za-z0-9._-]{3,40}")) throw new IllegalArgumentException("Invalid OTC symbol");
-        String url="https://otcfeed.com/v1/candles?symbol="+java.net.URLEncoder.encode(symbol,"UTF-8")+"&tf=1m&limit=5000";
+        String prefix=sandbox?"https://otcfeed.com/v1/sandbox/candles?":"https://otcfeed.com/v1/candles?";
+        String url=prefix+"symbol="+java.net.URLEncoder.encode(symbol,"UTF-8")+"&tf=1m&limit=5000";
         HttpURLConnection connection=(HttpURLConnection)new URL(url).openConnection();
         connection.setConnectTimeout(20000); connection.setReadTimeout(60000);
         connection.setRequestProperty("User-Agent","QuotexLens/0.5.1");
-        connection.setRequestProperty("Authorization","Bearer "+apiKey.trim());
+        if(!sandbox) connection.setRequestProperty("Authorization","Bearer "+apiKey.trim());
         try {
             int code=connection.getResponseCode();
             InputStream response=code>=200 && code<300?connection.getInputStream():connection.getErrorStream();
@@ -82,7 +91,9 @@ final class OhlcResearch {
                     .append(candle.getDouble("close")).append('\n');
             }
             if(ordered.size()<100) throw new IOException("Only "+ordered.size()+" complete OTC candles returned");
-            String source="Quotex "+symbol+" 1-minute OTC candles via independent OTCFeed API (free-tier delay/history limits apply)";
+            String source=sandbox
+                ? "OTCFeed fixed public Quotex "+symbol+" 1-minute sandbox archive (11-13 Dec 2026; NOT live data)"
+                : "Quotex "+symbol+" 1-minute OTC candles via independent OTCFeed API (free-tier delay/history limits apply)";
             if(root.optBoolean("history_limited",false)) source+=" [history limited]";
             Report report=analyze(new StringReader(csv.toString()),source);
             save(context,report,source);
