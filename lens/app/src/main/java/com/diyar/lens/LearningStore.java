@@ -403,7 +403,7 @@ final class LearningStore extends SQLiteOpenHelper {
 
     synchronized String exportLiveBiasCsv() {
         StringBuilder out=new StringBuilder(
-            "created_at,cycle_end,interval_seconds,last_candle_direction,trend_direction,strength_index,score,quality,stability,candle_count,features,outcome_label,label_source\\n");
+            "created_at,cycle_end,interval_seconds,last_candle_direction,trend_direction,strength_index,score,quality,stability,candle_count,features,outcome_label,label_source\n");
         try(Cursor c=getReadableDatabase().rawQuery(
                 "SELECT created_at,cycle_end,interval_seconds,last_candle,trend_direction,strength_index,score,quality,stability,candle_count,features,outcome_label,label_source "+
                 "FROM live_bias_snapshots ORDER BY id ASC",null)) {
@@ -414,11 +414,11 @@ final class LearningStore extends SQLiteOpenHelper {
                    .append(String.format(Locale.US,"%.7f",c.getDouble(6))).append(',')
                    .append(String.format(Locale.US,"%.7f",c.getDouble(7))).append(',')
                    .append(String.format(Locale.US,"%.7f",c.getDouble(8))).append(',')
-                   .append(c.getInt(9)).append(",\\\"").append(c.getString(10)).append("\\",");
+                   .append(c.getInt(9)).append(",\"").append(c.getString(10)).append("\",");
                 if(c.isNull(11)) out.append(',');
                 else out.append(c.getInt(11)).append(',');
                 if(!c.isNull(12)) out.append(c.getString(12));
-                out.append('\\n');
+                out.append('\n');
             }
         }
         return out.toString();
