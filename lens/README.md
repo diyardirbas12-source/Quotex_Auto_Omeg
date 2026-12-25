@@ -99,3 +99,12 @@ A no-key GitHub Actions run successfully downloaded the independent provider's f
 - The sample is fixed sandbox data from an independent provider, not current live quotations and not an official Quotex API. It does not demonstrate a profitable edge.
 
 The Actions artifact Quotex-OTC-Sandbox-Training contains the exact sample CSV, training report, model JSON (when the minimum sample count is met), and a README. The CSV is compatible with the Android OHLC file importer. The model JSON is research-only and cannot be loaded by the screen-pixel classifier.
+
+## 0.5.4 — five-symbol Quotex OTC collector
+- Added a one-tap OTCFeed free-tier batch downloader for five Quotex-labelled OTC symbols: EURUSD_otc, GBPUSD_otc, USDJPY_otc, USDPKR_otc and XAUUSD_otc. The user supplies their own OTCFeed free API key inside the app; the key is not persisted and is cleared from the field after the request.
+- The batch is sequential and capped at five unique symbols to respect the documented free plan. It does not collect Pocket Option, forex or other broker symbols.
+- Each symbol is validated, downloaded, gap-checked, and trained independently. A symbol never contributes labels to another pair's model. Reports and weights are stored under symbol-specific preferences; source CSVs are stored in the app's private files directory.
+- Added ZIP export via Android's save dialog. The ZIP contains per-symbol CSV files, model weights when the training minimum is met, and per-symbol validation/test summaries.
+- OTCFeed free API remains delayed by 15 minutes, limited to 3 days of history and five symbols per day. This is not a way to access years of history without a paid data plan or a different authorized data source.
+- The prior public sandbox contains only one Quotex pair (EURUSD_otc), fixed to 11–13 Dec 2026. Other sandbox assets belong to Pocket Option or real Forex and must not be mixed into Quotex OTC training.
+- This increases breadth across pairs, not the number of independent EURUSD observations. Models remain research-only; the previous EURUSD test was below the majority-class baseline. More candles do not guarantee any fixed improvement, let alone 100x accuracy.
