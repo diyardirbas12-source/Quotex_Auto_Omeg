@@ -328,8 +328,16 @@ final class OhlcResearch {
             String symbol=normalizeQuotexSymbol(iterator.next());
             JSONObject meta=symbols.optJSONObject(symbol);
             if(meta==null) {
-                // Some manifests retain case variants; retry normalized key.
-                meta=symbols.optJSONObject(symbol.toUpperCase(Locale.US));
+                java.util.Iterator<String> manifestKeys=symbols.keys();
+                while(manifestKeys.hasNext()) {
+                    String candidate=manifestKeys.next();
+                    try {
+                        if(normalizeQuotexSymbol(candidate).equals(symbol)) {
+                            meta=symbols.optJSONObject(candidate);
+                            break;
+                        }
+                    } catch(Exception ignored) {}
+                }
             }
             if(meta==null || !"quotex".equalsIgnoreCase(meta.optString("broker",""))) continue;
             String csv=csvFiles.get(symbol);
