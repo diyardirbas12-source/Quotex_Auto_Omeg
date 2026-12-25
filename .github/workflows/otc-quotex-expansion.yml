@@ -28,6 +28,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Test OTC candle validation and archive accumulation
+        run: python3 -m unittest discover -s lens/research -p 'test_*.py'
       - name: Restore per-symbol candle archives
         uses: actions/cache@v4
         with:
