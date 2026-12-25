@@ -62,3 +62,15 @@ Debug APKs are not Play Store releases and are not signed with a production sign
 
 ## 0.4.0: visual history experiment
 While screen monitoring is active, stable chart frames are scanned at most once per 30 seconds. Up to 12 historical targets per scan are inferred from candle colour, excluding the newest two groups. Inputs use only preceding groups. Exact feature/label duplicates among visual samples are rejected. These are weak labels, not verified Quotex OHLC or independent market observations. Similar overlapping windows may still be duplicated. No external Quotex dataset is bundled. The app does not know the asset identity; keep asset, timeframe, chart scale and theme fixed. A visual label can be wrong due to chart detection, colour conventions, or an unfinished candle. Visual samples are included in local training; chronological holdout metrics are disabled when any visual samples are present because overlapping history can leak information. Manual live-call results are separate and require correct outcome labels. The model remains experimental and no predictive advantage is established. CSV export includes a source column. The app does not execute trades.
+
+## 0.5.0 — OHLC research pipeline
+- Added an in-app HTTPS download for a public EURUSD 1-minute OHLCV reference sample and an Android document picker for user-supplied OHLC CSV files.
+- Validates required columns, positive prices, candle OHLC invariants, monotonic timestamps, and contiguous one-minute feature windows.
+- Builds next-candle direction labels from the following candle only; each feature vector uses candles that had already closed.
+- Uses a chronological 70% train / 15% validation / 15% untouched final test split. Scaling is fitted only on the training partition. Reports accuracy, majority baseline and Brier score.
+- Saves the OHLC research model separately. It is intentionally NOT used for the screen-pixel prediction model because pixel-derived features are not the same as OHLC-derived features.
+- Visual pseudo-labels are excluded from supervised screen-model fitting. The screen model must be trained on manually recorded outcomes.
+- Public sample provenance: getdata-finance / EURUSD 1m OHLCV sample, GitHub repository under MIT License. The repository README describes 189,634 1-minute rows spanning 2026-03-26 to 2026-09-25. The sample is ordinary EURUSD Forex data, NOT Quotex broker data and NOT OTC data. Its results cannot validate OTC predictions or other assets/timeframes. Attribution and license: https://github.com/getdata-finance/eurusd-1m-ohlcv-forex-historical-data
+- The repository does not bundle the 17 MB sample; the app downloads it on the device. Network permission is used only for this HTTPS download.
+
+A successful historical test does not establish a profitable binary-options strategy. No payout model, latency/slippage model, or Quotex server-time synchronization is included. Do not treat this research model as a live signal.
