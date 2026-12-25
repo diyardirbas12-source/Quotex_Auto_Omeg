@@ -491,15 +491,5 @@ final class OhlcResearch {
         if(!tmp.renameTo(dst)) throw new IOException("Cannot save CSV for "+symbol);
     }
 
-    private static void saveLegacyUnused(Context c,Report r,String source) {
-        android.content.SharedPreferences.Editor e=c.getSharedPreferences("ohlc_research",0).edit()
-            .putString("source",source).putString("summary",r.summary).putInt("bars",r.bars)
-            .putInt("samples",r.samples).putBoolean("ready",r.ready);
-        if(r.ready) e.putString("weights",r.weights).putFloat("test_accuracy",(float)r.accuracy)
-            .putFloat("test_baseline",(float)r.baseline).putFloat("test_brier",(float)r.brier);
-        else e.putBoolean("ready",false).remove("weights");
-        e.apply();
-    }
-
     private static double clamp(double x,double min,double max) { return Math.max(min,Math.min(max,x)); }
 }
