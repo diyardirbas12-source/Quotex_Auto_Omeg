@@ -51,6 +51,7 @@ public class Monitor extends Service {
     private LearningStore learningStore;
     private final CandleTracker candleTracker=new CandleTracker();
     private volatile int latestStableFrames=0;
+    private long lastHistoryScan=0L;
     private volatile double latestFrameStability=0;
     private volatile double[] latestFeatures;
     private volatile String latestDetail="Waiting for first chart frame";
@@ -184,6 +185,16 @@ public class Monitor extends Service {
                 latestStableFrames=tracking.stableFrames;
                 latestFrameStability=tracking.stability;
                 lastGoodFrameAt=now;
+                // Weak visual labels only; exclude newest two groups.
+                if(tracking.stableFrames>=3 && result.quality>=0.65 &&
+                        (lastHistoryScan==0 || now-lastHistoryScan>=30000L)) {
+                    lastHistoryScan=now;
+                    int added=0;
+                    for(VisualHistory.Example e:VisualHistory.extract(result.candles,y0,y1)) {
+                        if(learningStore.addVisualHistory(e.features,e.label,p.getInt("interval",10))) added++;
+                    }
+                    if(added>0) CandleModel.train(this);
+                }
                 String levels="";
                 if(result.supportPercent>=0) levels+=" • S "+result.supportPercent+"%";
                 if(result.resistancePercent>=0) levels+=" • R "+result.resistancePercent+"%";
