@@ -324,14 +324,18 @@ public class Monitor extends Service {
         }
     }
 
+    private boolean overlayExpanded=false;
     private void showOverlay() {
-        if(!Settings.canDrawOverlays(this)) return;
+        if(!Settings.canDrawOverlays(this)) {
+            getSharedPreferences("lens_runtime",0).edit().putString("status","Capture active; overlay permission missing").apply();
+            return;
+        }
         windowManager=getSystemService(WindowManager.class);
         overlay=new TextView(this);
-        overlay.setText("QUOTEX LENS • CALIBRATING");
+        overlay.setText("LENS • STARTING");
         overlay.setTextColor(Color.WHITE);
         overlay.setTextSize(12);
-        overlay.setPadding(dp(12),dp(9),dp(12),dp(9));
+        overlay.setPadding(dp(10),dp(7),dp(10),dp(7));
         overlay.setBackgroundColor(Color.rgb(20,43,54));
         overlay.setElevation(dp(8));
         overlayParams=new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,
@@ -340,26 +344,38 @@ public class Monitor extends Service {
             PixelFormat.TRANSLUCENT);
         overlayParams.gravity=Gravity.TOP|Gravity.START;
         overlayParams.x=dp(12); overlayParams.y=dp(90);
+        overlay.setContentDescription("Quotex Lens: tap to expand, drag to move");
         overlay.setOnTouchListener(new ViewTouchMover());
-        try { windowManager.addView(overlay,overlayParams); } catch(Exception e) { overlay=null; }
+        try { windowManager.addView(overlay,overlayParams); } catch(Exception e) {
+            overlay=null;
+            getSharedPreferences("lens_runtime",0).edit().putString("status","Overlay unavailable: "+e.getClass().getSimpleName()).apply();
+        }
     }
 
     private final class ViewTouchMover implements android.view.View.OnTouchListener {
         private int startX,startY;
         private float touchX,touchY;
+        private boolean moved;
         @Override public boolean onTouch(android.view.View view,MotionEvent event) {
             if(overlayParams==null || windowManager==null) return false;
             if(event.getAction()==MotionEvent.ACTION_DOWN) {
                 startX=overlayParams.x; startY=overlayParams.y;
-                touchX=event.getRawX(); touchY=event.getRawY(); return true;
+                touchX=event.getRawX(); touchY=event.getRawY(); moved=false; return true;
             }
             if(event.getAction()==MotionEvent.ACTION_MOVE) {
-                overlayParams.x=startX+(int)(event.getRawX()-touchX);
-                overlayParams.y=startY+(int)(event.getRawY()-touchY);
+                int dx=(int)(event.getRawX()-touchX),dy=(int)(event.getRawY()-touchY);
+                if(Math.abs(dx)+Math.abs(dy)>dp(6)) moved=true;
+                if(!moved) return true;
+                overlayParams.x=Math.max(0,Math.min(Math.max(0,screenWidth-view.getWidth()),startX+dx));
+                overlayParams.y=Math.max(0,Math.min(Math.max(0,screenHeight-view.getHeight()),startY+dy));
                 try { windowManager.updateViewLayout(overlay,overlayParams); } catch(Exception ignored) {}
                 return true;
             }
-            return event.getAction()==MotionEvent.ACTION_UP;
+            if(event.getAction()==MotionEvent.ACTION_UP) {
+                if(!moved) { overlayExpanded=!overlayExpanded; view.performClick(); }
+                return true;
+            }
+            return event.getAction()==MotionEvent.ACTION_CANCEL;
         }
     }
 
@@ -367,8 +383,11 @@ public class Monitor extends Service {
         main.post(() -> {
             if(overlay==null) return;
             String state=latestPrediction;
-            if(state.length()>65) state=state.substring(0,62)+"…";
-            overlay.setText("LENS  •  "+state+"\n"+countdown);
+            if(state.length()>90) state=state.substring(0,87)+"…";
+            String next=overlayExpanded ? "QUOTEX LENS • LIVE\\n"+state+"\\n"+countdown+"\\nTap to collapse • Drag to move"
+                : "LENS • "+countdown;
+            next=next.replace("\\\\n","\\n");
+            if(!next.contentEquals(overlay.getText())) overlay.setText(next);
         });
     }
 
