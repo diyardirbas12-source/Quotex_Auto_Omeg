@@ -36,9 +36,59 @@ final class OhlcResearch {
         }
     }
 
+    static final class BatchReport {
+        final String summary;
+        final int symbolsAttempted,symbolsTrained,totalCandles,totalSamples,failed;
+        BatchReport(String summary,int attempted,int trained,int candles,int samples,int failed) {
+            this.summary=summary; this.symbolsAttempted=attempted; this.symbolsTrained=trained;
+            this.totalCandles=candles; this.totalSamples=samples; this.failed=failed;
+        }
+    }
+
     static Report downloadQuotexOtcAndTrain(Context context,String apiKey,String symbol) throws Exception {
         if(apiKey==null || apiKey.trim().isEmpty()) throw new IllegalArgumentException("Enter your independent OTC data API key in the app.");
         return downloadOtcSource(context,apiKey,symbol,false);
+    }
+
+    static BatchReport downloadQuotexOtcBatchAndTrain(Context context,String apiKey,String[] symbols) {
+        if(apiKey==null || apiKey.trim().isEmpty())
+            throw new IllegalArgumentException("Enter your independent OTC data API key in the app.");
+        if(symbols==null || symbols.length==0) throw new IllegalArgumentException("No Quotex symbols selected.");
+        LinkedHashSet<String> unique=new LinkedHashSet<>();
+        for(String raw:symbols) {
+            if(raw==null) continue;
+            String symbol=raw.trim().toUpperCase(Locale.US);
+            if(symbol.isEmpty()) continue;
+            if(!symbol.matches("[A-Z0-9]{3,16}_OTC"))
+                throw new IllegalArgumentException("Invalid Quotex OTC symbol: "+symbol);
+            unique.add(symbol);
+        }
+        if(unique.isEmpty()) throw new IllegalArgumentException("No valid Quotex OTC symbols.");
+        if(unique.size()>5) throw new IllegalArgumentException("Free plan batch is capped at five symbols per day.");
+        int candles=0,samples=0,trained=0,failed=0;
+        StringBuilder report=new StringBuilder("Quotex OTC multi-symbol collection (each pair trained separately)\n");
+        report.append("No pooling across assets; symbols keep individual weights and reports.\n\n");
+        for(String symbol:unique) {
+            try {
+                Report r=downloadOtcSource(context,apiKey,symbol,false);
+                candles+=r.bars; samples+=r.samples;
+                if(r.ready) trained++;
+                saveSymbol(context,r,"Quotex "+symbol+" 1-minute OTC via independent OTCFeed API",symbol);
+                report.append("• ").append(symbol).append("\n").append(r.summary).append("\n\n");
+            } catch(Exception e) {
+                failed++;
+                String message=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                report.append("• ").append(symbol).append(" — FAILED: ").append(message).append("\n\n");
+                if(message.contains("daily_quota_exceeded") || message.contains("Daily limit") ||
+                        message.contains("Daily quota")) break;
+            }
+        }
+        report.append("TOTAL: ").append(unique.size()).append(" selected • ")
+            .append(trained).append(" models met the research training minimum • ")
+            .append(candles).append(" valid candles • ").append(samples)
+            .append(" next-candle labels • ").append(failed).append(" failed.\n")
+            .append("Pairs are not pooled. A model marked trained has not necessarily shown an out-of-sample edge.");
+        return new BatchReport(report.toString(),unique.size(),trained,candles,samples,failed);
     }
 
     static Report downloadQuotexSandboxAndTrain(Context context,String symbol) throws Exception {
@@ -103,6 +153,8 @@ final class OhlcResearch {
             if(root.optBoolean("history_limited",false)) source+=" [history limited]";
             Report report=analyze(new StringReader(csv.toString()),source);
             save(context,report,source);
+            saveSymbol(context,report,source,symbol);
+            writeSymbolCsv(context,symbol,csv.toString());
             String enriched=report.summary+"\nIncomplete/forming bars excluded: "+incomplete+
                 (sandbox?"\nSandbox replay only; not live or current market data.":"\nIndependent provider; not affiliated with Quotex. Free-key responses are delayed; check feed/data gaps before interpreting results.");
             return new Report(enriched,report.weights,report.bars,report.samples,report.skipped+incomplete,
@@ -403,6 +455,38 @@ final class OhlcResearch {
     }
 
     private static void save(Context c,Report r,String source) {
+        saveToPreferences(c,r,source,"ohlc_research");
+    }
+
+    private static void saveSymbol(Context c,Report r,String source,String symbol) {
+        String safe=symbol.toLowerCase(Locale.US).replaceAll("[^a-z0-9_]","_");
+        saveToPreferences(c,r,source,"ohlc_research_"+safe);
+    }
+
+    private static void saveToPreferences(Context c,Report r,String source,String name) {
+        android.content.SharedPreferences.Editor e=c.getSharedPreferences(name,0).edit()
+            .putString("source",source).putString("summary",r.summary).putInt("bars",r.bars)
+            .putInt("samples",r.samples).putBoolean("ready",r.ready);
+        if(r.ready) e.putString("weights",r.weights).putFloat("test_accuracy",(float)r.accuracy)
+            .putFloat("test_baseline",(float)r.baseline).putFloat("test_brier",(float)r.brier);
+        else e.putBoolean("ready",false).remove("weights");
+        e.apply();
+    }
+
+    private static void writeSymbolCsv(Context c,String symbol,String csv) throws IOException {
+        String safe=symbol.toLowerCase(Locale.US).replaceAll("[^a-z0-9_]","_");
+        File folder=new File(c.getFilesDir(),"quotex_otc_training");
+        if(!folder.exists() && !folder.mkdirs()) throw new IOException("Cannot create OTC training folder");
+        File tmp=new File(folder,safe+"_1m.csv.part");
+        File dst=new File(folder,safe+"_1m.csv");
+        try(Writer writer=new OutputStreamWriter(new FileOutputStream(tmp),StandardCharsets.UTF_8)) {
+            writer.write(csv);
+        }
+        if(dst.exists() && !dst.delete()) throw new IOException("Cannot replace old CSV for "+symbol);
+        if(!tmp.renameTo(dst)) throw new IOException("Cannot save CSV for "+symbol);
+    }
+
+    private static void saveLegacyUnused(Context c,Report r,String source) {
         android.content.SharedPreferences.Editor e=c.getSharedPreferences("ohlc_research",0).edit()
             .putString("source",source).putString("summary",r.summary).putInt("bars",r.bars)
             .putInt("samples",r.samples).putBoolean("ready",r.ready);
