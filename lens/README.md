@@ -118,3 +118,12 @@ The Actions artifact Quotex-OTC-Sandbox-Training contains the exact sample CSV, 
 - The OHLC report shows a next-candle direction only as a research estimate. It is forced to WAIT unless the final holdout contains at least 500 examples, accuracy exceeds the majority baseline, Brier is below 0.25, and the 95% Wilson lower bound exceeds the baseline.
 - The screen-pixel model is separate. It now requires at least 650 manually confirmed labels, at least 150 in each direction, a 100+ sample chronological holdout with at least 25 labels in each class, and the same strict accuracy/Brier/Wilson qualification. Eight observations around the validation boundary are purged because successive screen features overlap. Weak visual pseudo-labels remain excluded.
 - More rows or more symbols do not imply more accuracy. The public previews remain short and delayed; long, current per-pair history still requires the user's authorized data-provider API key or another licensed data source. No official Quotex API, broker-time sync, trading execution, or profitability claim is implemented.
+
+
+## 0.6.3 — embedded historical OTC research estimate
+- Ran the repository's historical Quotex-labelled OTCFeed sandbox training workflow on 25 Dec 2026 and embedded the resulting logistic-regression weights in the Android app.
+- Dataset: EURUSD_otc, 1-minute, fixed sandbox replay 11–13 Dec 2026; 3,386 complete candles and 3,244 usable next-candle labels (1,597 UP / 1,647 DOWN).
+- Historical endpoint estimate from the fitted research model: UP, P(UP)=53.13%, calculated from the final 8 closed candles ending 13 Dec 2026 23:59 UTC.
+- The model FAILED independent evaluation: final holdout n=479, accuracy 49.69%, majority baseline 53.03%, Brier 0.2509. It is not qualified, has no demonstrated predictive edge, and is not compatible with the live screen-pixel model.
+- The app shows this estimate only as an explicitly labelled ARCHIVE / OLD DATA line in the floating overlay. The live Quotex screen signal remains separately gated and continues to show WAIT until its own model has 650 completed screen-labelled outcomes and passes its independent holdout.
+- This is not a current Quotex prediction, not an official Quotex feed, and not a trade recommendation. It is included to make the historical model and its measured result visible in the Android interface without conflating it with live chart analysis.

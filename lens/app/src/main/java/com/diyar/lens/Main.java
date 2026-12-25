@@ -128,6 +128,16 @@ public class Main extends Activity {
         modelStats=text("",12,Color.rgb(184,198,212),false);
         learning.addView(modelStats);
         content.addView(learning);
+
+        LinearLayout archive=card();
+        archive.addView(section(
+            s("التقدير التاريخي المدمج — ليس إشارة مباشرة","EMBEDDED HISTORICAL ESTIMATE — NOT LIVE"),
+            s("هذا النموذج دُرّب على عينة Sandbox تاريخية مستقلة لزوج EURUSD_otc. سيظهر اتجاهه في النافذة العائمة أثناء تشغيل مراقبة الشاشة، مع إبقائه منفصلًا عن إشارة الشموع الحالية.",
+              "This model was trained on an independent historical EURUSD_otc sandbox sample. Its direction is shown in the floating overlay while screen monitoring runs, separately from the current-chart signal.")));
+        TextView archiveStats=text(HistoricalOtcModel.summary(arabic),12,Color.rgb(184,198,212),false);
+        archiveStats.setLineSpacing(dp(3),1f);
+        archive.addView(archiveStats);
+        content.addView(archive);
     }
 
     private void loadSettings() {

@@ -486,8 +486,13 @@ public class Monitor extends Service {
             if(overlay==null) return;
             String state=latestPrediction;
             if(state.length()>90) state=state.substring(0,87)+"…";
-            String next=overlayExpanded ? "QUOTEX LENS • LIVE\n"+state+"\n"+countdown+"\nTap to collapse • Drag to move"
-                : "LENS • "+countdown;
+            boolean arabic=getSharedPreferences("lens_ui",0).getBoolean("arabic",true);
+            String archive=HistoricalOtcModel.overlayLabel(arabic);
+            String next=overlayExpanded
+                ? "QUOTEX LENS • LIVE\nLIVE: "+state+"\n"+archive+"\n"+countdown+"\nTap to collapse • Drag to move"
+                : "LENS • "+countdown+" • ARCHIVE: UP (OLD)";
+            getSharedPreferences("lens_runtime",0).edit()
+                .putString("historical_prediction",archive).apply();
             if(!next.contentEquals(overlay.getText())) overlay.setText(next);
         });
     }
