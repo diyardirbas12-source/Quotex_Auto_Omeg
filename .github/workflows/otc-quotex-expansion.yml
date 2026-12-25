@@ -1,6 +1,8 @@
 name: Expand Quotex OTC candle samples
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '15 */6 * * *'
   push:
     branches: [quotex-lens-build]
     paths:
@@ -10,10 +12,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: quotex-otc-scan
+  cancel-in-progress: false
+
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       OTCFEED_API_KEY: ${{ secrets.OTCFEED_API_KEY }}
     steps:
@@ -23,7 +29,14 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Scan and download Quotex OTC 1m candles only
+      - name: Restore per-symbol candle archives
+        uses: actions/cache@v4
+        with:
+          path: quotex-pair-scan/*_1m.csv
+          key: quotex-otc-pair-archives-${{ github.run_id }}
+          restore-keys: |
+            quotex-otc-pair-archives-
+      - name: Scan and accumulate Quotex OTC 1m candles only
         run: python3 lens/research/scan_quotex_pairs.py
       - name: Upload separated per-symbol candles and provenance report
         uses: actions/upload-artifact@v4
