@@ -537,11 +537,11 @@ public class Monitor extends Service {
             String trendValue="UP".equals(latestLiveBias)?"UP":
                 ("DOWN".equals(latestLiveBias)?"DOWN":"WAIT");
             String lastLabel=arabic?"آخر شمعة مرئية: ":"LAST VISIBLE CANDLE: ";
-            String trendLabel=arabic?"ميل الرسم الحديث: ":"RECENT CHART BIAS: ";
+            String trendLabel=arabic?"ميل الرسم الحديث (حتى 8 مجموعات): ":"RECENT CHART BIAS (up to 8 groups): ";
             String strength=arabic?"مؤشر بصري ":"Visual index ";
             String next=overlayExpanded
                 ? "QUOTEX LENS • LIVE\n"+lastLabel+lastValue+"\n"+trendLabel+trendValue
-                    +" • "+strength+latestLiveStrength+"/100"
+                    +" • "+strength+latestLiveStrength+"/100 • "+(arabic?"مؤشر غير احتمالي":"not a probability")
                     +"\nNEXT CANDLE MODEL: "+state+"\n"+archive+"\n"+countdown
                     +"\nTap to collapse • Drag to move"
                 : "LENS • LAST "+lastValue+" • TREND "+trendValue+" • "+strength+latestLiveStrength+"/100 • "+countdown;
