@@ -163,7 +163,7 @@ final class OhlcResearch {
     }
 
     private static Report trainBars(Bars b) {
-        int capacity=b.n-9;
+        int capacity=b.n-8;
         if(capacity<100) throw new IllegalArgumentException("Not enough sequential candles");
         double[][] x=new double[capacity][FEATURES];
         byte[] y=new byte[capacity];
