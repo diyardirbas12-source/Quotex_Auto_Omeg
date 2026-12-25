@@ -38,7 +38,11 @@ final class LearningStore extends SQLiteOpenHelper {
         double accuracy,brier;
     }
 
-    private static final int DATABASE_VERSION=4;
+    static final class LiveBiasStats {
+        int total, labeled, manualLabels, visualEstimateLabels;
+    }
+
+    private static final int DATABASE_VERSION=5;
     private static final int MAX_MANUAL_SAMPLES=4000;
     private static final int MAX_VISUAL_SAMPLES=1000;
     private static final int MAX_TRAINING_SAMPLES=2000;
@@ -53,6 +57,8 @@ final class LearningStore extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX idx_pending_cycle_end ON pending(cycle_end)");
         db.execSQL("CREATE INDEX idx_samples_created_at ON samples(created_at)");
         db.execSQL("CREATE INDEX idx_samples_source ON samples(source)");
+        db.execSQL("CREATE TABLE live_bias_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, cycle_end INTEGER NOT NULL UNIQUE, interval_seconds INTEGER NOT NULL, features TEXT NOT NULL, last_candle TEXT NOT NULL, trend_direction TEXT NOT NULL, strength_index INTEGER NOT NULL, score REAL NOT NULL, quality REAL NOT NULL, stability REAL NOT NULL, candle_count INTEGER NOT NULL, outcome_label INTEGER, label_source TEXT)");
+        db.execSQL("CREATE INDEX idx_live_bias_created_at ON live_bias_snapshots(created_at)");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
@@ -65,6 +71,10 @@ final class LearningStore extends SQLiteOpenHelper {
         if(oldVersion<4) {
             db.execSQL("ALTER TABLE pending ADD COLUMN interval_seconds INTEGER NOT NULL DEFAULT 10");
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_samples_source ON samples(source)");
+        }
+        if(oldVersion<5) {
+        db.execSQL("CREATE TABLE live_bias_snapshots (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, cycle_end INTEGER NOT NULL UNIQUE, interval_seconds INTEGER NOT NULL, features TEXT NOT NULL, last_candle TEXT NOT NULL, trend_direction TEXT NOT NULL, strength_index INTEGER NOT NULL, score REAL NOT NULL, quality REAL NOT NULL, stability REAL NOT NULL, candle_count INTEGER NOT NULL, outcome_label INTEGER, label_source TEXT)");
+        db.execSQL("CREATE INDEX idx_live_bias_created_at ON live_bias_snapshots(created_at)");
         }
     }
 
@@ -332,6 +342,86 @@ final class LearningStore extends SQLiteOpenHelper {
         } finally {
             db.endTransaction();
         }
+    }
+
+
+    /** Saves one fresh pre-cycle screen snapshot. It is not a broker OHLC record. */
+    synchronized boolean addLiveBiasSnapshot(long cycleEnd,double[] features,String lastCandle,
+            String trendDirection,int strengthIndex,double score,double quality,double stability,
+            int candleCount,int intervalSeconds) {
+        String packed=pack(features);
+        if(packed==null || !Double.isFinite(score) || !Double.isFinite(quality) ||
+                !Double.isFinite(stability)) return false;
+        if(!"UP".equals(lastCandle) && !"DOWN".equals(lastCandle) && !"WAIT".equals(lastCandle)) return false;
+        if(!"UP".equals(trendDirection) && !"DOWN".equals(trendDirection) && !"WAIT".equals(trendDirection)) return false;
+        ContentValues row=new ContentValues();
+        row.put("created_at",System.currentTimeMillis());
+        row.put("cycle_end",cycleEnd);
+        row.put("interval_seconds",Math.max(5,Math.min(300,intervalSeconds)));
+        row.put("features",packed);
+        row.put("last_candle",lastCandle);
+        row.put("trend_direction",trendDirection);
+        row.put("strength_index",Math.max(0,Math.min(100,strengthIndex)));
+        row.put("score",score);
+        row.put("quality",Math.max(0,Math.min(1,quality)));
+        row.put("stability",Math.max(0,Math.min(1,stability)));
+        row.put("candle_count",Math.max(0,candleCount));
+        SQLiteDatabase db=getWritableDatabase();
+        long inserted=db.insertWithOnConflict("live_bias_snapshots",null,row,SQLiteDatabase.CONFLICT_IGNORE);
+        db.execSQL("DELETE FROM live_bias_snapshots WHERE id NOT IN "+
+            "(SELECT id FROM live_bias_snapshots ORDER BY id DESC LIMIT 5000)");
+        return inserted!=-1L;
+    }
+
+    /** Attaches the later outcome to its pre-cycle snapshot and preserves label provenance. */
+    synchronized boolean labelLiveBiasSnapshot(long cycleEnd,int label,String labelSource) {
+        if((label!=0 && label!=1) ||
+                (!"manual".equals(labelSource) && !"visual_auto".equals(labelSource))) return false;
+        ContentValues values=new ContentValues();
+        values.put("outcome_label",label);
+        values.put("label_source",labelSource);
+        int changed=getWritableDatabase().update("live_bias_snapshots",values,
+            "cycle_end=? AND outcome_label IS NULL",new String[]{String.valueOf(cycleEnd)});
+        return changed>0;
+    }
+
+    synchronized LiveBiasStats liveBiasStats() {
+        LiveBiasStats stats=new LiveBiasStats();
+        try(Cursor c=getReadableDatabase().rawQuery(
+                "SELECT COUNT(*), SUM(CASE WHEN outcome_label IS NOT NULL THEN 1 ELSE 0 END), "+
+                "SUM(CASE WHEN label_source='manual' THEN 1 ELSE 0 END), "+
+                "SUM(CASE WHEN label_source='visual_auto' THEN 1 ELSE 0 END) FROM live_bias_snapshots",null)) {
+            if(c.moveToFirst()) {
+                stats.total=c.getInt(0);
+                stats.labeled=c.getInt(1);
+                stats.manualLabels=c.getInt(2);
+                stats.visualEstimateLabels=c.getInt(3);
+            }
+        }
+        return stats;
+    }
+
+    synchronized String exportLiveBiasCsv() {
+        StringBuilder out=new StringBuilder(
+            "created_at,cycle_end,interval_seconds,last_candle_direction,trend_direction,strength_index,score,quality,stability,candle_count,features,outcome_label,label_source\\n");
+        try(Cursor c=getReadableDatabase().rawQuery(
+                "SELECT created_at,cycle_end,interval_seconds,last_candle,trend_direction,strength_index,score,quality,stability,candle_count,features,outcome_label,label_source "+
+                "FROM live_bias_snapshots ORDER BY id ASC",null)) {
+            while(c.moveToNext()) {
+                out.append(c.getLong(0)).append(',').append(c.getLong(1)).append(',')
+                   .append(c.getInt(2)).append(',').append(c.getString(3)).append(',')
+                   .append(c.getString(4)).append(',').append(c.getInt(5)).append(',')
+                   .append(String.format(Locale.US,"%.7f",c.getDouble(6))).append(',')
+                   .append(String.format(Locale.US,"%.7f",c.getDouble(7))).append(',')
+                   .append(String.format(Locale.US,"%.7f",c.getDouble(8))).append(',')
+                   .append(c.getInt(9)).append(",\\\"").append(c.getString(10)).append("\\",");
+                if(c.isNull(11)) out.append(',');
+                else out.append(c.getInt(11)).append(',');
+                if(!c.isNull(12)) out.append(c.getString(12));
+                out.append('\\n');
+            }
+        }
+        return out.toString();
     }
 
     synchronized String exportCsv() {
