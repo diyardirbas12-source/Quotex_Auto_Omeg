@@ -1,0 +1,317 @@
+package com.diyar.lens;
+
+import android.content.Context;
+import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.*;
+
+/**
+ * Separate OHLC research pipeline. It never feeds the screen-pixel model:
+ * OHLC inputs and visual-pixel inputs have different semantics.
+ */
+final class OhlcResearch {
+    static final String DATA_URL = "https://raw.githubusercontent.com/getdata-finance/eurusd-1m-ohlcv-forex-historical-data/main/EURUSD_1m.csv";
+    static final String DATASET = "EURUSD 1-minute Forex (external reference; NOT Quotex/OTC)";
+    private static final int MAX_ROWS = 500000;
+    private static final int MIN_SAMPLES = 2000;
+    private static final int FEATURES = 8;
+
+    static final class Report {
+        final String summary, weights;
+        final int bars, samples, skipped;
+        final boolean ready;
+        final double accuracy, baseline, brier;
+        Report(String summary,String weights,int bars,int samples,int skipped,boolean ready,
+               double accuracy,double baseline,double brier) {
+            this.summary=summary; this.weights=weights; this.bars=bars; this.samples=samples;
+            this.skipped=skipped; this.ready=ready; this.accuracy=accuracy;
+            this.baseline=baseline; this.brier=brier;
+        }
+    }
+
+    private static final class Bars {
+        long[] time=new long[4096];
+        double[] open=new double[4096],high=new double[4096],low=new double[4096],close=new double[4096];
+        String first="",last="";
+        int n,skipped;
+        void add(long t,double o,double h,double l,double c,String stamp) {
+            if(n>=MAX_ROWS) return;
+            if(n>0 && t<=time[n-1]) { skipped++; return; }
+            if(!(o>0 && h>0 && l>0 && c>0) || h<Math.max(o,c) || l>Math.min(o,c) || h<l) {
+                skipped++; return;
+            }
+            if(n==time.length) {
+                int z=Math.min(MAX_ROWS,time.length*2);
+                time=Arrays.copyOf(time,z); open=Arrays.copyOf(open,z); high=Arrays.copyOf(high,z);
+                low=Arrays.copyOf(low,z); close=Arrays.copyOf(close,z);
+            }
+            time[n]=t; open[n]=o; high[n]=h; low[n]=l; close[n]=c;
+            if(n==0) first=stamp;
+            last=stamp; n++;
+        }
+    }
+
+    private static final class Model {
+        final double[] w,mean,scale;
+        Model(double[] w,double[] mean,double[] scale) { this.w=w; this.mean=mean; this.scale=scale; }
+        double probability(double[] x) {
+            double z=w[0];
+            for(int j=0;j<FEATURES;j++) z+=w[j+1]*((x[j]-mean[j])/scale[j]);
+            z=Math.max(-25,Math.min(25,z));
+            return 1.0/(1.0+Math.exp(-z));
+        }
+    }
+
+    private OhlcResearch() {}
+
+    static Report downloadAndTrain(Context context) throws Exception {
+        File target=new File(context.getFilesDir(),"eurusd_1m_reference.csv");
+        HttpURLConnection connection=(HttpURLConnection)new URL(DATA_URL).openConnection();
+        connection.setConnectTimeout(20000);
+        connection.setReadTimeout(60000);
+        connection.setRequestProperty("User-Agent","QuotexLens/0.5.0");
+        connection.setRequestProperty("Accept-Encoding","identity");
+        try {
+            int code=connection.getResponseCode();
+            if(code!=200) throw new IOException("Dataset download HTTP "+code);
+            long length=connection.getContentLengthLong();
+            if(length>50L*1024L*1024L) throw new IOException("Dataset exceeds 50 MB safety limit");
+            File temp=new File(target.getParentFile(),target.getName()+".part");
+            try(InputStream in=connection.getInputStream(); OutputStream out=new BufferedOutputStream(new FileOutputStream(temp))) {
+                byte[] buffer=new byte[32768]; int read; long total=0;
+                while((read=in.read(buffer))!=-1) {
+                    total+=read;
+                    if(total>50L*1024L*1024L) throw new IOException("Dataset exceeds 50 MB safety limit");
+                    out.write(buffer,0,read);
+                }
+            }
+            if(!temp.renameTo(target)) {
+                if(target.exists()) target.delete();
+                if(!temp.renameTo(target)) throw new IOException("Cannot save downloaded dataset");
+            }
+        } finally { connection.disconnect(); }
+        try(InputStream in=new BufferedInputStream(new FileInputStream(target))) {
+            Report report=analyze(new InputStreamReader(in,StandardCharsets.UTF_8));
+            save(context,report,DATASET);
+            return report;
+        }
+    }
+
+    static Report importAndTrain(Context context,InputStream input,String source) throws Exception {
+        try(Reader reader=new BufferedReader(new InputStreamReader(input,StandardCharsets.UTF_8))) {
+            Report report=analyze(reader);
+            save(context,report,source);
+            return report;
+        }
+    }
+
+    static Report analyze(Reader input) throws IOException {
+        Bars bars=new Bars();
+        try(BufferedReader reader=new BufferedReader(input,65536)) {
+            String header=reader.readLine();
+            if(header==null) throw new IOException("CSV is empty");
+            String[] names=header.toLowerCase(Locale.US).replace("﻿","").split(",",-1);
+            int ti=find(names,"datetime","timestamp","time","date");
+            int oi=find(names,"open","o"), hi=find(names,"high","h"), li=find(names,"low","l"), ci=find(names,"close","c");
+            if(ti<0||oi<0||hi<0||li<0||ci<0)
+                throw new IOException("Required CSV columns: datetime, open, high, low, close");
+            String line; int lineNo=1;
+            while((line=reader.readLine())!=null) {
+                lineNo++;
+                if(line.trim().isEmpty()) continue;
+                String[] p=line.split(",",-1);
+                int max=Math.max(ti,Math.max(oi,Math.max(hi,Math.max(li,ci))));
+                if(p.length<=max) { bars.skipped++; continue; }
+                try {
+                    String stamp=clean(p[ti]);
+                    long t=parseTime(stamp);
+                    double o=num(p[oi]),h=num(p[hi]),l=num(p[li]),c=num(p[ci]);
+                    bars.add(t,o,h,l,c,stamp);
+                } catch(Exception ignored) { bars.skipped++; }
+                if(bars.n>=MAX_ROWS) break;
+            }
+        }
+        if(bars.n<100) throw new IOException("Only "+bars.n+" valid OHLC rows were found; at least 100 are required");
+        return trainBars(bars);
+    }
+
+    private static int find(String[] a,String... options) {
+        for(int i=0;i<a.length;i++) {
+            String s=clean(a[i]).toLowerCase(Locale.US);
+            for(String option:options) if(s.equals(option)) return i;
+        }
+        return -1;
+    }
+    private static String clean(String s) { return s.trim().replace("\"",""); }
+    private static double num(String s) {
+        double v=Double.parseDouble(clean(s));
+        if(Double.isNaN(v)||Double.isInfinite(v)) throw new NumberFormatException("non-finite");
+        return v;
+    }
+    private static long parseTime(String s) {
+        try { return Instant.parse(s).toEpochMilli(); } catch(DateTimeParseException ignored) {}
+        try { return OffsetDateTime.parse(s).toInstant().toEpochMilli(); } catch(DateTimeParseException ignored) {}
+        try { return LocalDateTime.parse(s.replace(" ","T")).toInstant(ZoneOffset.UTC).toEpochMilli(); }
+        catch(DateTimeParseException ignored) {}
+        try { return Long.parseLong(s); } catch(NumberFormatException ignored) {}
+        throw new IllegalArgumentException("Invalid timestamp: "+s);
+    }
+
+    private static Report trainBars(Bars b) {
+        int capacity=b.n-9;
+        if(capacity<100) throw new IllegalArgumentException("Not enough sequential candles");
+        double[][] x=new double[capacity][FEATURES];
+        byte[] y=new byte[capacity];
+        int used=0,up=0,down=0;
+        for(int i=7;i<b.n-1;i++) {
+            double target=b.close[i+1]-b.open[i+1];
+            if(target==0) continue;
+            x[used]=features(b,i);
+            y[used]=(byte)(target>0?1:0);
+            if(y[used]==1) up++; else down++;
+            used++;
+        }
+        if(used<MIN_SAMPLES || up<100 || down<100) {
+            String text="OHLC rows: "+b.n+" | usable labels: "+used+" (UP "+up+", DOWN "+down+")\n"+
+                "Insufficient for a reliable research split. Need at least "+MIN_SAMPLES+" non-doji next-candle labels.";
+            return new Report(text,"",b.n,used,b.skipped,false,0,0,0);
+        }
+        x=Arrays.copyOf(x,used); y=Arrays.copyOf(y,used);
+        int trainEnd=(int)(used*0.70), valEnd=(int)(used*0.85);
+        Model validation=fit(x,y,0,trainEnd);
+        Metrics validationMetrics=evaluate(validation,x,y,trainEnd,valEnd);
+        Metrics test=evaluate(validation,x,y,valEnd,used);
+        // Final research model may use train+validation only after the final 15% test is scored.
+        Model production=fit(x,y,0,valEnd);
+        int testUp=0,testDown=0;
+        for(int i=valEnd;i<used;i++) if(y[i]==1) testUp++; else testDown++;
+        String packed=pack(production);
+        String text=String.format(Locale.US,
+            "Dataset: EURUSD 1-minute public Forex reference (not Quotex/OTC)\n"+
+            "Valid candles: %d | skipped/invalid rows: %d\n"+
+            "Period: %s to %s\n"+
+            "Labels: %d (UP %d / DOWN %d)\n"+
+            "Chronological split: 70%% train / 15%% validation / 15%% final test\n"+
+            "Validation accuracy: %.2f%% | Brier: %.4f\n"+
+            "FINAL untouched test: %.2f%% accuracy | majority baseline %.2f%% | Brier %.4f | n=%d (UP %d / DOWN %d)\n"+
+            "The tested dataset is not a Quotex OTC feed. This research model is not connected to live screen predictions.",
+            b.n,b.skipped,b.first,b.last,used,up,down,
+            validationMetrics.accuracy*100,validationMetrics.brier,
+            test.accuracy*100,test.baseline*100,test.brier,test.n,testUp,testDown);
+        return new Report(text,packed,b.n,used,b.skipped,true,test.accuracy,test.baseline,test.brier);
+    }
+
+    private static double[] features(Bars b,int i) {
+        double[] d=new double[8];
+        double sumRange=0,up=0;
+        double[] ranges=new double[8];
+        int[] direction=new int[8];
+        for(int k=0;k<8;k++) {
+            int j=i-7+k;
+            direction[k]=b.close[j]>b.open[j]?1:(b.close[j]<b.open[j]?-1:0);
+            ranges[k]=(b.high[j]-b.low[j])/b.close[j];
+            sumRange+=ranges[k];
+            if(direction[k]>0) up++;
+        }
+        double avg=sumRange/8.0;
+        double m3=(direction[5]+direction[6]+direction[7])/3.0;
+        double m6=0;
+        for(int k=2;k<8;k++) m6+=direction[k]/6.0;
+        double ret3=Math.log(b.close[i]/b.close[i-3]);
+        double scaledRet=ret3/(Math.max(1e-9,avg)*Math.sqrt(3.0));
+        double span=Math.max(1e-12,b.high[i]-b.low[i]);
+        double body=(b.close[i]-b.open[i])/span;
+        double expansion=avg>1e-12?ranges[7]/avg-1.0:0;
+        int run=1;
+        for(int k=6;k>=0 && direction[k]==direction[7];k--) run++;
+        d[0]=clamp(m3,-1,1);
+        d[1]=clamp(m6,-1,1);
+        d[2]=clamp(scaledRet/3.0,-1,1);
+        d[3]=clamp(body,-1,1);
+        d[4]=clamp(avg*1000.0,0,2);
+        d[5]=clamp(expansion/3.0,-1,1);
+        d[6]=clamp((up/8.0-0.5)*2.0,-1,1);
+        d[7]=clamp((direction[7]==0?0:direction[7]*run/8.0),-1,1);
+        return d;
+    }
+
+    private static final class Metrics {
+        int n,correct,up,down; double accuracy,baseline,brier;
+    }
+
+    private static Metrics evaluate(Model m,double[][] x,byte[] y,int from,int to) {
+        Metrics a=new Metrics(); a.n=to-from;
+        for(int i=from;i<to;i++) {
+            double p=m.probability(x[i]); int predicted=p>=0.5?1:0;
+            if(predicted==y[i]) a.correct++;
+            if(y[i]==1) a.up++; else a.down++;
+            double e=p-y[i]; a.brier+=e*e;
+        }
+        a.accuracy=(double)a.correct/Math.max(1,a.n);
+        a.baseline=(double)Math.max(a.up,a.down)/Math.max(1,a.n);
+        a.brier/=Math.max(1,a.n);
+        return a;
+    }
+
+    private static Model fit(double[][] x,byte[] y,int from,int to) {
+        int count=to-from;
+        double[] mean=new double[FEATURES],scale=new double[FEATURES];
+        for(int i=from;i<to;i++) for(int j=0;j<FEATURES;j++) mean[j]+=x[i][j]/count;
+        for(int i=from;i<to;i++) for(int j=0;j<FEATURES;j++) {
+            double e=x[i][j]-mean[j]; scale[j]+=e*e/count;
+        }
+        for(int j=0;j<FEATURES;j++) { scale[j]=Math.sqrt(scale[j]); if(scale[j]<1e-8) scale[j]=1; }
+        int positives=0;
+        for(int i=from;i<to;i++) if(y[i]==1) positives++;
+        int negatives=count-positives;
+        double wp=count/(2.0*Math.max(1,positives)), wn=count/(2.0*Math.max(1,negatives));
+        double[] w=new double[FEATURES+1];
+        for(int epoch=0;epoch<140;epoch++) {
+            double[] g=new double[FEATURES+1];
+            for(int i=from;i<to;i++) {
+                double z=w[0];
+                for(int j=0;j<FEATURES;j++) z+=w[j+1]*((x[i][j]-mean[j])/scale[j]);
+                z=Math.max(-20,Math.min(20,z));
+                double p=1.0/(1.0+Math.exp(-z));
+                double error=(p-y[i])*(y[i]==1?wp:wn);
+                g[0]+=error;
+                for(int j=0;j<FEATURES;j++) g[j+1]+=error*((x[i][j]-mean[j])/scale[j]);
+            }
+            double largest=0,rate=0.035;
+            for(int j=0;j<w.length;j++) {
+                double grad=g[j]/count+(j==0?0:0.02*w[j]);
+                w[j]-=rate*grad;
+                largest=Math.max(largest,Math.abs(grad));
+            }
+            if(largest<0.00002) break;
+        }
+        return new Model(w,mean,scale);
+    }
+
+    private static String pack(Model m) {
+        StringBuilder s=new StringBuilder();
+        for(double v:m.w) { if(s.length()>0)s.append(','); s.append(String.format(Locale.US,"%.10f",v)); }
+        s.append('|');
+        for(double v:m.mean) { if(s.charAt(s.length()-1)!='|')s.append(','); s.append(String.format(Locale.US,"%.10f",v)); }
+        s.append('|');
+        for(double v:m.scale) { if(s.charAt(s.length()-1)!='|')s.append(','); s.append(String.format(Locale.US,"%.10f",v)); }
+        return s.toString();
+    }
+
+    private static void save(Context c,Report r,String source) {
+        android.content.SharedPreferences.Editor e=c.getSharedPreferences("ohlc_research",0).edit()
+            .putString("source",source).putString("summary",r.summary).putInt("bars",r.bars)
+            .putInt("samples",r.samples).putBoolean("ready",r.ready);
+        if(r.ready) e.putString("weights",r.weights).putFloat("test_accuracy",(float)r.accuracy)
+            .putFloat("test_baseline",(float)r.baseline).putFloat("test_brier",(float)r.brier);
+        else e.putBoolean("ready",false).remove("weights");
+        e.apply();
+    }
+
+    private static double clamp(double x,double min,double max) { return Math.max(min,Math.min(max,x)); }
+}
