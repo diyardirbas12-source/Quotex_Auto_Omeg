@@ -26,7 +26,8 @@ final class LearningStore extends SQLiteOpenHelper {
     }
 
     private static final int DATABASE_VERSION=3;
-    private static final int MAX_STORED_SAMPLES=5000;
+    private static final int MAX_MANUAL_SAMPLES=4000;
+    private static final int MAX_VISUAL_SAMPLES=1000;
     private static final int MAX_TRAINING_SAMPLES=2000;
 
     LearningStore(Context context) {
@@ -126,8 +127,9 @@ final class LearningStore extends SQLiteOpenHelper {
         v.put("label",label); v.put("predicted",0.5); v.put("signal",0);
         v.put("interval_seconds",intervalSeconds); v.put("source","visual");
         db.insertOrThrow("samples",null,v);
-        db.execSQL("DELETE FROM samples WHERE id NOT IN (SELECT id FROM samples ORDER BY id DESC LIMIT ?)",
-            new Object[]{MAX_STORED_SAMPLES});
+        db.execSQL("DELETE FROM samples WHERE source='visual' AND id NOT IN "+
+            "(SELECT id FROM samples WHERE source='visual' ORDER BY id DESC LIMIT ?)",
+            new Object[]{MAX_VISUAL_SAMPLES});
         return true;
     }
 
@@ -144,8 +146,9 @@ final class LearningStore extends SQLiteOpenHelper {
         v.put("interval_seconds",intervalSeconds);
         SQLiteDatabase db=getWritableDatabase();
         db.insert("samples",null,v);
-        db.execSQL("DELETE FROM samples WHERE id NOT IN (SELECT id FROM samples ORDER BY id DESC LIMIT ?)",
-            new Object[]{MAX_STORED_SAMPLES});
+        db.execSQL("DELETE FROM samples WHERE source!='visual' AND id NOT IN "+
+            "(SELECT id FROM samples WHERE source!='visual' ORDER BY id DESC LIMIT ?)",
+            new Object[]{MAX_MANUAL_SAMPLES});
     }
 
     synchronized List<Sample> all() {
