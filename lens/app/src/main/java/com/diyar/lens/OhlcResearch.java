@@ -22,6 +22,7 @@ final class OhlcResearch {
     private static final int MAX_ROWS = 500000;
     private static final int MIN_SAMPLES = 2000;
     private static final int FEATURES = 8;
+    private static final int MAX_LOCAL_SYMBOL_CANDLES = 200000;
 
     static final class Report {
         final String summary, weights;
@@ -589,8 +590,8 @@ final class OhlcResearch {
         while(merged.size()>MAX_LOCAL_SYMBOL_CANDLES) merged.pollFirstEntry();
         File tmp=new File(folder,dst.getName()+".part");
         try(Writer writer=new OutputStreamWriter(new BufferedOutputStream(new FileOutputStream(tmp)),StandardCharsets.UTF_8)) {
-            writer.write("datetime,open,high,low,close\\n");
-            for(String row:merged.values()) { writer.write(row); writer.write('\\n'); }
+            writer.write("datetime,open,high,low,close\n");
+            for(String row:merged.values()) { writer.write(row); writer.write('\n'); }
             writer.flush();
         }
         try {
