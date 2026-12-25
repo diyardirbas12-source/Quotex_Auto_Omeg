@@ -482,7 +482,7 @@ final class OhlcResearch {
             // Require a continuous 1-minute input window plus the target bar.
             boolean continuous=true;
             for(int j=i-6;j<=i+1;j++) {
-                if(b.time[j]-b.time[j-1]>90000L) { continuous=false; break; }
+                if(b.time[j]-b.time[j-1]!=60000L) { continuous=false; break; }
             }
             if(!continuous) continue;
             double target=b.close[i+1]-b.open[i+1];
@@ -498,16 +498,21 @@ final class OhlcResearch {
             return new Report(text,"",b.n,used,b.skipped,false,false,0,0,0);
         }
         x=Arrays.copyOf(x,used); y=Arrays.copyOf(y,used);
-        int trainEnd=(int)(used*0.70), valEnd=(int)(used*0.85);
+        int trainBoundary=(int)(used*0.70), valBoundary=(int)(used*0.85);
+        // Embargo eight consecutive labels at each boundary because adjacent feature
+        // vectors share up to seven of their eight candle inputs.
+        int trainEnd=Math.max(0,trainBoundary-8);
+        int validationStart=Math.min(valBoundary,trainBoundary+8);
+        int testStart=Math.min(used,valBoundary+8);
         Model validation=fit(x,y,0,trainEnd);
-        Metrics validationMetrics=evaluate(validation,x,y,trainEnd,valEnd);
-        Metrics test=evaluate(validation,x,y,valEnd,used);
+        Metrics validationMetrics=evaluate(validation,x,y,validationStart,valBoundary);
+        Metrics test=evaluate(validation,x,y,testStart,used);
         // After scoring the untouched final partition, refit research weights on all
         // historical labels so no usable historical row is left out of the final artifact.
         // The reported final test remains the pre-refit benchmark.
         Model production=fit(x,y,0,used);
         int testUp=0,testDown=0;
-        for(int i=valEnd;i<used;i++) if(y[i]==1) testUp++; else testDown++;
+        for(int i=testStart;i<used;i++) if(y[i]==1) testUp++; else testDown++;
         String packed=pack(production);
         double nextUp=production.probability(features(b,b.n-1));
         boolean edgeQualified=test.n>=500 && test.accuracy>test.baseline &&
