@@ -24,12 +24,15 @@ import android.Manifest;
 import android.content.pm.PackageManager;
 
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class Main extends Activity {
-    private static final int CAPTURE=41, OVERLAY=42, NOTIFICATIONS=43;
+    private static final int CAPTURE=41, OVERLAY=42, NOTIFICATIONS=43, PICK_OHLC=44;
     private LinearLayout content;
     private EditText left,top,right,bottom,interval,offset,threshold;
-    private TextView status,scan,modelStats;
+    private TextView status,scan,modelStats,researchStats;
+    private final ExecutorService researchExecutor=Executors.newSingleThreadExecutor();
     private LearningStore learningStore;
     private boolean waitingForOverlay=false;
     private boolean notificationPromptHandled=false;
@@ -84,7 +87,7 @@ public class Main extends Activity {
         });
         heading.addView(language);
         hero.addView(heading);
-        TextView version=text("VERSION 0.3.2  •  ON-DEVICE ONLY",9,Color.rgb(135,154,174),true);
+        TextView version=text("VERSION 0.5.0  •  ON-DEVICE RESEARCH",9,Color.rgb(135,154,174),true);
         version.setPadding(0,dp(14),0,0);
         hero.addView(version);
         content.addView(hero);
@@ -178,7 +181,26 @@ public class Main extends Activity {
         export.setOnClickListener(v -> exportCsv());
         learning.addView(space(8));
         learning.addView(export);
+
         content.addView(learning);
+
+        LinearLayout ohlc=card();
+        ohlc.addView(section(s("مختبر بيانات OHLC الحقيقية","HISTORICAL OHLC RESEARCH"),
+            s("نزّل عينة EUR/USD بدقيقة واحدة من مصدر عام مرخّص MIT، أو استورد ملف OHLC خاصًا بك. هذه بيانات فوركس مرجعية وليست شموع Quotex OTC، ولن تُستخدم كتنبؤ مباشر من لقطة الشاشة.",
+              "Download public MIT-licensed EUR/USD 1-minute reference data or import your own OHLC CSV. This is Forex reference data, NOT Quotex OTC, and is not connected to live screenshot predictions.")));
+        researchStats=text(getSharedPreferences("ohlc_research",0).getString("summary",
+            s("لم يتم فحص أي ملف OHLC بعد.","No OHLC dataset has been evaluated yet.")),
+            11,Color.rgb(184,198,212),false);
+        researchStats.setLineSpacing(dp(3),1f);
+        ohlc.addView(researchStats);
+        Button download=button(s("تنزيل EUR/USD وتدريب/اختبار محلي","DOWNLOAD EUR/USD + TRAIN/TEST"),true);
+        download.setOnClickListener(v -> runOhlcDownload());
+        ohlc.addView(space(6));
+        ohlc.addView(download);
+        Button importCsv=button(s("استيراد ملف OHLC من الهاتف","IMPORT OHLC CSV FROM PHONE"),false);
+        importCsv.setOnClickListener(v -> pickOhlcCsv());
+        ohlc.addView(importCsv);
+        content.addView(ohlc);
 
         LinearLayout disclosure=card();
         TextView disclaimer=text(s(
@@ -265,6 +287,8 @@ public class Main extends Activity {
             status.setText(s("جارٍ بدء مراقبة الشاشة…","Starting screen monitor…"));
         } else if(request==CAPTURE) {
             Toast.makeText(this,s("لم يتم منح إذن التقاط الشاشة","Screen-capture permission was not granted"),Toast.LENGTH_SHORT).show();
+        } else if(request==PICK_OHLC && result==RESULT_OK && data!=null && data.getData()!=null) {
+            runOhlcImport(data.getData());
         }
     }
 
@@ -306,6 +330,57 @@ public class Main extends Activity {
         send.putExtra(Intent.EXTRA_SUBJECT,s("عينات Quotex Lens المصنفة","Quotex Lens labeled chart samples"));
         send.putExtra(Intent.EXTRA_TEXT,csv);
         startActivity(Intent.createChooser(send,s("تصدير بيانات التدريب","Export training data")));
+    }
+
+
+    private void pickOhlcCsv() {
+        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("*/*");
+        pick.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/csv","text/comma-separated-values","application/vnd.ms-excel","text/plain"});
+        try { startActivityForResult(pick,PICK_OHLC); }
+        catch(Exception e) { Toast.makeText(this,s("تعذر فتح منتقي الملفات","Unable to open file picker"),Toast.LENGTH_LONG).show(); }
+    }
+
+    private void runOhlcDownload() {
+        researchStats.setText(s("جارٍ تنزيل ملف EUR/USD المرجعي ثم تدريبه واختباره زمنيًا…",
+            "Downloading EUR/USD reference candles, then training and running chronological tests…"));
+        researchExecutor.execute(() -> {
+            try {
+                OhlcResearch.Report report=OhlcResearch.downloadAndTrain(this);
+                runOnUiThread(() -> {
+                    if(isFinishing() || researchStats==null) return;
+                    researchStats.setText(report.summary);
+                });
+            } catch(Exception e) {
+                final String message=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                runOnUiThread(() -> {
+                    if(isFinishing() || researchStats==null) return;
+                    researchStats.setText(s("فشل تنزيل/تدريب بيانات OHLC: ","OHLC download/training failed: ")+message);
+                });
+            }
+        });
+    }
+
+    private void runOhlcImport(Uri uri) {
+        researchStats.setText(s("جارٍ قراءة ملف OHLC وفحص التسلسل…","Reading and validating OHLC file…"));
+        researchExecutor.execute(() -> {
+            try {
+                java.io.InputStream input=getContentResolver().openInputStream(uri);
+                if(input==null) throw new java.io.IOException("Cannot open selected file");
+                OhlcResearch.Report report=OhlcResearch.importAndTrain(this,input,"User-imported OHLC CSV");
+                runOnUiThread(() -> {
+                    if(isFinishing() || researchStats==null) return;
+                    researchStats.setText(report.summary);
+                });
+            } catch(Exception e) {
+                final String message=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                runOnUiThread(() -> {
+                    if(isFinishing() || researchStats==null) return;
+                    researchStats.setText(s("ملف OHLC غير صالح أو تعذرت قراءته: ","Invalid OHLC file or read error: ")+message);
+                });
+            }
+        });
     }
 
     private void refreshStatus() {
@@ -449,6 +524,7 @@ public class Main extends Activity {
     @Override protected void onResume() { super.onResume(); ui.post(refresh); }
     @Override protected void onPause() { super.onPause(); ui.removeCallbacks(refresh); }
     @Override protected void onDestroy() {
+        researchExecutor.shutdownNow();
         if(learningStore!=null) learningStore.close();
         super.onDestroy();
     }
