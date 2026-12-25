@@ -98,7 +98,7 @@ final class OhlcResearch {
             Report report=analyze(new StringReader(csv.toString()),source);
             save(context,report,source);
             String enriched=report.summary+"\nIncomplete/forming bars excluded: "+incomplete+
-                "\nIndependent provider; not affiliated with Quotex. Free-key responses are delayed; check feed/data gaps before interpreting results.";
+                (sandbox?"\nSandbox replay only; not live or current market data.":"\nIndependent provider; not affiliated with Quotex. Free-key responses are delayed; check feed/data gaps before interpreting results.");
             return new Report(enriched,report.weights,report.bars,report.samples,report.skipped+incomplete,
                 report.ready,report.accuracy,report.baseline,report.brier);
         } finally { connection.disconnect(); }
