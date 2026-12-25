@@ -18,4 +18,4 @@ Quotex Lens records one visual snapshot when a valid pre-cycle alert is emitted.
 
 ## Collection and model policy
 
-The app stores at most 5,000 snapshots and exports them through **EXPORT PRE-CANDLE SNAPSHOTS CSV**. Manual labels and automatic visual estimates remain distinguishable. The snapshots are a research dataset only; they are not automatically promoted into a prediction model. The pre-candle UP/DOWN forecast remains blocked until its own model has sufficient completed labels and passes the independent chronological validation gate.
+The app stores at most 5,000 snapshots and exports them through **EXPORT PRE-CANDLE SNAPSHOTS CSV**. User-confirmed manual labels and automatic visual estimates remain distinguishable. Automatic visual estimates are screen-parser inferences, not verified broker outcomes, and are excluded from the live screen model's training set. Only user-confirmed outcomes count toward the minimum of 650 training labels (at least 150 per direction). The pre-candle UP/DOWN forecast remains blocked until the manually confirmed dataset passes the independent chronological validation gate.

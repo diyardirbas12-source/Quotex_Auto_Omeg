@@ -382,11 +382,11 @@ public class Monitor extends Service {
         if(learningStore.completeAutoOutcome(pending,label)) {
             learningStore.labelLiveBiasSnapshot(pending.cycleEnd,label,"visual_auto");
             LearningStore.Stats stats=learningStore.stats();
-            latestAutoStatus=" • auto outcomes "+stats.automatic+" / "+stats.total;
-            // Keep CPU use bounded on mobile: retrain every 5 newly resolved outcomes.
-            if(stats.total>=5 && stats.total%5==0) CandleModel.train(this);
-            String state="Automatically evaluated "+(label==1?"UP":"DOWN")+
-                " • auto "+stats.automatic+" • total "+stats.total+
+            latestAutoStatus=" • visual estimates "+stats.automatic+" • user-confirmed "+stats.total;
+            // This direction is inferred from screen pixels, not verified market data.
+            // Keep it in the audit dataset; only user-confirmed labels may retrain the model.
+            String state="Visual estimate "+(label==1?"UP":"DOWN")+
+                " • estimates "+stats.automatic+" • user-confirmed "+stats.total+
                 " • pending "+stats.pending;
             getSharedPreferences("lens_runtime",0).edit()
                 .putString("auto_learning",state)

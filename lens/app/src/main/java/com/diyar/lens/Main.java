@@ -676,9 +676,10 @@ public class Main extends Activity {
         android.content.SharedPreferences model=getSharedPreferences("lens_model",0);
         boolean ready=model.getBoolean("ready",false);
         StringBuilder text=new StringBuilder();
-        text.append(s("النتائج المكتملة: ","Labeled samples: ")).append(stats.total)
+        text.append(s("نتائج أكدها المستخدم (تدخل التدريب): ","User-confirmed training labels: ")).append(stats.total).append("/650")
             .append("  •  UP: ").append(stats.up).append("  •  DOWN: ").append(stats.down)
-            .append("\n").append(s("نتائج بصرية آلية: ","Automatic visual outcomes: ")).append(stats.automatic)
+            .append("\n").append(s("تقديرات بصرية آلية (محفوظة ولا تدخل التدريب): ","Automatic visual estimates (stored, excluded from training): "))
+            .append(stats.automatic).append("  •  UP: ").append(stats.automaticUp).append("  •  DOWN: ").append(stats.automaticDown)
             .append("\n").append(s("عينات بصرية تاريخية تقديرية (لا تدخل التدريب): ","Historical weak visual labels (excluded from training): ")).append(stats.visual)
             .append("\n").append(s("عينات تنتظر التسمية: ","Pending labels: ")).append(stats.pending)
             .append("\n").append(s("دقة تنبؤات سابقة خارج التدريب: ","Recorded live-call hit rate: "))
@@ -704,8 +705,8 @@ public class Main extends Activity {
                 .append("\n").append(s("اجتاز شرط الأفضلية المستقلة: ","Passed strict out-of-sample gate: "))
                 .append(model.getBoolean("validation_qualified",false)?s("نعم","YES"):s("لا — لا توجد إشارة","NO — no signal"));
         } else {
-            text.append("\n").append(s("الاختبار الزمني يحتاج نتائج يدوية موثقة وكافية في الاتجاهين.",
-                "Holdout requires enough manually verified outcomes and both directions."));
+            text.append("\n").append(s("اختبار التحقق يحتاج 650 نتيجة أكدها المستخدم، منها 150 على الأقل لكل اتجاه، ثم اجتياز الاختبار الزمني المستقل.",
+                "Validation requires 650 user-confirmed outcomes, at least 150 per direction, and a passing chronological holdout."));
         }
         modelStats.setText(text.toString());
     }

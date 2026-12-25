@@ -137,3 +137,11 @@ The Actions artifact Quotex-OTC-Sandbox-Training contains the exact sample CSV, 
 - The embedded historical research run remains available as an archive reference only: fixed 11–13 Dec 2026 EURUSD_otc sample; 3,244 labels; its raw-OHLC holdout failed (49.69% vs 53.03% majority baseline; Brier 0.2509). It is not substituted into screen features.
 - The live visual trend is refreshed only while a fresh, stable, sufficiently clear frame is visible. When Quotex is hidden, the frame is stale, or chart detection is unstable, the overlay shows WAIT rather than repeating an old direction.
 - No live Quotex API, exact broker-time synchronization, trade execution, or profitability claim is implemented.
+
+
+## 0.6.6 — automatic visual estimates separated from model labels
+- The screen monitor continues to collect automatic visual outcome estimates after each eligible cycle. These remain marked as `auto` / `visual_auto` and are available in the local archive and CSV export.
+- Automatic estimates are not broker-verified outcomes: the app infers direction from visible candle colours and screen positions. They are excluded from the live screen model's training set and do not count toward the 650-label minimum.
+- Only outcomes explicitly confirmed by the user (`source=manual`) count toward the 650 training labels, the minimum 150 examples per direction, and the chronological holdout evaluation. The displayed live-call hit rate and Brier score now use those user-confirmed outcomes only.
+- Existing version 4 model weights are invalidated on upgrade because they may have included automatic estimates. The model remains WAIT until the user-confirmed set is rebuilt and the independent holdout passes.
+- Automatic collection is not disabled; it is retained as a separate audit stream. No automated visual label is represented as verified Quotex OHLC or official broker data.

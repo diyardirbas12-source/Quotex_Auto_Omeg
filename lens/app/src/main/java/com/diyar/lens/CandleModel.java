@@ -33,8 +33,17 @@ final class CandleModel {
     static Prediction predict(Context context,double[] features,int thresholdPercent) {
         SharedPreferences p=context.getSharedPreferences(PREFS,0);
         int count=p.getInt(COUNT,0);
+        if(p.getInt("model_version",0)<5) {
+            LearningStore store=new LearningStore(context);
+            try { count=store.stats().total; }
+            finally { store.close(); }
+            p.edit().putBoolean(READY,false).putBoolean("validation_qualified",false)
+                .remove(WEIGHTS).putInt(COUNT,count).putInt("model_version",5)
+                .putBoolean("validation_available",false).apply();
+            return new Prediction(false,0.5,count,count<MIN_TOTAL?"COLLECTING":"NOT_VALIDATED");
+        }
         if(features==null || features.length!=FEATURE_COUNT || !validFeatures(features) ||
-                p.getInt("model_version",0)<4 || count<MIN_TOTAL) {
+                p.getInt("model_version",0)<5 || count<MIN_TOTAL) {
             return new Prediction(false,0.5,count,"COLLECTING");
         }
         if(!p.getBoolean(READY,false) || !p.getBoolean("validation_qualified",false)) {
@@ -65,7 +74,7 @@ final class CandleModel {
         if(rows.size()<MIN_TOTAL || up<MIN_PER_CLASS || down<MIN_PER_CLASS) {
             prefs.edit().putBoolean(READY,false).putBoolean("validation_qualified",false)
                 .remove(WEIGHTS).putInt(COUNT,rows.size()).putBoolean("validation_available",false)
-                .putInt("model_version",4).apply();
+                .putInt("model_version",5).apply();
             return rows.size();
         }
 
@@ -115,7 +124,7 @@ final class CandleModel {
         // Production model is fitted on all available samples after evaluation.
         if(!validationAvailable || !prefs.getBoolean("validation_qualified",false)) {
             prefs.edit().putBoolean(READY,false).putBoolean("validation_qualified",false)
-                .remove(WEIGHTS).putInt("model_version",4).apply();
+                .remove(WEIGHTS).putInt("model_version",5).apply();
             return rows.size();
         }
         double[] productionWeights=fit(rows);
@@ -130,7 +139,7 @@ final class CandleModel {
         }
         prefs.edit().putString(WEIGHTS,packed.toString())
             .putBoolean(READY,true).putBoolean("validation_qualified",true).putInt(COUNT,rows.size())
-            .putInt("model_version",4).apply();
+            .putInt("model_version",5).apply();
         return rows.size();
     }
 

@@ -34,7 +34,7 @@ final class LearningStore extends SQLiteOpenHelper {
     }
 
     static final class Stats {
-        int total,up,down,pending,predictions,correct,visual,automatic;
+        int total,up,down,pending,predictions,correct,visual,automatic,automaticUp,automaticDown;
         double accuracy,brier;
     }
 
@@ -242,10 +242,11 @@ final class LearningStore extends SQLiteOpenHelper {
 
     synchronized List<Sample> all() {
         List<Sample> out=new ArrayList<>();
-        String sql="SELECT features,label FROM (SELECT id,features,label FROM samples WHERE source IN ('manual','auto') ORDER BY id DESC LIMIT "+
+        String sql="SELECT features,label,source FROM (SELECT id,features,label,source FROM samples WHERE source='manual' ORDER BY id DESC LIMIT "+
             MAX_TRAINING_SAMPLES+") ORDER BY id ASC";
         try(Cursor c=getReadableDatabase().rawQuery(sql,null)) {
             while(c.moveToNext()) {
+                if(!TrainingSourcePolicy.isEligibleForTraining(c.getString(2))) continue;
                 double[] f=unpack(c.getString(0));
                 int label=c.getInt(1);
                 if(f!=null && (label==0||label==1)) out.add(new Sample(f,label));
@@ -259,7 +260,7 @@ final class LearningStore extends SQLiteOpenHelper {
         String sql="SELECT COUNT(*), SUM(CASE WHEN label=1 THEN 1 ELSE 0 END), SUM(CASE WHEN label=0 THEN 1 ELSE 0 END), "+
             "SUM(CASE WHEN signal=1 THEN 1 ELSE 0 END), "+
             "SUM(CASE WHEN signal=1 AND ((predicted>=0.5 AND label=1) OR (predicted<0.5 AND label=0)) THEN 1 ELSE 0 END), "+
-            "AVG(CASE WHEN signal=1 THEN (predicted-label)*(predicted-label) ELSE NULL END) FROM samples WHERE source IN ('manual','auto')";
+            "AVG(CASE WHEN signal=1 THEN (predicted-label)*(predicted-label) ELSE NULL END) FROM samples WHERE source='manual'";
         try(Cursor c=getReadableDatabase().rawQuery(sql,null)) {
             if(c.moveToFirst()) {
                 s.total=c.getInt(0); s.up=c.getInt(1); s.down=c.getInt(2);
@@ -271,8 +272,14 @@ final class LearningStore extends SQLiteOpenHelper {
         try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM samples WHERE source='visual'",null)) {
             if(c.moveToFirst()) s.visual=c.getInt(0);
         }
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM samples WHERE source='auto'",null)) {
-            if(c.moveToFirst()) s.automatic=c.getInt(0);
+        try(Cursor c=getReadableDatabase().rawQuery(
+                "SELECT COUNT(*), SUM(CASE WHEN label=1 THEN 1 ELSE 0 END), SUM(CASE WHEN label=0 THEN 1 ELSE 0 END) "+
+                "FROM samples WHERE source='auto'",null)) {
+            if(c.moveToFirst()) {
+                s.automatic=c.getInt(0);
+                s.automaticUp=c.isNull(1)?0:c.getInt(1);
+                s.automaticDown=c.isNull(2)?0:c.getInt(2);
+            }
         }
         try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM pending",null)) {
             if(c.moveToFirst()) s.pending=c.getInt(0);
