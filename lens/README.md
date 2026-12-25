@@ -58,3 +58,7 @@ The cycle is aligned to the device Unix clock plus the configured offset. The sy
     gradle -p lens clean testDebugUnitTest assembleDebug
 
 Debug APKs are not Play Store releases and are not signed with a production signing key.
+
+
+## 0.4.0: visual history experiment
+While screen monitoring is active, stable chart frames are scanned at most once per 30 seconds. Up to 12 historical targets per scan are inferred from candle colour, excluding the newest two groups. Inputs use only preceding groups. Exact feature/label duplicates among visual samples are rejected. These are weak labels, not verified Quotex OHLC or independent market observations. Similar overlapping windows may still be duplicated. No external Quotex dataset is bundled. The app does not know the asset identity; keep asset, timeframe, chart scale and theme fixed. A visual label can be wrong due to chart detection, colour conventions, or an unfinished candle. Visual samples are included in local training; chronological holdout metrics are disabled when any visual samples are present because overlapping history can leak information. Manual live-call results are separate and require correct outcome labels. The model remains experimental and no predictive advantage is established. CSV export includes a source column. The app does not execute trades.
