@@ -167,7 +167,7 @@ final class LearningStore extends SQLiteOpenHelper {
         String sql="SELECT COUNT(*), SUM(CASE WHEN label=1 THEN 1 ELSE 0 END), SUM(CASE WHEN label=0 THEN 1 ELSE 0 END), "+
             "SUM(CASE WHEN signal=1 THEN 1 ELSE 0 END), "+
             "SUM(CASE WHEN signal=1 AND ((predicted>=0.5 AND label=1) OR (predicted<0.5 AND label=0)) THEN 1 ELSE 0 END), "+
-            "AVG(CASE WHEN signal=1 THEN (predicted-label)*(predicted-label) ELSE NULL END) FROM samples";
+            "AVG(CASE WHEN signal=1 THEN (predicted-label)*(predicted-label) ELSE NULL END) FROM samples WHERE source!='visual'";
         try(Cursor c=getReadableDatabase().rawQuery(sql,null)) {
             if(c.moveToFirst()) {
                 s.total=c.getInt(0); s.up=c.getInt(1); s.down=c.getInt(2);
