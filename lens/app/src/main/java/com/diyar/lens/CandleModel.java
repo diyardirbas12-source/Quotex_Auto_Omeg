@@ -34,7 +34,7 @@ final class CandleModel {
         SharedPreferences p=context.getSharedPreferences(PREFS,0);
         int count=p.getInt(COUNT,0);
         if(features==null || features.length!=FEATURE_COUNT ||
-                !p.getBoolean(READY,false) || p.getInt("model_version",0)<2 || count<MIN_TOTAL) {
+                !p.getBoolean(READY,false) || p.getInt("model_version",0)<3 || count<MIN_TOTAL) {
             return new Prediction(false,0.5,count,"COLLECTING");
         }
         double[] w=readWeights(p);
@@ -75,7 +75,7 @@ final class CandleModel {
         for(LearningStore.Sample s:holdout) {
             if(s.label==1) holdoutUp++; else holdoutDown++;
         }
-        boolean validationAvailable=storeVisualCount(context)==0 && validationWeights!=null && holdout.size()>=10 &&
+        boolean validationAvailable=validationWeights!=null && holdout.size()>=10 &&
             holdoutUp>=3 && holdoutDown>=3;
         if(validationAvailable) {
             int correct=0,baseline=Math.max(holdoutUp,holdoutDown);
@@ -113,7 +113,7 @@ final class CandleModel {
         }
         prefs.edit().putString(WEIGHTS,packed.toString())
             .putBoolean(READY,true).putInt(COUNT,rows.size())
-            .putInt("model_version",2).apply();
+            .putInt("model_version",3).apply();
         return rows.size();
     }
 
