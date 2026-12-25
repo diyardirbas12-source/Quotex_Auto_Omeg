@@ -53,6 +53,7 @@ public class Monitor extends Service {
     private volatile String latestDetail="Waiting for first chart frame";
     private volatile String latestPrediction="No prediction yet";
     private long lastFrameAt=0L;
+    private volatile long lastGoodFrameAt=0L;
     private long lastAlertBoundary=Long.MIN_VALUE;
     private int screenWidth,screenHeight,densityDpi;
     private int currentStartId;
@@ -65,10 +66,9 @@ public class Monitor extends Service {
                 android.content.SharedPreferences prefs=getSharedPreferences("bounds",0);
                 int seconds=prefs.getInt("interval",10);
                 int offset=prefs.getInt("offset",0);
-                long cycle=Math.max(5000L,seconds*1000L);
-                long adjusted=System.currentTimeMillis()+offset;
-                long cycleIndex=Math.floorDiv(adjusted,cycle);
-                long boundary=(cycleIndex+1L)*cycle;
+                long deviceNow=System.currentTimeMillis();
+                long adjusted=deviceNow+offset;
+                long boundary=CycleClock.nextBoundary(deviceNow,seconds,offset);
                 long remaining=boundary-adjusted;
 
                 if(boundary!=lastAlertBoundary && remaining<=5000L) {
@@ -158,7 +158,7 @@ public class Monitor extends Service {
             image=source.acquireLatestImage();
             if(image==null) return;
             long now=SystemClock.elapsedRealtime();
-            if(now-lastFrameAt<280L) return;
+            if(now-lastFrameAt<350L) return;
             lastFrameAt=now;
 
             android.content.SharedPreferences p=getSharedPreferences("bounds",0);
@@ -173,6 +173,11 @@ public class Monitor extends Service {
             if(result.features==null) {
                 latestPrediction="No model output — adjust chart area or wait for at least 4 candles";
             } else {
+                lastGoodFrameAt=now;
+                String levels="";
+                if(result.supportPercent>=0) levels+=" • S "+result.supportPercent+"%";
+                if(result.resistancePercent>=0) levels+=" • R "+result.resistancePercent+"%";
+                latestDetail=result.detail+levels;
                 CandleModel.Prediction prediction=CandleModel.predict(this,result.features,p.getInt("threshold",62));
                 if(!prediction.ready) {
                     latestPrediction="Learning phase: "+prediction.samples+"/100 labeled samples; no prediction";
@@ -198,8 +203,12 @@ public class Monitor extends Service {
         android.content.SharedPreferences prefs=getSharedPreferences("bounds",0);
         String message;
         double pUp=0.5;
-        if(features==null) {
-            message="No usable candle series. Check chart calibration; no call generated.";
+        boolean frameFresh=features!=null && lastGoodFrameAt>0L &&
+            SystemClock.elapsedRealtime()-lastGoodFrameAt<=3000L;
+        if(!frameFresh) {
+            message=features==null
+                ?"No usable candle series. Check chart calibration; no call generated."
+                :"Chart frame is stale. No call generated; check screen capture.";
         } else {
             CandleModel.Prediction p=CandleModel.predict(this,features,prefs.getInt("threshold",62));
             if(p.ready) {

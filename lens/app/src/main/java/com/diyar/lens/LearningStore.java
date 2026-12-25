@@ -25,42 +25,67 @@ final class LearningStore extends SQLiteOpenHelper {
         double accuracy,brier;
     }
 
-    LearningStore(Context context) { super(context,"quotex_lens_learning.db",null,1); }
+    private static final int DATABASE_VERSION=2;
+    private static final int MAX_STORED_SAMPLES=5000;
+    private static final int MAX_TRAINING_SAMPLES=2000;
+
+    LearningStore(Context context) {
+        super(context,"quotex_lens_learning.db",null,DATABASE_VERSION);
+    }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE samples (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, features TEXT NOT NULL, label INTEGER NOT NULL, predicted REAL NOT NULL, signal INTEGER NOT NULL, interval_seconds INTEGER NOT NULL)");
         db.execSQL("CREATE TABLE pending (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL, cycle_end INTEGER NOT NULL, features TEXT NOT NULL, predicted REAL NOT NULL, signal INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX idx_pending_cycle_end ON pending(cycle_end)");
+        db.execSQL("CREATE INDEX idx_samples_created_at ON samples(created_at)");
     }
-    @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {}
+    @Override public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
+        // Version 1 databases remain compatible; indexes are created lazily below.
+        if(oldVersion<2) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_pending_cycle_end ON pending(cycle_end)");
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_samples_created_at ON samples(created_at)");
+        }
+    }
 
     static String pack(double[] features) {
         if(features==null || features.length!=8) return null;
         StringBuilder csv=new StringBuilder();
         for(int i=0;i<features.length;i++) {
+            if(Double.isNaN(features[i])||Double.isInfinite(features[i])) return null;
             if(i>0) csv.append(',');
             csv.append(String.format(Locale.US,"%.7f",features[i]));
         }
         return csv.toString();
     }
+
     static double[] unpack(String raw) {
         if(raw==null) return null;
         String[] parts=raw.split(",");
         if(parts.length!=8) return null;
         double[] f=new double[8];
-        try { for(int i=0;i<8;i++) f[i]=Double.parseDouble(parts[i]); }
-        catch(NumberFormatException e) { return null; }
+        try {
+            for(int i=0;i<8;i++) {
+                f[i]=Double.parseDouble(parts[i]);
+                if(Double.isNaN(f[i])||Double.isInfinite(f[i])) return null;
+            }
+        } catch(NumberFormatException e) { return null; }
         return f;
     }
 
     synchronized void addPending(double[] features,double predicted,boolean signal,long cycleEnd) {
         String packed=pack(features);
-        if(packed==null) return;
+        if(packed==null || Double.isNaN(predicted) || Double.isInfinite(predicted)) return;
         SQLiteDatabase db=getWritableDatabase();
+        // A service restart within the same cycle must not create duplicate labels.
+        try(Cursor c=db.rawQuery("SELECT 1 FROM pending WHERE cycle_end=? LIMIT 1",
+                new String[]{String.valueOf(cycleEnd)})) {
+            if(c.moveToFirst()) return;
+        }
         ContentValues values=new ContentValues();
         values.put("created_at",System.currentTimeMillis());
         values.put("cycle_end",cycleEnd);
         values.put("features",packed);
-        values.put("predicted",predicted);
+        values.put("predicted",Math.max(0,Math.min(1,predicted)));
         values.put("signal",signal?1:0);
         db.insert("pending",null,values);
         db.execSQL("DELETE FROM pending WHERE created_at < ?",new Object[]{System.currentTimeMillis()-86400000L});
@@ -70,13 +95,14 @@ final class LearningStore extends SQLiteOpenHelper {
     synchronized Pending takeLatestEligible(long now) {
         SQLiteDatabase db=getWritableDatabase();
         db.beginTransaction();
-        try(Cursor c=db.rawQuery("SELECT id,cycle_end,features,predicted,signal FROM pending WHERE cycle_end<=? ORDER BY cycle_end DESC LIMIT 1",new String[]{String.valueOf(now)})) {
+        try(Cursor c=db.rawQuery("SELECT id,cycle_end,features,predicted,signal FROM pending WHERE cycle_end<=? ORDER BY cycle_end DESC LIMIT 1",
+                new String[]{String.valueOf(now)})) {
             if(!c.moveToFirst()) { db.setTransactionSuccessful(); return null; }
             long id=c.getLong(0),end=c.getLong(1);
             double[] f=unpack(c.getString(2));
             double predicted=c.getDouble(3);
             boolean signal=c.getInt(4)==1;
-            // Discard older completed cycles: a manual label applies to the most recently closed cycle.
+            // Keep the latest completed cycle only; this matches the single-label UI.
             db.delete("pending","cycle_end<=?",new String[]{String.valueOf(now)});
             db.setTransactionSuccessful();
             return f==null?null:new Pending(id,end,f,predicted,signal);
@@ -85,23 +111,30 @@ final class LearningStore extends SQLiteOpenHelper {
 
     synchronized void add(double[] features,int label,double predicted,boolean signal,int intervalSeconds) {
         String packed=pack(features);
-        if(packed==null || (label!=0 && label!=1)) return;
-        ContentValues values=new ContentValues();
-        values.put("created_at",System.currentTimeMillis());
-        values.put("features",packed);
-        values.put("label",label);
-        values.put("predicted",predicted);
-        values.put("signal",signal?1:0);
-        values.put("interval_seconds",intervalSeconds);
-        getWritableDatabase().insert("samples",null,values);
+        if(packed==null || (label!=0 && label!=1) ||
+                Double.isNaN(predicted) || Double.isInfinite(predicted)) return;
+        ContentValues v=new ContentValues();
+        v.put("created_at",System.currentTimeMillis());
+        v.put("features",packed);
+        v.put("label",label);
+        v.put("predicted",Math.max(0,Math.min(1,predicted)));
+        v.put("signal",signal?1:0);
+        v.put("interval_seconds",intervalSeconds);
+        SQLiteDatabase db=getWritableDatabase();
+        db.insert("samples",null,v);
+        db.execSQL("DELETE FROM samples WHERE id NOT IN (SELECT id FROM samples ORDER BY id DESC LIMIT ?)",
+            new Object[]{MAX_STORED_SAMPLES});
     }
 
     synchronized List<Sample> all() {
         List<Sample> out=new ArrayList<>();
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT features,label FROM samples ORDER BY id ASC",null)) {
+        String sql="SELECT features,label FROM (SELECT id,features,label FROM samples ORDER BY id DESC LIMIT "+
+            MAX_TRAINING_SAMPLES+") ORDER BY id ASC";
+        try(Cursor c=getReadableDatabase().rawQuery(sql,null)) {
             while(c.moveToNext()) {
                 double[] f=unpack(c.getString(0));
-                if(f!=null) out.add(new Sample(f,c.getInt(1)));
+                int label=c.getInt(1);
+                if(f!=null && (label==0||label==1)) out.add(new Sample(f,label));
             }
         }
         return out;
@@ -116,17 +149,21 @@ final class LearningStore extends SQLiteOpenHelper {
         try(Cursor c=getReadableDatabase().rawQuery(sql,null)) {
             if(c.moveToFirst()) {
                 s.total=c.getInt(0); s.up=c.getInt(1); s.down=c.getInt(2);
-                s.predictions=c.getInt(3); s.correct=c.getInt(4); s.brier=c.isNull(5)?0:c.getDouble(5);
+                s.predictions=c.getInt(3); s.correct=c.getInt(4);
+                s.brier=c.isNull(5)?0:c.getDouble(5);
                 s.accuracy=s.predictions==0?0:(double)s.correct/s.predictions;
             }
         }
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM pending",null)) { if(c.moveToFirst()) s.pending=c.getInt(0); }
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT COUNT(*) FROM pending",null)) {
+            if(c.moveToFirst()) s.pending=c.getInt(0);
+        }
         return s;
     }
 
     synchronized String exportCsv() {
         StringBuilder out=new StringBuilder("created_at,features,label,predicted,signal,interval_seconds\n");
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT created_at,features,label,predicted,signal,interval_seconds FROM samples ORDER BY id ASC",null)) {
+        try(Cursor c=getReadableDatabase().rawQuery(
+                "SELECT created_at,features,label,predicted,signal,interval_seconds FROM samples ORDER BY id ASC",null)) {
             while(c.moveToNext()) {
                 out.append(c.getLong(0)).append(",\"").append(c.getString(1)).append("\",")
                    .append(c.getInt(2)).append(",").append(c.getDouble(3)).append(",")

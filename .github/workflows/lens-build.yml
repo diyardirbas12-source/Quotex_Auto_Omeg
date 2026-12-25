@@ -31,12 +31,12 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Compile debug APK
-        run: gradle -p lens clean assembleDebug
+      - name: Run unit tests and assemble APK
+        run: gradle -p lens clean testDebugUnitTest assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: QuotexLens-0.2.0-debug
+          name: QuotexLens-0.3.0-debug
           path: lens/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

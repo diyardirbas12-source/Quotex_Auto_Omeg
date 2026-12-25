@@ -1,42 +1,58 @@
-# Quotex Lens for Android — 0.2.0
+# Quotex Lens for Android — 0.3.0
 
-A local-only Android screen-analysis prototype for chart observation and manual supervised learning. It does **not** connect to Quotex APIs, read account credentials, click the broker UI, or place trades.
+A local-only Android screen-analysis and manual-learning prototype. It observes a user-selected chart rectangle after explicit Android screen-capture consent.
 
-## What this build contains
+## 0.3.0 changes
 
-- Explicit Android MediaProjection consent before screen capture.
-- User-calibrated chart region using screen percentages.
-- Foreground capture service and movable floating status panel.
-- Lightweight colored-candle cluster extraction from screen pixels.
-- Eight normalized features describing recent candle direction, momentum, range and sequence.
-- A local SQLite store for cycle samples and manually confirmed outcomes.
-- On-device logistic-regression training after at least 100 labeled samples with at least 30 examples per class.
-- A configurable cycle length (5–300 seconds), manual clock offset (±120 seconds), and confidence threshold (55–90%).
-- A pre-cycle notification when the next aligned cycle is five seconds away.
-- Directional hit-rate and Brier-score reporting for calls that passed the confidence threshold.
-- CSV export of labeled training samples.
+- Arabic-first interface with an English language toggle.
+- Improved red/green candle-pixel classification using channel contrast and adaptive sampling.
+- Visual quality estimate and relative support/resistance zones derived from repeated candle-extreme pixels.
+- Eight bounded features retained for compatibility with the current local learning database.
+- Stale-frame protection: a pre-cycle alert is suppressed when the latest usable chart frame is older than three seconds.
+- Cycle timing extracted into a tested helper; a manual “sync at candle close” action aligns to the nearest local cycle boundary.
+- Balanced-class logistic regression with regularization and bounded training-set size.
+- A chronological 80/20 holdout report, when the time-ordered holdout contains enough examples from both classes.
+- Pending-cycle de-duplication, database indexes, finite-number checks and a 5,000-row local sample cap.
+- GitHub Actions runs JVM unit tests before packaging the debug APK.
 
-## Important operation notes
+## What it does
 
-1. Install the debug APK on Android 8.0 or later.
-2. Open the app and set the rectangle around the chart only. Include the candle bodies and wicks; exclude menus, toolbars and price labels as much as possible.
-3. Save settings, allow overlay permission, then approve screen capture.
-4. Keep Quotex visible in the captured display and make sure candle colors are distinctly green and red. Color parsing is heuristic and depends on the chart theme.
-5. The cycle timer uses the phone's Unix clock plus the manually configured offset. A broker/server offset must be measured independently; the app cannot discover it from pixels.
-6. Each pre-cycle event adds one pending feature sample. After that monitored candle has fully closed, press **ACTUAL: UP** or **ACTUAL: DOWN** to label the most recently completed pending cycle.
-7. The model remains in collection mode until there are at least 100 labeled samples and at least 30 in each direction. More balanced samples from the same asset, chart theme, zoom and interval are strongly preferable.
-8. CSV export is available for inspection and external analysis.
+1. Requests MediaProjection consent before reading the display.
+2. Captures the screen in a foreground service and analyses only the percentage rectangle configured by the user.
+3. Detects red/green candle-like pixel groups from common chart themes.
+4. Estimates recent direction, momentum, normalized range and repeated relative screen levels.
+5. Collects features and the user's manually confirmed outcome in a local SQLite database.
+6. Trains a small logistic-regression model on-device after at least 100 labeled samples, including at least 30 from each class.
+7. Reports recorded historical calls and a chronological holdout metric when enough data exists.
+8. Exports labeled samples as CSV.
 
-## Model and accuracy caveats
+## Timing calibration
 
-This is a small on-device logistic-regression classifier, not a deep neural network and not a market-data feed. The eight inputs are visual heuristics extracted from RGB screen pixels. It cannot reliably reconstruct precise OHLC data, volume, spread, price ticks, indicators or broker server time. Candles partially hidden by overlays, chart scaling changes, low contrast or nonstandard color themes can corrupt extraction.
+The cycle is aligned to the device Unix clock plus the configured offset. The sync button must be tapped at the exact visible candle-close instant. This only aligns the local cycle to the user's observed event; it does not read or authenticate with a broker's server clock. Verify alignment over multiple closes before relying on alerts.
 
-The directional hit rate is computed only for stored calls that passed the configured confidence threshold. The Brier score measures the squared probability error for those calls (lower is better). These are retrospective measurements on the manually labeled data, not a guarantee of future performance. The initial prototype may have zero validated calls. Do not treat the output as financial advice or use it to risk real money.
+## Known technical limits
+
+- Pixel detection is heuristic and supports common red/green themes. Custom blue/white themes, anti-aliasing, overlays, zoom changes, low contrast and scrolling can degrade detection.
+- A detected group is only a candle-like colored region. It is not a precise OHLC candle, price series, trade feed, volume, spread or tick history.
+- Support/resistance values are percentages within the selected screen rectangle, not financial price levels.
+- The model sees only eight visual features. It is not a neural network and has not been validated on broad multi-asset market data.
+- The chronological holdout is a small internal check, not a fully independent market study. Live-call hit rate and Brier score depend on correct manual labels and the calls actually stored.
+- Device clock drift, delayed taps, app throttling, screen changes and broker UI updates can affect synchronization.
+- The app does not connect to Quotex APIs, read credentials, click the broker UI, execute trades or manage money. It should not be used as a guarantee or as a basis for risking funds.
+
+## Install and use
+
+1. Download the QuotexLens-0.3.0-debug artifact from the latest successful GitHub Actions run on the quotex-lens-build branch.
+2. Install on Android 8.0 or later.
+3. Set the percentage rectangle around the visible chart and save.
+4. Grant overlay permission and approve screen capture when prompted.
+5. Keep the chart visible. Check that the analyzer reports a plausible candle count and visual quality.
+6. Tap manual sync at the exact candle-close instant, then verify timing across several cycles.
+7. After each full cycle has closed, label its actual direction using the UP or DOWN buttons.
+8. Wait for the minimum balanced dataset and inspect the chronological holdout report before interpreting model output.
 
 ## Build
 
-The GitHub Actions workflow builds:
+    gradle -p lens clean testDebugUnitTest assembleDebug
 
-`gradle -p lens clean assembleDebug`
-
-The APK is uploaded as the `QuotexLens-0.2.0-debug` artifact. Debug APKs are not Play Store releases and are not signed with a production signing key.
+Debug APKs are not Play Store releases and are not signed with a production signing key.

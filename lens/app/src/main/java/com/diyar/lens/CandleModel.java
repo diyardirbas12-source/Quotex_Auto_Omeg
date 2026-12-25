@@ -2,9 +2,14 @@ package com.diyar.lens;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+/**
+ * Small, local logistic-regression model. It deliberately refuses to produce
+ * a directional call until the user has supplied a minimum balanced dataset.
+ */
 final class CandleModel {
     static final class Prediction {
         final boolean ready;
@@ -20,70 +25,155 @@ final class CandleModel {
     private static final String WEIGHTS="weights";
     private static final String READY="ready";
     private static final String COUNT="count";
+    private static final int FEATURE_COUNT=8;
+    private static final int MIN_TOTAL=100;
+    private static final int MIN_PER_CLASS=30;
     private CandleModel() {}
 
     static Prediction predict(Context context,double[] features,int thresholdPercent) {
         SharedPreferences p=context.getSharedPreferences(PREFS,0);
         int count=p.getInt(COUNT,0);
-        if(!p.getBoolean(READY,false) || count<30) {
-            return new Prediction(false,0,count,"COLLECTING");
+        if(features==null || features.length!=FEATURE_COUNT ||
+                !p.getBoolean(READY,false) || count<MIN_TOTAL) {
+            return new Prediction(false,0.5,count,"COLLECTING");
         }
         double[] w=readWeights(p);
-        if(w==null) return new Prediction(false,0,count,"COLLECTING");
-        double z=w[0];
-        for(int i=0;i<8;i++) z+=w[i+1]*features[i];
-        double pUp=1.0/(1.0+Math.exp(-Math.max(-25,Math.min(25,z))));
+        if(w==null || !validFeatures(features)) {
+            return new Prediction(false,0.5,count,"COLLECTING");
+        }
+        double pUp=probability(w,features);
         double threshold=Math.max(55,Math.min(90,thresholdPercent))/100.0;
-        String label=pUp>=threshold ? "UP" : (pUp<=1.0-threshold ? "DOWN" : "WAIT");
+        String label=pUp>=threshold?"UP":(pUp<=1.0-threshold?"DOWN":"WAIT");
         return new Prediction(true,pUp,count,label);
     }
 
     static int train(Context context) {
         LearningStore store=new LearningStore(context);
-        List<LearningStore.Sample> rows=store.all();
-        store.close();
+        List<LearningStore.Sample> rows;
+        try { rows=store.all(); }
+        finally { store.close(); }
         int up=0,down=0;
-        for(LearningStore.Sample s:rows) { if(s.label==1) up++; else down++; }
-        if(rows.size()<100 || up<30 || down<30) {
-            SharedPreferences p=context.getSharedPreferences(PREFS,0);
-            p.edit().putBoolean(READY,false).putInt(COUNT,rows.size()).apply();
+        for(LearningStore.Sample s:rows) {
+            if(s.label==1) up++;
+            else if(s.label==0) down++;
+        }
+
+        SharedPreferences prefs=context.getSharedPreferences(PREFS,0);
+        if(rows.size()<MIN_TOTAL || up<MIN_PER_CLASS || down<MIN_PER_CLASS) {
+            prefs.edit().putBoolean(READY,false).putInt(COUNT,rows.size())
+                .putBoolean("validation_available",false).apply();
             return rows.size();
         }
-        double[] w=new double[9];
-        final double rate=0.07;
-        for(int epoch=0;epoch<450;epoch++) {
-            double[] gradient=new double[9];
-            for(LearningStore.Sample row:rows) {
-                double z=w[0];
-                for(int j=0;j<8;j++) z+=w[j+1]*row.features[j];
-                double predicted=1.0/(1.0+Math.exp(-Math.max(-25,Math.min(25,z))));
-                double error=predicted-row.label;
-                gradient[0]+=error;
-                for(int j=0;j<8;j++) gradient[j+1]+=error*row.features[j];
+
+        // Chronological holdout: the final fifth is never used to fit the
+        // validation model. This is more informative than scoring training data.
+        int split=Math.max(1,(int)Math.floor(rows.size()*0.8));
+        List<LearningStore.Sample> training=new ArrayList<>(rows.subList(0,split));
+        List<LearningStore.Sample> holdout=new ArrayList<>(rows.subList(split,rows.size()));
+        double[] validationWeights=fit(training);
+        int holdoutUp=0,holdoutDown=0;
+        for(LearningStore.Sample s:holdout) {
+            if(s.label==1) holdoutUp++; else holdoutDown++;
+        }
+        boolean validationAvailable=validationWeights!=null && holdout.size()>=10 &&
+            holdoutUp>=3 && holdoutDown>=3;
+        if(validationAvailable) {
+            int correct=0,baseline=Math.max(holdoutUp,holdoutDown);
+            double brier=0;
+            for(LearningStore.Sample s:holdout) {
+                double probability=probability(validationWeights,s.features);
+                int predicted=probability>=0.5?1:0;
+                if(predicted==s.label) correct++;
+                double error=probability-s.label;
+                brier+=error*error;
             }
-            for(int j=0;j<9;j++) {
-                double regularization=(j==0?0.0:0.001*w[j]);
-                w[j]-=rate*(gradient[j]/rows.size()+regularization);
-            }
+            prefs.edit()
+                .putBoolean("validation_available",true)
+                .putInt("validation_count",holdout.size())
+                .putInt("validation_correct",correct)
+                .putFloat("validation_accuracy",(float)correct/holdout.size())
+                .putFloat("validation_brier",(float)(brier/holdout.size()))
+                .putFloat("validation_baseline",(float)baseline/holdout.size())
+                .apply();
+        } else {
+            prefs.edit().putBoolean("validation_available",false)
+                .putInt("validation_count",holdout.size()).apply();
+        }
+
+        // Production model is fitted on all available samples after evaluation.
+        double[] productionWeights=fit(rows);
+        if(productionWeights==null) {
+            prefs.edit().putBoolean(READY,false).apply();
+            return rows.size();
         }
         StringBuilder packed=new StringBuilder();
-        for(int i=0;i<w.length;i++) {
+        for(int i=0;i<productionWeights.length;i++) {
             if(i>0) packed.append(',');
-            packed.append(String.format(Locale.US,"%.9f",w[i]));
+            packed.append(String.format(Locale.US,"%.10f",productionWeights[i]));
         }
-        context.getSharedPreferences(PREFS,0).edit()
-            .putString(WEIGHTS,packed.toString()).putBoolean(READY,true)
-            .putInt(COUNT,rows.size()).apply();
+        prefs.edit().putString(WEIGHTS,packed.toString())
+            .putBoolean(READY,true).putInt(COUNT,rows.size())
+            .putInt("model_version",2).apply();
         return rows.size();
+    }
+
+    private static double[] fit(List<LearningStore.Sample> rows) {
+        if(rows==null || rows.size()<20) return null;
+        int up=0,down=0;
+        for(LearningStore.Sample s:rows) {
+            if(s.label==1) up++;
+            else if(s.label==0) down++;
+        }
+        if(up<10 || down<10) return null;
+        double upWeight=rows.size()/(2.0*up);
+        double downWeight=rows.size()/(2.0*down);
+        double[] w=new double[FEATURE_COUNT+1];
+        double learningRate=0.035;
+
+        for(int epoch=0;epoch<700;epoch++) {
+            double[] gradient=new double[w.length];
+            for(LearningStore.Sample row:rows) {
+                if(!validFeatures(row.features)) continue;
+                double predicted=probability(w,row.features);
+                double error=(predicted-row.label)*(row.label==1?upWeight:downWeight);
+                gradient[0]+=error;
+                for(int j=0;j<FEATURE_COUNT;j++) gradient[j+1]+=error*row.features[j];
+            }
+            double largest=0;
+            for(int j=0;j<w.length;j++) {
+                double regularization=j==0?0.0:0.012*w[j];
+                double g=gradient[j]/rows.size()+regularization;
+                w[j]-=learningRate*g;
+                largest=Math.max(largest,Math.abs(g));
+            }
+            if(largest<0.00005) break;
+        }
+        for(double value:w) if(Double.isNaN(value)||Double.isInfinite(value)) return null;
+        return w;
+    }
+
+    private static double probability(double[] weights,double[] features) {
+        double z=weights[0];
+        for(int i=0;i<FEATURE_COUNT;i++) z+=weights[i+1]*features[i];
+        z=Math.max(-20,Math.min(20,z));
+        return 1.0/(1.0+Math.exp(-z));
+    }
+
+    private static boolean validFeatures(double[] features) {
+        if(features==null || features.length!=FEATURE_COUNT) return false;
+        for(double f:features) if(Double.isNaN(f)||Double.isInfinite(f)) return false;
+        return true;
     }
 
     private static double[] readWeights(SharedPreferences p) {
         String raw=p.getString(WEIGHTS,"");
         String[] parts=raw.split(",");
-        if(parts.length!=9) return null;
-        double[] w=new double[9];
-        try { for(int i=0;i<9;i++) w[i]=Double.parseDouble(parts[i]); }
-        catch(NumberFormatException e) { return null; }
+        if(parts.length!=FEATURE_COUNT+1) return null;
+        double[] w=new double[FEATURE_COUNT+1];
+        try {
+            for(int i=0;i<w.length;i++) w[i]=Double.parseDouble(parts[i]);
+        } catch(NumberFormatException e) { return null; }
+        for(double value:w) if(Double.isNaN(value)||Double.isInfinite(value)) return null;
         return w;
     }
 }
