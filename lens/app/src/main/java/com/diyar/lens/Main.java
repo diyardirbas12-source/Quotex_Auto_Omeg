@@ -685,7 +685,7 @@ public class Main extends Activity {
             .append("  •  UP: ").append(stats.trainingUp).append("  •  DOWN: ").append(stats.trainingDown)
             .append("\n").append(s("نتائج آلية مستنتجة من الشاشة (ليست بيانات وسيط مؤكدة): ","Automatic screen-inferred outcomes (not broker-verified): "))
             .append(stats.automatic).append("  •  UP: ").append(stats.automaticUp).append("  •  DOWN: ").append(stats.automaticDown)
-            .append("\n").append(s("نتائج أكدها المستخدم يدويًا: ","Manually confirmed outcomes: ")).append(stats.total).append(" • ").append(s("تُستخدم لقياس أداء الإشارات","used for signal-performance metrics"));
+            .append("\n").append(s("نتائج أكدها المستخدم يدويًا: ","Manually confirmed outcomes: ")).append(stats.total).append(" • ").append(s("تُستخدم لقياس أداء الإشارات","used for signal-performance metrics"))
             .append("\n").append(s("عينات بصرية تاريخية تقديرية (لا تدخل التدريب): ","Historical weak visual labels (excluded from training): ")).append(stats.visual)
             .append("\n").append(s("عينات تنتظر التسمية: ","Pending labels: ")).append(stats.pending)
             .append("\n").append(s("دقة تنبؤات سابقة خارج التدريب: ","Recorded live-call hit rate: "))
