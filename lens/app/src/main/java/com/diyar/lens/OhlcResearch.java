@@ -169,6 +169,12 @@ final class OhlcResearch {
         byte[] y=new byte[capacity];
         int used=0,up=0,down=0;
         for(int i=7;i<b.n-1;i++) {
+            // Require a continuous 1-minute input window plus the target bar.
+            boolean continuous=true;
+            for(int j=i-6;j<=i+1;j++) {
+                if(b.time[j]-b.time[j-1]>90000L) { continuous=false; break; }
+            }
+            if(!continuous) continue;
             double target=b.close[i+1]-b.open[i+1];
             if(target==0) continue;
             x[used]=features(b,i);
