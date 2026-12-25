@@ -211,13 +211,12 @@ def main():
         first = datetime.fromtimestamp(candles[0]["time"], timezone.utc).isoformat()
         last = datetime.fromtimestamp(candles[-1]["time"], timezone.utc).isoformat()
         with (OUT / "quotex_eurusd_otc_1m_sandbox.csv").open("w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=["time", "datetime_utc", "open", "high", "low", "close", "complete"])
+            writer = csv.DictWriter(f, fieldnames=["datetime", "open", "high", "low", "close"])
             writer.writeheader()
             for b in candles:
-                writer.writerow({"time": b["time"], "datetime_utc": datetime.fromtimestamp(b["time"], timezone.utc).isoformat(),
+                writer.writerow({"datetime": datetime.fromtimestamp(b["time"], timezone.utc).isoformat(),
                                  "open": format(b["open"], ".10g"), "high": format(b["high"], ".10g"),
-                                 "low": format(b["low"], ".10g"), "close": format(b["close"], ".10g"),
-                                 "complete": True})
+                                 "low": format(b["low"], ".10g"), "close": format(b["close"], ".10g")})
         report.update({
             "status": "downloaded",
             "source": "https://otcfeed.com/v1/sandbox/candles",
