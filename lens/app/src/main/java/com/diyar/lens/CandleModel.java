@@ -26,15 +26,15 @@ final class CandleModel {
     private static final String READY="ready";
     private static final String COUNT="count";
     private static final int FEATURE_COUNT=8;
-    private static final int MIN_TOTAL=100;
-    private static final int MIN_PER_CLASS=30;
+    private static final int MIN_TOTAL=500;
+    private static final int MIN_PER_CLASS=150;
     private CandleModel() {}
 
     static Prediction predict(Context context,double[] features,int thresholdPercent) {
         SharedPreferences p=context.getSharedPreferences(PREFS,0);
         int count=p.getInt(COUNT,0);
         if(features==null || features.length!=FEATURE_COUNT ||
-                !p.getBoolean(READY,false) || p.getInt("model_version",0)<3 || count<MIN_TOTAL) {
+                !p.getBoolean(READY,false) || !p.getBoolean("validation_qualified",false) || p.getInt("model_version",0)<4 || count<MIN_TOTAL) {
             return new Prediction(false,0.5,count,"COLLECTING");
         }
         double[] w=readWeights(p);
@@ -60,8 +60,9 @@ final class CandleModel {
 
         SharedPreferences prefs=context.getSharedPreferences(PREFS,0);
         if(rows.size()<MIN_TOTAL || up<MIN_PER_CLASS || down<MIN_PER_CLASS) {
-            prefs.edit().putBoolean(READY,false).putInt(COUNT,rows.size())
-                .putBoolean("validation_available",false).apply();
+            prefs.edit().putBoolean(READY,false).putBoolean("validation_qualified",false)
+                .remove(WEIGHTS).putInt(COUNT,rows.size()).putBoolean("validation_available",false)
+                .putInt("model_version",4).apply();
             return rows.size();
         }
 
@@ -75,8 +76,8 @@ final class CandleModel {
         for(LearningStore.Sample s:holdout) {
             if(s.label==1) holdoutUp++; else holdoutDown++;
         }
-        boolean validationAvailable=validationWeights!=null && holdout.size()>=10 &&
-            holdoutUp>=3 && holdoutDown>=3;
+        boolean validationAvailable=validationWeights!=null && holdout.size()>=100 &&
+            holdoutUp>=25 && holdoutDown>=25;
         if(validationAvailable) {
             int correct=0,baseline=Math.max(holdoutUp,holdoutDown);
             double brier=0;
@@ -87,23 +88,40 @@ final class CandleModel {
                 double error=probability-s.label;
                 brier+=error*error;
             }
+            double accuracy=(double)correct/holdout.size();
+            double majorityBaseline=(double)baseline/holdout.size();
+            double brierScore=brier/holdout.size();
+            double n=holdout.size(),z=1.96,z2=z*z;
+            double denominator=1.0+z2/n;
+            double center=accuracy+z2/(2.0*n);
+            double radius=z*Math.sqrt((accuracy*(1.0-accuracy)/n)+(z2/(4.0*n*n)));
+            double wilsonLower=(center-radius)/denominator;
+            boolean qualified=accuracy>majorityBaseline && brierScore<0.25 &&
+                wilsonLower>majorityBaseline;
             prefs.edit()
                 .putBoolean("validation_available",true)
+                .putBoolean("validation_qualified",qualified)
                 .putInt("validation_count",holdout.size())
                 .putInt("validation_correct",correct)
-                .putFloat("validation_accuracy",(float)correct/holdout.size())
-                .putFloat("validation_brier",(float)(brier/holdout.size()))
-                .putFloat("validation_baseline",(float)baseline/holdout.size())
+                .putFloat("validation_accuracy",(float)accuracy)
+                .putFloat("validation_brier",(float)brierScore)
+                .putFloat("validation_baseline",(float)majorityBaseline)
+                .putFloat("validation_wilson_lower",(float)wilsonLower)
                 .apply();
         } else {
-            prefs.edit().putBoolean("validation_available",false)
+            prefs.edit().putBoolean("validation_available",false).putBoolean("validation_qualified",false)
                 .putInt("validation_count",holdout.size()).apply();
         }
 
         // Production model is fitted on all available samples after evaluation.
+        if(!validationAvailable || !prefs.getBoolean("validation_qualified",false)) {
+            prefs.edit().putBoolean(READY,false).putBoolean("validation_qualified",false)
+                .remove(WEIGHTS).putInt("model_version",4).apply();
+            return rows.size();
+        }
         double[] productionWeights=fit(rows);
         if(productionWeights==null) {
-            prefs.edit().putBoolean(READY,false).apply();
+            prefs.edit().putBoolean(READY,false).putBoolean("validation_qualified",false).remove(WEIGHTS).apply();
             return rows.size();
         }
         StringBuilder packed=new StringBuilder();
@@ -112,8 +130,8 @@ final class CandleModel {
             packed.append(String.format(Locale.US,"%.10f",productionWeights[i]));
         }
         prefs.edit().putString(WEIGHTS,packed.toString())
-            .putBoolean(READY,true).putInt(COUNT,rows.size())
-            .putInt("model_version",3).apply();
+            .putBoolean(READY,true).putBoolean("validation_qualified",true).putInt(COUNT,rows.size())
+            .putInt("model_version",4).apply();
         return rows.size();
     }
 
