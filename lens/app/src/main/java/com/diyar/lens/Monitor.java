@@ -221,11 +221,11 @@ public class Monitor extends Service {
                     result.features,latestCandleCount,tracking.stableFrames,
                     tracking.stability,result.quality);
                 LiveChartBias.Result liveBias=liveBiasStabilizer.update(rawLiveBias);
-                String previousLiveBias=latestLiveBias;
                 latestLiveBias=liveBias.direction;
                 latestLiveStrength=liveBias.strengthIndex;
-                if(!liveBias.direction.equals(previousLiveBias) &&
-                        ("UP".equals(liveBias.direction) || "DOWN".equals(liveBias.direction))) {
+                // Call on every stable frame: the gate deduplicates repeats and lets
+                // a persistent opposite bias alert as soon as the cooldown expires.
+                if("UP".equals(liveBias.direction) || "DOWN".equals(liveBias.direction)) {
                     notifyLiveBias(liveBias.direction,liveBias.strengthIndex);
                 }
                 latestLiveScore=liveBias.score;
