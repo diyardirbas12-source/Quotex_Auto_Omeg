@@ -321,8 +321,8 @@ final class OhlcResearch {
         JSONObject symbols=manifest.optJSONObject("symbols");
         if(symbols==null) throw new IOException("Manifest has no per-symbol metadata");
         int attempted=0,trained=0,qualified=0,candles=0,samples=0,failed=0;
-        StringBuilder summary=new StringBuilder("Imported OTCFeed Quotex scan ZIP. Every symbol remains separate.\\n");
-        summary.append("No-key public previews are delayed and very short; accumulation creates more history only when new timestamps arrive.\\n\\n");
+        StringBuilder summary=new StringBuilder("Imported OTCFeed Quotex scan ZIP. Every symbol remains separate.\n");
+        summary.append("No-key public previews are delayed and very short; accumulation creates more history only when new timestamps arrive.\n\n");
         java.util.Iterator<String> iterator=symbols.keys();
         while(iterator.hasNext()) {
             String symbol=normalizeQuotexSymbol(iterator.next());
@@ -335,7 +335,7 @@ final class OhlcResearch {
             String csv=csvFiles.get(symbol);
             if(csv==null) {
                 failed++;
-                summary.append(symbol).append(" — CSV missing from ZIP\\n");
+                summary.append(symbol).append(" — CSV missing from ZIP\n");
                 continue;
             }
             attempted++;
@@ -346,9 +346,9 @@ final class OhlcResearch {
                 try(Reader reader=new BufferedReader(new InputStreamReader(new FileInputStream(archiveStats.file),StandardCharsets.UTF_8))) {
                     research=analyze(reader,source);
                 }
-                String detail=research.summary+"\\nNew unique timestamps added by this import: "+archiveStats.added+
+                String detail=research.summary+"\nNew unique timestamps added by this import: "+archiveStats.added+
                     " | accumulated unique candles: "+archiveStats.total+
-                    "\\nSource is independent and not affiliated with Quotex. Public previews are delayed and not live.";
+                    "\nSource is independent and not affiliated with Quotex. Public previews are delayed and not live.";
                 Report saved=new Report(detail,research.weights,research.bars,research.samples,research.skipped,
                     research.ready,research.edgeQualified,research.accuracy,research.baseline,research.brier);
                 saveSymbol(context,saved,source,symbol,false);
@@ -356,11 +356,11 @@ final class OhlcResearch {
                 samples+=saved.samples;
                 if(saved.ready) trained++;
                 if(saved.edgeQualified) qualified++;
-                summary.append("===== ").append(symbol).append(" =====\\n").append(detail).append("\\n\\n");
+                summary.append("===== ").append(symbol).append(" =====\n").append(detail).append("\n\n");
             } catch(Exception e) {
                 failed++;
                 summary.append(symbol).append(" — FAILED: ")
-                    .append(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()).append("\\n");
+                    .append(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()).append("\n");
             }
         }
         summary.append("TOTAL: ").append(attempted).append(" attempted • ").append(trained)
