@@ -224,6 +224,9 @@ public class Main extends Activity {
         Button otcDownload=button(s("جمع شموع OTC وتدريب/اختبار النموذج","FETCH OTC CANDLES + TRAIN/TEST"),true);
         otcDownload.setOnClickListener(v -> runQuotexOtcDownload());
         ohlc.addView(otcDownload);
+        Button otcSandbox=button(s("تجربة عينة OTC عامة دون مفتاح (Sandbox)","TRAIN PUBLIC OTC SANDBOX SAMPLE (NO KEY)"),false);
+        otcSandbox.setOnClickListener(v -> runQuotexSandboxDownload());
+        ohlc.addView(otcSandbox);
 
         content.addView(ohlc);
 
@@ -372,6 +375,27 @@ public class Main extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(45));
         lp.topMargin=dp(5); e.setLayoutParams(lp);
         return e;
+    }
+
+    private void runQuotexSandboxDownload() {
+        String symbol=otcSymbolInput.getText().toString().trim();
+        researchStats.setText(s("جارٍ جلب عينة Sandbox التاريخية الثابتة، لا بيانات حية…",
+            "Fetching fixed historical sandbox candles; this is not live market data…"));
+        researchExecutor.execute(() -> {
+            try {
+                OhlcResearch.Report report=OhlcResearch.downloadQuotexSandboxAndTrain(this,symbol);
+                runOnUiThread(() -> {
+                    if(isFinishing() || researchStats==null) return;
+                    researchStats.setText(report.summary);
+                });
+            } catch(Exception e) {
+                final String message=e.getMessage()==null?e.getClass().getSimpleName():e.getMessage();
+                runOnUiThread(() -> {
+                    if(isFinishing() || researchStats==null) return;
+                    researchStats.setText(s("تعذر تنزيل عينة Sandbox: ","Sandbox download failed: ")+message);
+                });
+            }
+        });
     }
 
     private void runQuotexOtcDownload() {
