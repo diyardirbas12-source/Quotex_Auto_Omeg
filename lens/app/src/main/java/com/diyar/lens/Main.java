@@ -61,195 +61,42 @@ public class Main extends Activity {
         scroll.setBackgroundColor(Color.rgb(8,15,24));
         content=new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16),dp(18),dp(16),dp(28));
+        content.setPadding(dp(16),dp(18),dp(16),dp(24));
         scroll.addView(content);
         setContentView(scroll);
-
         LinearLayout hero=card();
-        LinearLayout heading=horizontal();
-        LinearLayout brandBox=new LinearLayout(this);
-        brandBox.setOrientation(LinearLayout.VERTICAL);
-        TextView brand=text("QUOTEX LENS",25,Color.WHITE,true);
-        TextView subtitle=text(s("تحليل بصري محلي للشموع • وضع التعلّم","LOCAL CANDLE ANALYSIS • LEARNING MODE"),
-            10,Color.rgb(77,211,190),true);
-        subtitle.setPadding(0,dp(4),0,0);
-        brandBox.addView(brand);
-        brandBox.addView(subtitle);
-        heading.addView(brandBox,new LinearLayout.LayoutParams(0,-2,1));
-        Button language=button(s("English","العربية"),false);
-        language.setTextSize(11);
-        language.setLayoutParams(new LinearLayout.LayoutParams(dp(92),dp(40)));
-        language.setOnClickListener(v -> {
-            arabic=!arabic;
-            getSharedPreferences("lens_ui",0).edit().putBoolean("arabic",arabic).apply();
-            buildUi();
-            loadSettings();
-        });
-        heading.addView(language);
-        hero.addView(heading);
-        TextView version=text("VERSION 0.5.8  •  AUTO VISUAL OUTCOMES",9,Color.rgb(135,154,174),true);
-        version.setPadding(0,dp(14),0,0);
-        hero.addView(version);
+        hero.addView(text("QUOTEX LENS AUTO",24,Color.WHITE,true));
+        hero.addView(text(s("تحليل الشموع والتعلّم التلقائي","Automatic candle analysis and learning"),14,Color.rgb(77,211,190),true));
+        hero.addView(text("VERSION 0.5.9",10,Color.rgb(135,154,174),false));
         content.addView(hero);
-
-        LinearLayout statusCard=card();
-        status=text(s("المراقبة متوقفة","Monitor is stopped"),16,Color.WHITE,true);
-        scan=text(s("ابدأ تحليل الشاشة لفحص منطقة الرسم المحددة.","Start screen analysis to inspect the selected chart region."),
-            12,Color.rgb(171,184,199),false);
-        scan.setLineSpacing(dp(3),1f);
-        statusCard.addView(section(s("الحالة المباشرة","LIVE STATUS"),
-            s("تُعرض النتائج الحالية وحالة التقاط الشاشة هنا.","Current analysis and screen-capture state appear here.")));
-        statusCard.addView(status);
-        statusCard.addView(space(8));
-        statusCard.addView(scan);
-        content.addView(statusCard);
-
-        LinearLayout settings=card();
-        settings.addView(section(s("معايرة الرسم البياني","CHART CALIBRATION"),
-            s("أدخل حدود المستطيل كنسب من كامل الشاشة. ضع الشموع والفتائل داخله واستبعد القوائم والأزرار قدر الإمكان.",
-              "Enter the rectangle as percentages of the full display. Include candle bodies and wicks; exclude menus and controls.")));
-        LinearLayout row1=horizontal();
-        left=field(s("يسار %","Left %")); top=field(s("أعلى %","Top %"));
-        right=field(s("يمين %","Right %")); bottom=field(s("أسفل %","Bottom %"));
-        row1.addView(fieldWrap(s("اليسار","LEFT"),left));
-        row1.addView(fieldWrap(s("الأعلى","TOP"),top));
-        row1.addView(fieldWrap(s("اليمين","RIGHT"),right));
-        row1.addView(fieldWrap(s("الأسفل","BOTTOM"),bottom));
-        settings.addView(row1);
-        settings.addView(space(12));
-        settings.addView(section(s("التوقيت وعتبة الثقة","TIMING & CONFIDENCE"),
-            s("الدورة 5–300 ثانية. فرق الساعة يدوي؛ لا يستطيع التطبيق استخراج ساعة خادم الوسيط من ألوان الشاشة.",
-              "Cycle: 5–300 seconds. Clock offset is manual; broker server time cannot be recovered from screen colours.")));
-        LinearLayout row2=horizontal();
-        interval=field(s("الثواني","Seconds"));
-        offset=field(s("فرق ms","Offset ms"));
-        threshold=field(s("الثقة %","Confidence %"));
-        row2.addView(fieldWrap(s("الدورة","CYCLE"),interval));
-        row2.addView(fieldWrap(s("فرق الساعة","CLOCK OFFSET"),offset));
-        row2.addView(fieldWrap(s("أدنى ثقة","MIN. CONFIDENCE"),threshold));
-        settings.addView(row2);
-        settings.addView(space(8));
-        Button save=button(s("حفظ المعايرة","SAVE CALIBRATION"),true);
-        save.setOnClickListener(v -> saveSettings(true));
-        settings.addView(save);
-        Button sync=button(s("مزامنة عند إغلاق الشمعة","SYNC AT CANDLE CLOSE"),false);
-        sync.setOnClickListener(v -> syncClockAtBoundary());
-        settings.addView(sync);
-        TextView syncNote=text(s("اضغط زر المزامنة في لحظة إغلاق الشمعة الظاهرة. هذه معايرة يدوية وليست اتصالًا بخادم الوسيط.",
-            "Tap sync at the exact visible candle-close instant. This is manual calibration, not broker-server synchronization."),
-            10,Color.rgb(150,166,183),false);
-        syncNote.setPadding(0,dp(6),0,0);
-        settings.addView(syncNote);
-        content.addView(settings);
-
+        // Keep internal settings fields for existing capture service; no manual controls.
+        left=new EditText(this); top=new EditText(this); right=new EditText(this); bottom=new EditText(this);
+        interval=new EditText(this); offset=new EditText(this); threshold=new EditText(this);
+        left.setText("0"); top.setText("20"); right.setText("100"); bottom.setText("75");
+        interval.setText("60"); offset.setText("0"); threshold.setText("62");
+        otcSymbolInput=new EditText(this); otcSymbolInput.setText("EURUSD_otc");
+        otcApiKeyInput=new EditText(this);
+        researchStats=new TextView(this);
         LinearLayout actions=card();
-        actions.addView(section(s("مراقبة الشاشة","SCREEN MONITOR"),
-            s("يلزم إذن التقاط الشاشة في كل تشغيل. اللوحة العائمة للعرض فقط؛ لا ينفذ التطبيق نقرات أو صفقات.",
-              "Screen-capture consent is required each run. The floating panel is informational; the app never clicks or places trades.")));
-        Button start=button(s("بدء تحليل الشاشة","START SCREEN ANALYSIS"),true);
+        actions.addView(section(s("التشغيل","START"),s("افتح رسم Quotex واضبطه على شموع الدقيقة. ابدأ المراقبة وامنح إذن الشاشة عند الطلب.","Open the Quotex chart on 1-minute candles. Start monitoring and grant screen permission when prompted.")));
+        Button start=button(s("بدء التحليل والتعلّم","START ANALYSIS"),true);
         start.setOnClickListener(v -> beginCapture());
         actions.addView(start);
-        Button stop=button(s("إيقاف المراقبة","STOP MONITORING"),false);
-        stop.setOnClickListener(v -> {
-            stopService(new Intent(this,Monitor.class));
-            status.setText(s("تم طلب إيقاف المراقبة","Monitor stop requested"));
-        });
+        Button stop=button(s("إيقاف المراقبة","STOP"),false);
+        stop.setOnClickListener(v -> { stopService(new Intent(this,Monitor.class)); status.setText(s("المراقبة متوقفة","Monitor stopped")); });
         actions.addView(stop);
         content.addView(actions);
-
+        LinearLayout live=card();
+        live.addView(section(s("الحالة المباشرة","LIVE STATUS"),s("التعلّم البصري تلقائي عند توفر إطارات صالحة. لا تنفذ صفقات آلية.","Visual learning runs automatically when valid frames are available. No automated trades.")));
+        status=text("",16,Color.WHITE,true);
+        scan=text("",13,Color.rgb(171,184,199),false);
+        live.addView(status); live.addView(scan);
+        content.addView(live);
         LinearLayout learning=card();
-        learning.addView(section(s("التعلّم المحلي والتحقق","LOCAL LEARNING & VALIDATION"),
-            s("يجمع التطبيق نتائج مرئية آليًا بعد انتهاء الدورة وثبات الشمعة عبر عدة إطارات. اضبط الدورة لتساوي إطار الشمعة في Quotex، وثبّت الأصل والتكبير؛ هذه تقديرات بصرية وليست OHLC موثقة.",
-              "After each target cycle, the app attempts an automatic visual outcome label only after repeated stable frames. Match this cycle length to the chart candle period and keep asset and zoom unchanged; these remain visual estimates, not verified OHLC.")));
-        modelStats=text(s("العينات المسجلة: 0","Labeled examples: 0"),12,Color.rgb(184,198,212),false);
-        modelStats.setLineSpacing(dp(4),1f);
+        learning.addView(section(s("التعلّم والاختبار","LEARNING & TEST"),s("تقديرات الشاشة ليست أسعارًا موثقة. لا توجد إشارة قبل اجتياز الاختبار المستقل.","Screen estimates are not verified prices. Signals require an independent test.")));
+        modelStats=text("",12,Color.rgb(184,198,212),false);
         learning.addView(modelStats);
-        learning.addView(space(10));
-        TextView note=text(s("تُسجّل النتائج تلقائيًا عند توفر شمعة مستقرة. يمكن استخدام الزرين أدناه للتصحيح اليدوي عند الحاجة. لا يسمح النموذج بإشارة قبل 650 نتيجة مكتملة (آلية أو يدوية) واجتياز الاختبار الزمني المستقل:","Outcomes are recorded automatically when a stable candle is available. The buttons below are optional manual corrections. Signals remain disabled until 650 completed outcomes (automatic or manual) and a passing chronological holdout:"),
-            12,Color.WHITE,false);
-        learning.addView(note);
-        learning.addView(space(6));
-        LinearLayout labels=horizontal();
-        Button up=button(s("النتيجة الفعلية: صعود","ACTUAL: UP"),true);
-        Button down=button(s("النتيجة الفعلية: هبوط","ACTUAL: DOWN"),false);
-        labels.addView(up,new LinearLayout.LayoutParams(0,dp(48),1));
-        labels.addView(down,new LinearLayout.LayoutParams(0,dp(48),1));
-        up.setOnClickListener(v -> labelOutcome(1));
-        down.setOnClickListener(v -> labelOutcome(0));
-        learning.addView(labels);
-        Button export=button(s("تصدير بيانات التدريب CSV","EXPORT TRAINING CSV"),false);
-        export.setOnClickListener(v -> exportCsv());
-        learning.addView(space(8));
-        learning.addView(export);
-        Button importTraining=button(s("استيراد سجل التدريب السابق CSV","IMPORT PREVIOUS TRAINING CSV"),false);
-        importTraining.setOnClickListener(v -> pickTrainingCsv());
-        learning.addView(importTraining);
-
         content.addView(learning);
-
-        LinearLayout ohlc=card();
-        ohlc.addView(section(s("مختبر بيانات OHLC الحقيقية","HISTORICAL OHLC RESEARCH"),
-            s("نزّل عينة EUR/USD بدقيقة واحدة من مصدر عام مرخّص MIT، أو استورد ملف OHLC خاصًا بك. هذه بيانات فوركس مرجعية وليست شموع Quotex OTC، ولن تُستخدم كتنبؤ مباشر من لقطة الشاشة.",
-              "Download public MIT-licensed EUR/USD 1-minute reference data or import your own OHLC CSV. This is Forex reference data, NOT Quotex OTC, and is not connected to live screenshot predictions.")));
-        researchStats=text(getSharedPreferences("ohlc_research",0).getString("summary",
-            s("لم يتم فحص أي ملف OHLC بعد.","No OHLC dataset has been evaluated yet.")),
-            11,Color.rgb(184,198,212),false);
-        researchStats.setLineSpacing(dp(3),1f);
-        ohlc.addView(researchStats);
-        Button download=button(s("تنزيل EUR/USD وتدريب/اختبار محلي","DOWNLOAD EUR/USD + TRAIN/TEST"),true);
-        download.setOnClickListener(v -> runOhlcDownload());
-        ohlc.addView(space(6));
-        ohlc.addView(download);
-        Button importCsv=button(s("استيراد ملف OHLC من الهاتف","IMPORT OHLC CSV FROM PHONE"),false);
-        importCsv.setOnClickListener(v -> pickOhlcCsv());
-        ohlc.addView(importCsv);
-
-        TextView otcHelp=text(s("لجمع شموع OTC من مصدر مستقل: أنشئ مفتاحًا مجانيًا لدى المزوّد، ثم أدخله هنا. لا تدخل كلمة مرور Quotex أو SSID. الخطة المجانية متأخرة 15 دقيقة وتوفر حتى 3 أيام وخمسة رموز مختلفة يوميًا.",
-            "For OTC candles from an independent provider: create its free API key and enter it here. Never enter your Quotex password or SSID. Free tier is 15 minutes delayed and limited to up to 3 days and 5 symbols per day."),
-            11,Color.rgb(171,184,199),false);
-        otcHelp.setLineSpacing(dp(2),1f);
-        ohlc.addView(space(12));
-        ohlc.addView(section(s("مصدر شموع Quotex OTC (طرف ثالث)","QUOTEX OTC DATA SOURCE (THIRD PARTY)"),
-            s("المصدر غير رسمي وغير تابع لـQuotex. المفتاح يُستخدم للطلب عبر HTTPS فقط ولا يحفظه التطبيق على القرص.",
-              "The provider is unofficial and not affiliated with Quotex. The key is used for HTTPS requests only and is not stored on disk.")));
-        ohlc.addView(otcHelp);
-        otcSymbolInput=plainField("EURUSD_otc",false);
-        otcSymbolInput.setText("EURUSD_otc");
-        ohlc.addView(otcSymbolInput);
-        otcApiKeyInput=plainField(s("مفتاح OTCFeed المجاني","Free OTCFeed API key"),true);
-        ohlc.addView(otcApiKeyInput);
-        Button getKey=button(s("إنشاء مفتاح مجاني للمصدر","CREATE FREE PROVIDER KEY"),false);
-        getKey.setOnClickListener(v -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://otcfeed.com/signup"))); }
-            catch(Exception e) { Toast.makeText(this,s("تعذر فتح صفحة التسجيل","Unable to open signup page"),Toast.LENGTH_LONG).show(); }
-        });
-        ohlc.addView(getKey);
-        Button otcDownload=button(s("جمع شموع OTC وتدريب/اختبار النموذج","FETCH OTC CANDLES + TRAIN/TEST"),true);
-        otcDownload.setOnClickListener(v -> runQuotexOtcDownload());
-        ohlc.addView(otcDownload);
-        Button otcBatch=button(s("اكتشف أفضل خمسة أزواج Quotex OTC واجمعها منفصلة","DISCOVER TOP 5 QUOTEX OTC PAIRS + TRAIN SEPARATELY"),true);
-        otcBatch.setOnClickListener(v -> runQuotexOtcBatchDownload());
-        ohlc.addView(otcBatch);
-        Button exportOtc=button(s("تصدير بيانات OTC والنماذج ZIP","EXPORT OTC DATA + MODELS ZIP"),false);
-        exportOtc.setOnClickListener(v -> exportOtcBatchZip());
-        ohlc.addView(exportOtc);
-        Button importOtcZip=button(s("استيراد ZIP لعدة أزواج OTC وإعادة التدريب","IMPORT MULTI-PAIR OTC ZIP + RETRAIN"),false);
-        importOtcZip.setOnClickListener(v -> pickOtcZip());
-        ohlc.addView(importOtcZip);
-        Button otcSandbox=button(s("تجربة عينة OTC عامة دون مفتاح (Sandbox)","TRAIN PUBLIC OTC SANDBOX SAMPLE (NO KEY)"),false);
-        otcSandbox.setOnClickListener(v -> runQuotexSandboxDownload());
-        ohlc.addView(otcSandbox);
-
-        content.addView(ohlc);
-
-        LinearLayout disclosure=card();
-        TextView disclaimer=text(s(
-            "حدود الاستخدام\n\nهذا نموذج تجريبي للتحليل البصري، وليس مصدر أسعار أو بيانات OHLC موثقة ولا يضمن توقع الحركة التالية. مناطق الدعم والمقاومة تقديرات نسبية داخل المستطيل وليست مستويات سعرية. يلزم اختبار زمني كافٍ قبل تفسير النتائج، ولا توجد أوامر تداول آلية.",
-            "LIMITATIONS\n\nThis is an experimental visual-analysis model, not a verified price/OHLC feed and not a guarantee of the next move. Support/resistance are relative screen estimates, not price levels. A meaningful chronological test is required; no automated trading is implemented."),
-            11,Color.rgb(185,196,209),false);
-        disclaimer.setLineSpacing(dp(3),1f);
-        disclosure.addView(disclaimer);
-        content.addView(disclosure);
     }
 
     private void loadSettings() {
@@ -258,7 +105,7 @@ public class Main extends Activity {
         top.setText(String.valueOf(p.getInt("t",20)));
         right.setText(String.valueOf(p.getInt("r",100)));
         bottom.setText(String.valueOf(p.getInt("b",75)));
-        interval.setText(String.valueOf(p.getInt("interval",10)));
+        interval.setText(String.valueOf(p.getInt("interval",60)));
         offset.setText(String.valueOf(p.getInt("offset",0)));
         threshold.setText(String.valueOf(p.getInt("threshold",62)));
         refreshStatus();
