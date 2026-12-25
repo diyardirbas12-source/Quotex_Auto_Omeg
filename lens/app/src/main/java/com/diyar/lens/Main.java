@@ -156,8 +156,8 @@ public class Main extends Activity {
 
         LinearLayout learning=card();
         learning.addView(section(s("التعلّم المحلي والتحقق","LOCAL LEARNING & VALIDATION"),
-            s("يلزم 100 مثال موسوم على الأقل، مع 30 مثالًا صاعدًا و30 هابطًا. استخدم نفس الأصل والفاصل واللون والتكبير قدر الإمكان.",
-              "At least 100 labeled samples are required, including 30 UP and 30 DOWN. Keep asset, interval, theme and zoom consistent.")));
+            s("يجمع التطبيق تلقائيًا عينات تقديرية من ألوان الشموع الظاهرة أثناء المراقبة. ليست بيانات أسعار موثقة؛ تجنب تغيير الأصل والفاصل والتكبير.",
+              "During monitoring, visible candle colours supply weak historical labels, not verified prices. Keep asset, interval and zoom consistent.")));
         modelStats=text(s("العينات المسجلة: 0","Labeled examples: 0"),12,Color.rgb(184,198,212),false);
         modelStats.setLineSpacing(dp(4),1f);
         learning.addView(modelStats);
@@ -325,6 +325,7 @@ public class Main extends Activity {
         StringBuilder text=new StringBuilder();
         text.append(s("العينات المصنفة: ","Labeled samples: ")).append(stats.total)
             .append("  •  UP: ").append(stats.up).append("  •  DOWN: ").append(stats.down)
+            .append("\n").append(s("عينات بصرية تقديرية: ","Weak visual labels: ")).append(stats.visual)
             .append("\n").append(s("عينات تنتظر التسمية: ","Pending labels: ")).append(stats.pending)
             .append("\n").append(s("دقة تنبؤات سابقة خارج التدريب: ","Recorded live-call hit rate: "))
                 .append(stats.predictions==0?s("غير متاحة","not available"):Math.round(stats.accuracy*100)+"%")
@@ -340,8 +341,8 @@ public class Main extends Activity {
                 .append("\n").append(s("خط أساس الفئة الأكثر تكرارًا: ","Majority-class baseline: "))
                 .append(Math.round(model.getFloat("validation_baseline",0)*100)).append("%");
         } else {
-            text.append("\n").append(s("الاختبار الزمني يحتاج بيانات أكثر وتوزيعًا مناسبًا للفئتين.",
-                "Chronological holdout requires more data and both labels in the holdout."));
+            text.append("\n").append(s("الاختبار الزمني غير متاح مع العينات البصرية المتداخلة أو البيانات غير الكافية.",
+                "Holdout unavailable with overlapping visual labels or insufficient data."));
         }
         modelStats.setText(text.toString());
     }
