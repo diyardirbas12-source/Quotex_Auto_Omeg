@@ -14,18 +14,14 @@ public class LiveBiasStabilizerTest {
         assertEquals("UP",stabilizer.update(up()).direction);
     }
 
-    @Test public void oppositeDirectionMustPersistBeforeItCanFlip() {
+    @Test public void oppositeDirectionMustPersistThroughSmoothingAndConfirmation() {
         LiveBiasStabilizer stabilizer=new LiveBiasStabilizer();
         stabilizer.update(up()); stabilizer.update(up()); stabilizer.update(up());
         assertEquals("UP",stabilizer.update(down()).direction);
         assertEquals("UP",stabilizer.update(down()).direction);
-        // EMA is intentionally gradual; the opposite trend is not accepted
-        // until its smoothed score crosses zero and then confirms.
         assertEquals("UP",stabilizer.update(down()).direction);
-        for(int i=0;i<8;i++) stabilizer.update(down());
-        String direction="WAIT";
-        for(int i=0;i<5;i++) direction=stabilizer.update(down()).direction;
-        assertTrue("DOWN".equals(direction) || "WAIT".equals(direction));
+        assertEquals("UP",stabilizer.update(down()).direction);
+        assertEquals("DOWN",stabilizer.update(down()).direction);
     }
 
     @Test public void waitOrInvalidInputClearsTheOldDirection() {
