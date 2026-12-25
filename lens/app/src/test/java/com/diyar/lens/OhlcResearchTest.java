@@ -37,6 +37,26 @@ public class OhlcResearchTest {
         assertTrue(report.summary.contains("not a trading signal"));
     }
 
+
+    @Test public void acceptsUnixSecondsTimestampsAndDetectsNoArtificialGaps() throws Exception {
+        StringBuilder csv=new StringBuilder("time,open,high,low,close\\n");
+        double last=1.10000;
+        long start=Instant.parse("2026-01-01T00:00:00Z").getEpochSecond();
+        for(int i=0;i<2300;i++) {
+            double open=last;
+            double close=open+((i%3)==0?0.00012:-0.00008);
+            double high=Math.max(open,close)+0.00005;
+            double low=Math.min(open,close)-0.00005;
+            csv.append(start+i*60L).append(',').append(open).append(',').append(high)
+                .append(',').append(low).append(',').append(close).append('\\n');
+            last=close;
+        }
+        OhlcResearch.Report report=OhlcResearch.analyze(new StringReader(csv.toString()));
+        assertEquals(2300,report.bars);
+        assertTrue(report.samples>2000);
+        assertTrue(report.ready);
+    }
+
     @Test public void rejectsCsvWithoutRequiredOhlcColumns() throws Exception {
         try {
             OhlcResearch.analyze(new StringReader("date,price\n2026-01-01,1.2\n"));
