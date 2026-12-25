@@ -28,7 +28,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class Main extends Activity {
-    private static final int CAPTURE=41, OVERLAY=42, NOTIFICATIONS=43, PICK_OHLC=44;
+    private static final int CAPTURE=41, OVERLAY=42, NOTIFICATIONS=43, PICK_OHLC=44, SAVE_OTC_ZIP=45;
     private LinearLayout content;
     private EditText left,top,right,bottom,interval,offset,threshold,otcApiKeyInput,otcSymbolInput;
     private TextView status,scan,modelStats,researchStats;
@@ -201,8 +201,8 @@ public class Main extends Activity {
         importCsv.setOnClickListener(v -> pickOhlcCsv());
         ohlc.addView(importCsv);
 
-        TextView otcHelp=text(s("لجمع شموع OTC من مصدر مستقل: أنشئ مفتاحًا مجانيًا لدى المزوّد، ثم أدخله هنا. لا تدخل كلمة مرور Quotex أو SSID. الخطة المجانية متأخرة 15 دقيقة وتوفر حتى 3 أيام فقط.",
-            "For OTC candles from an independent provider: create its free API key and enter it here. Never enter your Quotex password or SSID. Free tier is 15 minutes delayed and limited to up to 3 days."),
+        TextView otcHelp=text(s("لجمع شموع OTC من مصدر مستقل: أنشئ مفتاحًا مجانيًا لدى المزوّد، ثم أدخله هنا. لا تدخل كلمة مرور Quotex أو SSID. الخطة المجانية متأخرة 15 دقيقة وتوفر حتى 3 أيام وخمسة رموز مختلفة يوميًا.",
+            "For OTC candles from an independent provider: create its free API key and enter it here. Never enter your Quotex password or SSID. Free tier is 15 minutes delayed and limited to up to 3 days and 5 symbols per day."),
             11,Color.rgb(171,184,199),false);
         otcHelp.setLineSpacing(dp(2),1f);
         ohlc.addView(space(12));
@@ -224,6 +224,12 @@ public class Main extends Activity {
         Button otcDownload=button(s("جمع شموع OTC وتدريب/اختبار النموذج","FETCH OTC CANDLES + TRAIN/TEST"),true);
         otcDownload.setOnClickListener(v -> runQuotexOtcDownload());
         ohlc.addView(otcDownload);
+        Button otcBatch=button(s("جمع خمسة أصول Quotex OTC وتدريب كل نموذج منفصلًا","COLLECT 5 QUOTEX OTC ASSETS + TRAIN SEPARATE MODELS"),true);
+        otcBatch.setOnClickListener(v -> runQuotexOtcBatchDownload());
+        ohlc.addView(otcBatch);
+        Button exportOtc=button(s("تصدير بيانات OTC والنماذج ZIP","EXPORT OTC DATA + MODELS ZIP"),false);
+        exportOtc.setOnClickListener(v -> exportOtcBatchZip());
+        ohlc.addView(exportOtc);
         Button otcSandbox=button(s("تجربة عينة OTC عامة دون مفتاح (Sandbox)","TRAIN PUBLIC OTC SANDBOX SAMPLE (NO KEY)"),false);
         otcSandbox.setOnClickListener(v -> runQuotexSandboxDownload());
         ohlc.addView(otcSandbox);
@@ -317,6 +323,8 @@ public class Main extends Activity {
             Toast.makeText(this,s("لم يتم منح إذن التقاط الشاشة","Screen-capture permission was not granted"),Toast.LENGTH_SHORT).show();
         } else if(request==PICK_OHLC && result==RESULT_OK && data!=null && data.getData()!=null) {
             runOhlcImport(data.getData());
+        } else if(request==SAVE_OTC_ZIP && result==RESULT_OK && data!=null && data.getData()!=null) {
+            writeOtcBatchZip(data.getData());
         }
     }
 
