@@ -41,9 +41,10 @@ final class CandleModel {
     static int train(Context context) {
         LearningStore store=new LearningStore(context);
         List<LearningStore.Sample> rows=store.all();
+        store.close();
         int up=0,down=0;
         for(LearningStore.Sample s:rows) { if(s.label==1) up++; else down++; }
-        if(rows.size()<30 || up<8 || down<8) {
+        if(rows.size()<100 || up<30 || down<30) {
             SharedPreferences p=context.getSharedPreferences(PREFS,0);
             p.edit().putBoolean(READY,false).putInt(COUNT,rows.size()).apply();
             return rows.size();
