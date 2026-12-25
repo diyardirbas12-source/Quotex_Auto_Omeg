@@ -61,6 +61,9 @@ public class Monitor extends Service {
     private volatile String latestPrediction="No prediction yet";
     private volatile String latestLiveBias="WAIT";
     private volatile int latestLiveStrength=0;
+    private volatile double latestLiveScore=0.0;
+    private volatile String latestLastCandleDirection="WAIT";
+    private final LiveBiasStabilizer liveBiasStabilizer=new LiveBiasStabilizer();
     private long lastFrameAt=0L;
     private volatile long lastGoodFrameAt=0L;
     private volatile double latestFrameQuality=0.0;
@@ -84,6 +87,9 @@ public class Monitor extends Service {
                 if(frameAge>2000L) {
                     latestLiveBias="WAIT";
                     latestLiveStrength=0;
+                    latestLiveScore=0.0;
+                    latestLastCandleDirection="WAIT";
+                    liveBiasStabilizer.reset();
                 }
                 long boundary=CycleClock.nextBoundary(deviceNow,seconds,offset);
                 long remaining=boundary-adjusted;
@@ -199,17 +205,24 @@ public class Monitor extends Service {
                 latestCandleCount=0;
                 latestLiveBias="WAIT";
                 latestLiveStrength=0;
+                latestLiveScore=0.0;
+                latestLastCandleDirection="WAIT";
+                liveBiasStabilizer.reset();
                 lastGoodFrameAt=0L;
                 latestPrediction="No model output — adjust chart area or wait for at least 4 candles";
             } else {
                 CandleTracker.Snapshot tracking=candleTracker.update(result.candles,image.getWidth());
                 latestStableFrames=tracking.stableFrames;
                 latestFrameStability=tracking.stability;
-                LiveChartBias.Result liveBias=LiveChartBias.analyze(
+                LiveChartBias.Result rawLiveBias=LiveChartBias.analyze(
                     result.features,latestCandleCount,tracking.stableFrames,
                     tracking.stability,result.quality);
+                LiveChartBias.Result liveBias=liveBiasStabilizer.update(rawLiveBias);
                 latestLiveBias=liveBias.direction;
                 latestLiveStrength=liveBias.strengthIndex;
+                latestLiveScore=liveBias.score;
+                latestLastCandleDirection=result.candles!=null && !result.candles.isEmpty()
+                    ? (result.candles.get(result.candles.size()-1).direction>0?"UP":"DOWN") : "WAIT";
                 lastGoodFrameAt=now;
                 // Weak visual labels only; exclude newest two groups.
                 if(tracking.stableFrames>=3 && result.quality>=0.65 &&
@@ -250,6 +263,9 @@ public class Monitor extends Service {
         } catch(Exception e) {
             latestLiveBias="WAIT";
             latestLiveStrength=0;
+            latestLiveScore=0.0;
+            latestLastCandleDirection="WAIT";
+            liveBiasStabilizer.reset();
             latestDetail="Frame analysis error: "+e.getClass().getSimpleName();
         } finally {
             if(image!=null) image.close();
@@ -311,9 +327,12 @@ public class Monitor extends Service {
                     ? "\nالميل اللحظي للرسم: "+liveName+" • مؤشر بصري "+latestLiveStrength+"/100 • ليس توقعًا للشمعة التالية."
                     : "\nCurrent chart trend: "+liveName+" • visual index "+latestLiveStrength+"/100 • not a next-candle forecast.";
             }
+            long cycleEnd=boundary+seconds*1000L;
             learningStore.addPending(features,pUp,p.ready &&
-                ("UP".equals(decision.label)||"DOWN".equals(decision.label)),
-                boundary+seconds*1000L,seconds);
+                ("UP".equals(decision.label)||"DOWN".equals(decision.label)),cycleEnd,seconds);
+            learningStore.addLiveBiasSnapshot(cycleEnd,features,latestLastCandleDirection,
+                latestLiveBias,latestLiveStrength,latestLiveScore,latestFrameQuality,
+                latestFrameStability,latestCandleCount,seconds);
             stored=true;
         }
 
@@ -361,6 +380,7 @@ public class Monitor extends Service {
         if(label<0) return;
 
         if(learningStore.completeAutoOutcome(pending,label)) {
+            learningStore.labelLiveBiasSnapshot(pending.cycleEnd,label,"visual_auto");
             LearningStore.Stats stats=learningStore.stats();
             latestAutoStatus=" • auto outcomes "+stats.automatic+" / "+stats.total;
             // Keep CPU use bounded on mobile: retrain every 5 newly resolved outcomes.
@@ -392,6 +412,7 @@ public class Monitor extends Service {
         }
         int seconds=prefs.getInt("interval",10);
         learningStore.add(pending.features,label,pending.predicted,pending.signal,seconds);
+        learningStore.labelLiveBiasSnapshot(pending.cycleEnd,label,"manual");
         int total=CandleModel.train(this);
         LearningStore.Stats stats=learningStore.stats();
         String state="Saved actual outcome "+(label==1?"UP":"DOWN")+
@@ -511,23 +532,24 @@ public class Monitor extends Service {
             if(state.length()>100) state=state.substring(0,97)+"…";
             boolean arabic=getSharedPreferences("lens_ui",0).getBoolean("arabic",true);
             String archive=HistoricalOtcModel.overlayLabel(arabic);
-            String live;
-            if("UP".equals(latestLiveBias))
-                live=arabic?"اتجاه الرسم الآن: صعود UP":"LIVE CHART TREND: UP";
-            else if("DOWN".equals(latestLiveBias))
-                live=arabic?"اتجاه الرسم الآن: هبوط DOWN":"LIVE CHART TREND: DOWN";
-            else
-                live=arabic?"اتجاه الرسم: انتظار — ثبّت الرسم":"LIVE CHART TREND: WAIT — stabilizing";
+            String lastValue="UP".equals(latestLastCandleDirection)?"UP":
+                ("DOWN".equals(latestLastCandleDirection)?"DOWN":"WAIT");
+            String trendValue="UP".equals(latestLiveBias)?"UP":
+                ("DOWN".equals(latestLiveBias)?"DOWN":"WAIT");
+            String lastLabel=arabic?"آخر شمعة مرئية: ":"LAST VISIBLE CANDLE: ";
+            String trendLabel=arabic?"ميل الرسم الحديث: ":"RECENT CHART BIAS: ";
             String strength=arabic?"مؤشر بصري ":"Visual index ";
             String next=overlayExpanded
-                ? "QUOTEX LENS • LIVE\n"+live+" • "+strength+latestLiveStrength+"/100"
+                ? "QUOTEX LENS • LIVE\n"+lastLabel+lastValue+"\n"+trendLabel+trendValue
+                    +" • "+strength+latestLiveStrength+"/100"
                     +"\nNEXT CANDLE MODEL: "+state+"\n"+archive+"\n"+countdown
                     +"\nTap to collapse • Drag to move"
-                : "LENS • "+live+" • "+strength+latestLiveStrength+"/100 • "+countdown;
+                : "LENS • LAST "+lastValue+" • TREND "+trendValue+" • "+strength+latestLiveStrength+"/100 • "+countdown;
             getSharedPreferences("lens_runtime",0).edit()
                 .putString("historical_prediction",archive)
                 .putString("live_visual_bias",latestLiveBias)
                 .putInt("live_visual_strength",latestLiveStrength)
+                .putString("last_visible_candle",latestLastCandleDirection)
                 .putString("next_candle_prediction",state)
                 .apply();
             if(!next.contentEquals(overlay.getText())) overlay.setText(next);
@@ -551,6 +573,11 @@ public class Monitor extends Service {
         if(projection!=null) { try { projection.stop(); } catch(Exception ignored) {} projection=null; }
         if(captureThread!=null) { captureThread.quitSafely(); captureThread=null; }
         candleTracker.reset();
+        liveBiasStabilizer.reset();
+        latestLiveBias="WAIT";
+        latestLiveStrength=0;
+        latestLiveScore=0.0;
+        latestLastCandleDirection="WAIT";
         latestStableFrames=0;
         latestFrameStability=0;
         latestFrameQuality=0;
