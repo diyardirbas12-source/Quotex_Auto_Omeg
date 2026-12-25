@@ -1,6 +1,8 @@
 package com.diyar.lens;
 
 import android.content.Context;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -32,6 +34,63 @@ final class OhlcResearch {
             this.skipped=skipped; this.ready=ready; this.accuracy=accuracy;
             this.baseline=baseline; this.brier=brier;
         }
+    }
+
+    static Report downloadQuotexOtcAndTrain(Context context,String apiKey,String symbol) throws Exception {
+        if(apiKey==null || apiKey.trim().isEmpty()) throw new IllegalArgumentException("Enter your independent OTC data API key in the app.");
+        if(symbol==null || !symbol.matches("[A-Za-z0-9._-]{3,40}")) throw new IllegalArgumentException("Invalid OTC symbol");
+        String url="https://otcfeed.com/v1/candles?symbol="+java.net.URLEncoder.encode(symbol,"UTF-8")+"&tf=1m&limit=5000";
+        HttpURLConnection connection=(HttpURLConnection)new URL(url).openConnection();
+        connection.setConnectTimeout(20000); connection.setReadTimeout(60000);
+        connection.setRequestProperty("User-Agent","QuotexLens/0.5.1");
+        connection.setRequestProperty("Authorization","Bearer "+apiKey.trim());
+        try {
+            int code=connection.getResponseCode();
+            InputStream response=code>=200 && code<300?connection.getInputStream():connection.getErrorStream();
+            if(response==null) throw new IOException("OTC data API HTTP "+code);
+            String body;
+            try(InputStream in=response; ByteArrayOutputStream out=new ByteArrayOutputStream()) {
+                byte[] buffer=new byte[8192]; int n,total=0;
+                while((n=in.read(buffer))!=-1) {
+                    total+=n;
+                    if(total>10*1024*1024) throw new IOException("OTC response exceeds 10 MB limit");
+                    out.write(buffer,0,n);
+                }
+                body=out.toString("UTF-8");
+            }
+            JSONObject root=new JSONObject(body);
+            if(code<200 || code>=300 || !root.optBoolean("ok",false)) {
+                throw new IOException("OTC provider error: "+root.optString("error","HTTP "+code)+
+                    " "+root.optString("code",""));
+            }
+            JSONArray candles=root.optJSONArray("candles");
+            if(candles==null || candles.length()==0) throw new IOException("Provider returned no candles for "+symbol);
+            TreeMap<Long,JSONObject> ordered=new TreeMap<>();
+            int incomplete=0;
+            for(int i=0;i<candles.length();i++) {
+                JSONObject candle=candles.getJSONObject(i);
+                if(candle.has("complete") && !candle.optBoolean("complete",false)) { incomplete++; continue; }
+                ordered.put(candle.getLong("time"),candle);
+            }
+            StringBuilder csv=new StringBuilder("datetime,open,high,low,close\n");
+            for(Map.Entry<Long,JSONObject> entry:ordered.entrySet()) {
+                JSONObject candle=entry.getValue();
+                csv.append(Instant.ofEpochSecond(entry.getKey())).append(',')
+                    .append(candle.getDouble("open")).append(',')
+                    .append(candle.getDouble("high")).append(',')
+                    .append(candle.getDouble("low")).append(',')
+                    .append(candle.getDouble("close")).append('\n');
+            }
+            if(ordered.size()<100) throw new IOException("Only "+ordered.size()+" complete OTC candles returned");
+            String source="Quotex "+symbol+" 1-minute OTC candles via independent OTCFeed API (free-tier delay/history limits apply)";
+            if(root.optBoolean("history_limited",false)) source+=" [history limited]";
+            Report report=analyze(new StringReader(csv.toString()),source);
+            save(context,report,source);
+            String enriched=report.summary+"\nIncomplete/forming bars excluded: "+incomplete+
+                "\nIndependent provider; not affiliated with Quotex. Free-key responses are delayed; check feed/data gaps before interpreting results.";
+            return new Report(enriched,report.weights,report.bars,report.samples,report.skipped+incomplete,
+                report.ready,report.accuracy,report.baseline,report.brier);
+        } finally { connection.disconnect(); }
     }
 
     private static final class Bars {
@@ -96,7 +155,7 @@ final class OhlcResearch {
             }
         } finally { connection.disconnect(); }
         try(InputStream in=new BufferedInputStream(new FileInputStream(target))) {
-            Report report=analyze(new InputStreamReader(in,StandardCharsets.UTF_8));
+            Report report=analyze(new InputStreamReader(in,StandardCharsets.UTF_8),DATASET);
             save(context,report,DATASET);
             return report;
         }
@@ -104,13 +163,15 @@ final class OhlcResearch {
 
     static Report importAndTrain(Context context,InputStream input,String source) throws Exception {
         try(Reader reader=new BufferedReader(new InputStreamReader(input,StandardCharsets.UTF_8))) {
-            Report report=analyze(reader);
+            Report report=analyze(reader,source);
             save(context,report,source);
             return report;
         }
     }
 
-    static Report analyze(Reader input) throws IOException {
+    static Report analyze(Reader input) throws IOException { return analyze(input,"Imported OHLC CSV"); }
+
+    static Report analyze(Reader input,String datasetDescription) throws IOException {
         Bars bars=new Bars();
         try(BufferedReader reader=new BufferedReader(input,65536)) {
             String header=reader.readLine();
@@ -137,7 +198,7 @@ final class OhlcResearch {
             }
         }
         if(bars.n<100) throw new IOException("Only "+bars.n+" valid OHLC rows were found; at least 100 are required");
-        return trainBars(bars);
+        return trainBars(bars,datasetDescription);
     }
 
     private static int find(String[] a,String... options) {
@@ -162,7 +223,7 @@ final class OhlcResearch {
         throw new IllegalArgumentException("Invalid timestamp: "+s);
     }
 
-    private static Report trainBars(Bars b) {
+    private static Report trainBars(Bars b,String datasetDescription) {
         int capacity=b.n-8;
         if(capacity<100) throw new IllegalArgumentException("Not enough sequential candles");
         double[][] x=new double[capacity][FEATURES];
@@ -198,14 +259,14 @@ final class OhlcResearch {
         for(int i=valEnd;i<used;i++) if(y[i]==1) testUp++; else testDown++;
         String packed=pack(production);
         String text=String.format(Locale.US,
-            "Dataset: EURUSD 1-minute public Forex reference (not Quotex/OTC)\n"+
+            "Dataset: "+datasetDescription+"\n"+
             "Valid candles: %d | skipped/invalid rows: %d\n"+
             "Period: %s to %s\n"+
             "Labels: %d (UP %d / DOWN %d)\n"+
             "Chronological split: 70%% train / 15%% validation / 15%% final test\n"+
             "Validation accuracy: %.2f%% | Brier: %.4f\n"+
             "FINAL untouched test: %.2f%% accuracy | majority baseline %.2f%% | Brier %.4f | n=%d (UP %d / DOWN %d)\n"+
-            "The tested dataset is not a Quotex OTC feed. This research model is not connected to live screen predictions.",
+            "This research model is not connected to live screen predictions.",
             b.n,b.skipped,b.first,b.last,used,up,down,
             validationMetrics.accuracy*100,validationMetrics.brier,
             test.accuracy*100,test.baseline*100,test.brier,test.n,testUp,testDown);
