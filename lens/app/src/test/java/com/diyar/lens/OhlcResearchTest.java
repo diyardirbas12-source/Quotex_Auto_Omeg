@@ -32,7 +32,7 @@ public class OhlcResearchTest {
         assertTrue(report.samples>2000);
         assertTrue(Double.isFinite(report.accuracy));
         assertTrue(report.summary.contains("FINAL untouched test"));
-        assertTrue(report.summary.contains("not Quotex/OTC"));
+        assertTrue(report.summary.contains("Imported OHLC CSV"));
     }
 
     @Test public void rejectsCsvWithoutRequiredOhlcColumns() throws Exception {
