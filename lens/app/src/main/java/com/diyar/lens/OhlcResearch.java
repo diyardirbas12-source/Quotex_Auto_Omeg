@@ -555,7 +555,7 @@ final class OhlcResearch {
             " | next 1m research estimate: "+nextDirection+
             " | raw model P(UP): "+String.format(Locale.US,"%.1f%%",nextUp*100.0)+
             "\nاتجاه الشمعة التالية (بحثي): "+nextDirectionArabic+
-            "\n(بيانات OTCFeed المجانية متأخرة 15 دقيقة؛ ليست إشارة لحظية أو ضمانًا للربح)";
+            "\n(بيانات OTCFeed المجانية متأخرة 15 دقيقة؛ ليست إشارة لحظية أو ضمانًا للربح — not a trading signal)";
         return new Report(text,packed,b.n,used,b.skipped,true,edgeQualified,test.accuracy,test.baseline,test.brier);
     }
 
