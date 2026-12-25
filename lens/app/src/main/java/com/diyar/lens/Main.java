@@ -30,7 +30,7 @@ public class Main extends Activity {
     private LinearLayout content;
     private EditText left,top,right,bottom,interval,offset,threshold;
     private TextView status,scan,modelStats;
-    private boolean waitingForOverlay=false;
+    private boolean waitingForOverlay=false;\n    private boolean notificationPromptHandled=false;
     private final android.os.Handler ui=new android.os.Handler();
     private final Runnable refresh=new Runnable() {
         @Override public void run() { refreshStatus(); ui.postDelayed(this,800); }
@@ -151,18 +151,12 @@ public class Main extends Activity {
 
     private void beginCapture() {
         if(!saveSettings(false)) return;
-        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {
+        if(Build.VERSION.SDK_INT>=33 && !notificationPromptHandled && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {
+            notificationPromptHandled=true;
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFICATIONS);
             return;
         }
-        if(!Settings.canDrawOverlays(this)) {
-            waitingForOverlay=true;
-            Intent i=new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:"+getPackageName()));
-            startActivityForResult(i,OVERLAY);
-            return;
-        }
-        MediaProjectionManager manager=(MediaProjectionManager)getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-        startActivityForResult(manager.createScreenCaptureIntent(),CAPTURE);
+        requestOverlayAndCapture();
     }
 
     @Override protected void onActivityResult(int request,int result,Intent data) {
@@ -187,9 +181,21 @@ public class Main extends Activity {
         super.onRequestPermissionsResult(request,permissions,results);
         if(request==NOTIFICATIONS) {
             // Foreground capture remains available even if notification permission is denied.
-            if(results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED) beginCapture();
-            else Toast.makeText(this,"Enable notifications for pre-cycle alerts, then press Start again.",Toast.LENGTH_LONG).show();
+            if(results.length==0 || results[0]!=PackageManager.PERMISSION_GRANTED)
+                Toast.makeText(this,"Notifications are disabled; the overlay and live analysis can still run, but alerts may be hidden.",Toast.LENGTH_LONG).show();
+            requestOverlayAndCapture();
         }
+    }
+
+    private void requestOverlayAndCapture() {
+        if(!Settings.canDrawOverlays(this)) {
+            waitingForOverlay=true;
+            Intent i=new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:"+getPackageName()));
+            startActivityForResult(i,OVERLAY);
+            return;
+        }
+        MediaProjectionManager manager=(MediaProjectionManager)getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+        startActivityForResult(manager.createScreenCaptureIntent(),CAPTURE);
     }
 
     private void labelOutcome(int label) {
@@ -268,7 +274,7 @@ public class Main extends Activity {
         e.setHintTextColor(Color.rgb(104,121,139)); e.setHint(hint); e.setInputType( android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
         e.setPadding(dp(8),dp(5),dp(8),dp(5));
         GradientDrawable bg=new GradientDrawable(); bg.setColor(Color.rgb(11,20,31)); bg.setCornerRadius(dp(9)); bg.setStroke(dp(1),Color.rgb(48,68,88));
-        e.setBackground(bg); return e;
+        e.setBackground(bg); e.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(41))); return e;
     }
     private Button button(String label,boolean primary) {
         Button b=new Button(this); b.setText(label); b.setTextSize(12); b.setAllCaps(false);
