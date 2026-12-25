@@ -170,7 +170,13 @@ final class OhlcResearch {
     private static Report downloadOtcSource(Context context,String apiKey,String symbol,boolean sandbox) throws Exception {
         symbol=normalizeQuotexSymbol(symbol);
         String prefix=sandbox?"https://otcfeed.com/v1/sandbox/candles?":"https://otcfeed.com/v1/candles?";
-        String url=prefix+"symbol="+java.net.URLEncoder.encode(symbol,"UTF-8")+"&tf=1m&limit=5000";
+        String url=prefix+"symbol="+java.net.URLEncoder.encode(symbol,"UTF-8")+
+            "&broker=quotex&tf=1m&limit=5000";
+        if(!sandbox) {
+            long to=System.currentTimeMillis()/1000L;
+            long from=to-3L*86400L;
+            url+="&from="+from+"&to="+to;
+        }
         HttpURLConnection connection=(HttpURLConnection)new URL(url).openConnection();
         connection.setConnectTimeout(20000); connection.setReadTimeout(60000);
         connection.setRequestProperty("User-Agent","QuotexLens/0.5.1");
@@ -196,8 +202,9 @@ final class OhlcResearch {
             }
             String returnedSymbol=root.optString("symbol",symbol);
             if(!symbol.equalsIgnoreCase(returnedSymbol)) throw new IOException("Provider symbol mismatch: "+returnedSymbol);
-            String returnedBroker=root.optString("broker","quotex");
-            if(!"quotex".equalsIgnoreCase(returnedBroker)) throw new IOException("Rejected non-Quotex source: "+returnedBroker);
+            String returnedBroker=root.optString("broker","");
+            if(!sandbox && !"quotex".equalsIgnoreCase(returnedBroker))
+                throw new IOException("Rejected non-Quotex or unverified source: "+returnedBroker);
             JSONArray candles=root.optJSONArray("candles");
             if(candles==null || candles.length()==0) throw new IOException("Provider returned no candles for "+symbol);
             TreeMap<Long,JSONObject> ordered=new TreeMap<>();
