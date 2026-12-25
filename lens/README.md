@@ -1,4 +1,4 @@
-# Quotex Lens for Android — 0.3.2
+# Quotex Lens for Android — 0.6.8
 
 A local-only Android screen-analysis and manual-learning prototype. It observes a user-selected chart rectangle after explicit Android screen-capture consent.
 
@@ -22,8 +22,8 @@ A local-only Android screen-analysis and manual-learning prototype. It observes 
 2. Captures the screen in a foreground service and analyses only the percentage rectangle configured by the user.
 3. Detects red/green candle-like pixel groups from common chart themes.
 4. Estimates recent direction, momentum, normalized range and repeated relative screen levels.
-5. Collects features and the user's manually confirmed outcome in a local SQLite database.
-6. Trains a small logistic-regression model on-device after at least 100 labeled samples, including at least 30 from each class.
+5. Collects cycle features and automatically inferred visual outcomes in a local SQLite database; manual confirmation remains available.
+6. Retrains a small logistic-regression model on-device from automatic visual and manual outcomes after at least 650 eligible labels, including at least 150 per direction, and only enables next-candle output if the chronological holdout gate passes.
 7. Reports recorded historical calls and a chronological holdout metric when enough data exists.
 8. Exports labeled samples as CSV.
 
@@ -116,7 +116,7 @@ The Actions artifact Quotex-OTC-Sandbox-Training contains the exact sample CSV, 
 - The direct in-app collector now discovers the provider's top-coverage Quotex OTC symbols, keeps the user-selected symbol first, and fetches at most five symbols per request batch to respect the free plan. Per-pair local CSV archives accumulate unique timestamps over repeated imports/downloads; sandbox files remain separate.
 - OHLC labels now use exact consecutive one-minute bars. Chronological training uses 70/15/15 partitions, with an eight-example embargo around boundaries to reduce overlapping-feature leakage. The final test model is fitted only on pre-test data; final research weights are refit on all rows only after the test score is recorded.
 - The OHLC report shows a next-candle direction only as a research estimate. It is forced to WAIT unless the final holdout contains at least 500 examples, accuracy exceeds the majority baseline, Brier is below 0.25, and the 95% Wilson lower bound exceeds the baseline.
-- The screen-pixel model is separate. It now requires at least 650 manually confirmed labels, at least 150 in each direction, a 100+ sample chronological holdout with at least 25 labels in each class, and the same strict accuracy/Brier/Wilson qualification. Eight observations around the validation boundary are purged because successive screen features overlap. Weak visual pseudo-labels remain excluded.
+- The screen-pixel model is separate. It requires at least 650 eligible automatic/manual outcomes, at least 150 in each direction, a 100+ sample chronological holdout with at least 25 labels in each class, and strict accuracy/Brier/Wilson qualification. Eight observations around the validation boundary are purged because successive screen features overlap. Weak historical visual pseudo-labels remain excluded.
 - More rows or more symbols do not imply more accuracy. The public previews remain short and delayed; long, current per-pair history still requires the user's authorized data-provider API key or another licensed data source. No official Quotex API, broker-time sync, trading execution, or profitability claim is implemented.
 
 
@@ -153,3 +153,14 @@ The Actions artifact Quotex-OTC-Sandbox-Training contains the exact sample CSV, 
 - A five-second notification cooldown prevents rapid alternating chart colours from creating notification spam; persistent opposite direction changes can alert after the cooldown.
 - The main app status panel now shows the current live chart direction and its visual index, in addition to the floating overlay.
 - These are screen-derived descriptions of the currently visible chart direction. They are not next-candle predictions, probabilities, verified OHLC, or evidence of trading edge. The next-candle model remains separately gated by 650 user-confirmed labels and chronological validation.
+
+
+## 0.6.8 — automatic visual training
+
+- Completed automatic visual outcomes (source=auto) now enter the screen-model training pool alongside manually confirmed outcomes. Weak historical source=visual pseudo-labels remain excluded.
+- Automatic outcomes require at least four stable tracking frames, a tracking-stability score of 0.75 or higher, image quality of 0.75 or higher, four repeated direction observations spanning at least 900 ms, and a candle-position continuity check.
+- The same visible candle position is not counted again in successive short monitoring cycles, reducing repeated labels for one candle.
+- The model retrains automatically in a background executor after data batches and when the 650-label threshold is first reached. Further retraining is throttled; screen capture is not blocked by model fitting.
+- The active training pool is the latest 2,000 eligible labels. Readiness still requires 650 labels, at least 150 UP and 150 DOWN, a chronological holdout with at least 100 examples and 25 per class, accuracy above the majority baseline, Brier below 0.25, and a 95% Wilson lower bound above baseline.
+- Live-call hit rate and Brier remain calculated only from manually confirmed outcomes. Automatic labels are inferred from screen pixels; they are not broker-verified OHLC, exact close-time data, or proof of a predictive edge. If visual detection is wrong or chart timing is misaligned, the model can learn incorrect labels. A failed holdout keeps next-candle output at WAIT.
+- Version 0.6.8 invalidates the previous manual-only model weights and retrains under the new source policy. It does not import outside data or connect to a Quotex API.
