@@ -118,7 +118,7 @@ public class Main extends Activity {
         actions.addView(stop);
         content.addView(actions);
         LinearLayout live=card();
-        live.addView(section(s("اتجاه الرسم اللحظي","LIVE CHART DIRECTION"),s("تعرض النافذة آخر شمعة مرئية منفصلة عن ميل مجموعة الشموع الحديثة. لا يتبدل الميل إلا بعد ترشيح الإطارات وتأكيد ثلاث قراءات متتابعة. المؤشر مقياس بصري غير احتمالي، وليس توقعًا للشمعة التالية.","The overlay separates the last visible candle from recent chart bias. The bias changes only after frame filtering and three consecutive confirmations. The index is a visual measure, not a probability or a next-candle forecast.")));
+        live.addView(section(s("اتجاه الرسم اللحظي","LIVE CHART DIRECTION"),s("تعرض النافذة آخر مجموعة شموع مكتشفة — وقد تكون قيد التكوين — منفصلة عن ميل حتى 8 مجموعات حديثة. لا يتبدل الميل إلا بعد ترشيح الإطارات وتأكيد ثلاث قراءات متتابعة. المؤشر مقياس بصري غير احتمالي، وليس توقعًا للشمعة التالية.","The overlay separates the last detected candle group—which may still be forming—from the bias across up to 8 recent groups. The bias changes only after frame filtering and three consecutive confirmations. The index is visual, not a probability or a next-candle forecast.")));
         status=text("",16,Color.WHITE,true);
         scan=text("",13,Color.rgb(171,184,199),false);
         live.addView(status); live.addView(scan);
