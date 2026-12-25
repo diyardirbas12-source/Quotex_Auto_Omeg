@@ -416,8 +416,8 @@ public class Main extends Activity {
                 .append("\n").append(s("خط أساس الفئة الأكثر تكرارًا: ","Majority-class baseline: "))
                 .append(Math.round(model.getFloat("validation_baseline",0)*100)).append("%");
         } else {
-            text.append("\n").append(s("الاختبار الزمني غير متاح مع العينات البصرية المتداخلة أو البيانات غير الكافية.",
-                "Holdout unavailable with overlapping visual labels or insufficient data."));
+            text.append("\n").append(s("الاختبار الزمني يحتاج نتائج يدوية موثقة وكافية في الاتجاهين.",
+                "Holdout requires enough manually verified outcomes and both directions."));
         }
         modelStats.setText(text.toString());
     }
