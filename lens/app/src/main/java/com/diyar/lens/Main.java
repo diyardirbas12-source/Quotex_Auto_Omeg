@@ -108,7 +108,7 @@ public class Main extends Activity {
         content.addView(otc);
         LinearLayout actions=card();
         actions.addView(section(s("إشارة قبل افتتاح الشمعة بـ 5 ثوانٍ","5-SECOND PRE-CANDLE SIGNAL"),
-            s("اضبط رسم Quotex على شموع دقيقة واحدة. عند طلب مشاركة الشاشة اختر "الشاشة بالكامل" وليس نافذة Lens فقط، ثم انتقل إلى Quotex واترك الرسم ظاهرًا. يعمل Lens في الخلفية ويراقب الشاشة ويرسل تنبيهًا قبل حد الدقيقة بنحو 5 ثوانٍ. لا تنتقل إلى تطبيق آخر أثناء التحليل.",
+            s("اضبط رسم Quotex على شموع دقيقة واحدة. عند طلب مشاركة الشاشة اختر «الشاشة بالكامل» وليس نافذة Lens فقط، ثم انتقل إلى Quotex واترك الرسم ظاهرًا. يعمل Lens في الخلفية ويراقب الشاشة ويرسل تنبيهًا قبل حد الدقيقة بنحو 5 ثوانٍ. لا تنتقل إلى تطبيق آخر أثناء التحليل.",
               "Set the Quotex chart to 1-minute candles. Start screen sharing here, then switch to Quotex and keep its chart visible. Lens runs in the foreground service while Quotex stays on screen and alerts about 5 seconds before the minute boundary. Do not switch to another app during analysis.")));
         Button start=button(s("بدء التحليل والتعلّم","START ANALYSIS"),true);
         start.setOnClickListener(v -> beginCapture());
