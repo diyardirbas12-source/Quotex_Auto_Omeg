@@ -398,7 +398,7 @@ final class OhlcResearch {
         if(used<MIN_SAMPLES || up<100 || down<100) {
             String text="Dataset: "+datasetDescription+"\nOHLC rows: "+b.n+" | usable labels: "+used+" (UP "+up+", DOWN "+down+")\n"+
                 "Insufficient for a reliable research split. Need at least "+MIN_SAMPLES+" non-doji next-candle labels.";
-            return new Report(text,"",b.n,used,b.skipped,false,0,0,0);
+            return new Report(text,"",b.n,used,b.skipped,false,false,0,0,0);
         }
         x=Arrays.copyOf(x,used); y=Arrays.copyOf(y,used);
         int trainEnd=(int)(used*0.70), valEnd=(int)(used*0.85);
@@ -413,7 +413,11 @@ final class OhlcResearch {
         for(int i=valEnd;i<used;i++) if(y[i]==1) testUp++; else testDown++;
         String packed=pack(production);
         double nextUp=production.probability(features(b,b.n-1));
-        String nextDirection=nextUp>=0.5?"UP":"DOWN";
+        boolean edgeQualified=test.n>=500 && test.accuracy>test.baseline &&
+            test.brier<0.25 && test.wilsonLower>test.baseline;
+        double nextConfidence=Math.max(nextUp,1.0-nextUp);
+        String nextDirection=!edgeQualified || nextConfidence<0.55 ? "WAIT — no validated edge" :
+            (nextUp>=0.5?"UP":"DOWN");
         String text=String.format(Locale.US,
             "Dataset: "+datasetDescription+"\n"+
             "Valid candles: %d | skipped/invalid rows: %d\n"+
@@ -423,15 +427,16 @@ final class OhlcResearch {
             "Validation accuracy: %.2f%% | Brier: %.4f\n"+
             "FINAL untouched test: %.2f%% accuracy | majority baseline %.2f%% | Brier %.4f | n=%d (UP %d / DOWN %d)\n"+
             "Production weights refit on all %d historical labels after test scoring.\n"+
+            "Strict edge qualification: %s | Wilson 95%% lower bound %.2f%% vs majority baseline %.2f%%.\n"+
             "This research model is not connected to live screen predictions.",
             b.n,b.skipped,b.first,b.last,used,up,down,
             validationMetrics.accuracy*100,validationMetrics.brier,
-            test.accuracy*100,test.baseline*100,test.brier,test.n,testUp,testDown,used);
+            test.accuracy*100,test.baseline*100,test.brier,test.n,testUp,testDown,used,edgeQualified?"PASS":"FAIL",test.wilsonLower*100,test.baseline*100);
         text += "\nLatest closed candle: "+b.last+
             " | next 1m research estimate: "+nextDirection+
             " | raw model P(UP): "+String.format(Locale.US,"%.1f%%",nextUp*100.0)+
             " (not live; delayed/historical data; not a trading signal)";
-        return new Report(text,packed,b.n,used,b.skipped,true,test.accuracy,test.baseline,test.brier);
+        return new Report(text,packed,b.n,used,b.skipped,true,edgeQualified,test.accuracy,test.baseline,test.brier);
     }
 
     private static double[] features(Bars b,int i) {
@@ -469,7 +474,7 @@ final class OhlcResearch {
     }
 
     private static final class Metrics {
-        int n,correct,up,down; double accuracy,baseline,brier;
+        int n,correct,up,down; double accuracy,baseline,brier,wilsonLower;
     }
 
     private static Metrics evaluate(Model m,double[][] x,byte[] y,int from,int to) {
@@ -483,6 +488,13 @@ final class OhlcResearch {
         a.accuracy=(double)a.correct/Math.max(1,a.n);
         a.baseline=(double)Math.max(a.up,a.down)/Math.max(1,a.n);
         a.brier/=Math.max(1,a.n);
+        if(a.n>0) {
+            double z=1.96,z2=z*z,p=a.accuracy;
+            double denominator=1.0+z2/a.n;
+            double center=p+z2/(2.0*a.n);
+            double radius=z*Math.sqrt((p*(1.0-p)/a.n)+(z2/(4.0*a.n*a.n)));
+            a.wilsonLower=(center-radius)/denominator;
+        }
         return a;
     }
 
@@ -543,7 +555,7 @@ final class OhlcResearch {
     private static void saveToPreferences(Context c,Report r,String source,String name) {
         android.content.SharedPreferences.Editor e=c.getSharedPreferences(name,0).edit()
             .putString("source",source).putString("summary",r.summary).putInt("bars",r.bars)
-            .putInt("samples",r.samples).putBoolean("ready",r.ready);
+            .putInt("samples",r.samples).putBoolean("ready",r.ready).putBoolean("edge_qualified",r.edgeQualified);
         if(r.ready) e.putString("weights",r.weights).putFloat("test_accuracy",(float)r.accuracy)
             .putFloat("test_baseline",(float)r.baseline).putFloat("test_brier",(float)r.brier);
         else e.putBoolean("ready",false).remove("weights");
