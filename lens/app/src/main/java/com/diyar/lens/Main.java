@@ -250,7 +250,7 @@ public class Main extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2); lp.bottomMargin=dp(13);
         box.setLayoutParams(lp); return box;
     }
-    private TextView section(String title,String description) {
+    private LinearLayout section(String title,String description) {
         LinearLayout wrap=new LinearLayout(this); wrap.setOrientation(LinearLayout.VERTICAL);
         TextView h=text(title,13,Color.rgb(77,211,190),true);
         TextView d=text(description,12,Color.rgb(171,184,199),false); d.setPadding(0,dp(5),0,dp(10));
