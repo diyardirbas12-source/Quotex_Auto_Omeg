@@ -23,25 +23,25 @@ final class OhlcResearch {
     private static final int MIN_SAMPLES = 2000;
     private static final int FEATURES = 8;
     private static final int MAX_LOCAL_SYMBOL_CANDLES = 200000;
+    private static final int MAX_LOCAL_SYMBOL_CANDLES = 200000;
 
     static final class Report {
         final String summary, weights;
         final int bars, samples, skipped;
         final boolean ready,edgeQualified;
         final double accuracy, baseline, brier;
-        Report(String summary,String weights,int bars,int samples,int skipped,boolean ready,double accuracy,double baseline,double brier) {
+        Report(String summary,String weights,int bars,int samples,int skipped,boolean ready,boolean edgeQualified,double accuracy,double baseline,double brier) {
             this.summary=summary; this.weights=weights; this.bars=bars; this.samples=samples;
-            this.skipped=skipped; this.ready=ready; this.accuracy=accuracy;
-            this.edgeQualified=false;
+            this.skipped=skipped; this.ready=ready; this.edgeQualified=edgeQualified; this.accuracy=accuracy;
             this.baseline=baseline; this.brier=brier;
         }
     }
 
     static final class BatchReport {
         final String summary;
-        final int symbolsAttempted,symbolsTrained,totalCandles,totalSamples,failed;
-        BatchReport(String summary,int attempted,int trained,int candles,int samples,int failed) {
-            this.summary=summary; this.symbolsAttempted=attempted; this.symbolsTrained=trained;
+        final int symbolsAttempted,symbolsTrained,symbolsQualified,totalCandles,totalSamples,failed;
+        BatchReport(String summary,int attempted,int trained,int qualified,int candles,int samples,int failed) {
+            this.summary=summary; this.symbolsAttempted=attempted; this.symbolsTrained=trained; this.symbolsQualified=qualified;
             this.totalCandles=candles; this.totalSamples=samples; this.failed=failed;
         }
     }
