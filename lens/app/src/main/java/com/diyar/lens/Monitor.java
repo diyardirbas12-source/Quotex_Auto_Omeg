@@ -71,6 +71,7 @@ public class Monitor extends Service {
     private final Runnable timer=new Runnable() {
         @Override public void run() {
             if(destroyed) return;
+            long nextDelay=200L;
             try {
                 android.content.SharedPreferences prefs=getSharedPreferences("bounds",0);
                 int seconds=prefs.getInt("interval",10);
@@ -79,6 +80,7 @@ public class Monitor extends Service {
                 long adjusted=deviceNow+offset;
                 long boundary=CycleClock.nextBoundary(deviceNow,seconds,offset);
                 long remaining=boundary-adjusted;
+                nextDelay=remaining<=6000L?50L:200L;
 
                 if(boundary!=lastAlertBoundary && CycleClock.isPreAlertDue(adjusted,boundary,5000L)) {
                     lastAlertBoundary=boundary;
@@ -96,7 +98,7 @@ public class Monitor extends Service {
             } catch(Exception e) {
                 latestDetail="Timing monitor error: "+e.getClass().getSimpleName();
             }
-            if(timerHandler!=null) timerHandler.postDelayed(this,remaining<=6000L?50L:200L);
+            if(timerHandler!=null) timerHandler.postDelayed(this,nextDelay);
         }
     };
 
