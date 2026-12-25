@@ -225,7 +225,7 @@ def main():
             "rejected": rejected, "feature_windows_crossing_gaps": gap_windows,
             "usable_next_candle_labels": len(ys), "up_labels": up, "down_labels": down,
             "class_balance_up_percent": (100 * up / len(ys) if ys else None),
-            "chronological_split": {"train": 0.70, "validation": 0.15, "final_test": 0.15}
+            "chronological_split": {"train": 0.70, "validation": 0.15, "final_test": 0.15, "embargo_candles_each_boundary": 8}
         })
         if len(ys) < MIN_SAMPLES or up < 30 or down < 30:
             report["status"] = "insufficient_sample"
@@ -234,9 +234,11 @@ def main():
         else:
             train_end = int(len(ys) * 0.70)
             val_end = int(len(ys) * 0.85)
-            validation_model = fit(xs, ys, 0, train_end)
-            validation = evaluate(validation_model, xs, ys, train_end, val_end)
-            final_test = evaluate(validation_model, xs, ys, val_end, len(ys))
+            embargo = 8  # feature windows share previous candles; purge both boundaries
+            validation_model = fit(xs, ys, 0, max(20, train_end - embargo))
+            validation = evaluate(validation_model, xs, ys, min(val_end, train_end + embargo), val_end)
+            test_model = fit(xs, ys, 0, max(train_end, val_end - embargo))
+            final_test = evaluate(test_model, xs, ys, min(len(ys), val_end + embargo), len(ys))
             production = fit(xs, ys, 0, len(ys))
             next_x = feature_vector(candles[-8:])
             next_p_up = predict(production, next_x)
