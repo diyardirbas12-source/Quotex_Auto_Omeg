@@ -117,6 +117,17 @@ class StrategyEngineTest {
     }
 
     @Test
+    fun shortHistoryStillReturnsDirectionButReceivesLowerConfirmationScore() {
+        val short = StrategyEngine.evaluate(bullishSeries(10), candles(bullishSeries(10)))
+        val mature = StrategyEngine.evaluate(bullishSeries(60), candles(bullishSeries(60)))
+
+        assertEquals("UP", short.signal)
+        assertEquals("UP", mature.signal)
+        assertTrue(short.strengthScore < mature.strengthScore)
+        assertTrue(short.reason.contains("العينة قصيرة جدًا"))
+    }
+
+    @Test
     fun mismatchedScreenCloseInvalidatesTheWholeDecision() {
         val closes = bullishSeries(60)
         val bars = candles(closes).toMutableList()
