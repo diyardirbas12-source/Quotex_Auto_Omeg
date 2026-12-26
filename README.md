@@ -1,32 +1,28 @@
-# Q-LENS — Quotex Vision 1.2.0
+# Q-LENS — Quotex Vision 1.3.0
 
-Android visual chart-analysis prototype with local RSI, EMA and MACD calculations, direction scoring and a paper-signal journal.
+Android screen-based chart-analysis prototype with exactly two enabled signal strategies.
 
-## Version 1.2.0 changes
+## Selected strategies
 
-- Progressive directional-strength score from 0 to 100. It expresses rule-based indicator alignment, not a probability of success.
-- Displays numeric MACD line, Signal line and Histogram values.
-- Separates immediate momentum (last five closed candles) from the general trend (EMA21 against EMA50).
-- Displays received-frame and analyzed-frame counters separately.
-- Converts detected candle OHLC coordinates to a normalized 0–100 chart-relative vertical scale, making values resolution-independent.
-- Keeps the rightmost forming candle out of indicator calculations.
-- Adds a local SQLite paper journal. Directional signals are recorded once per closed-candle signature and resolved against the next detected closed candle.
-- Shows paper-journal totals, wins, losses, draws, pending signals, win rate, and recent entries.
+1. **Trend Pullback (EMA 9/21/50):** requires aligned EMA structure, a recent pullback toward EMA9, a confirmed close back through EMA9, RSI in a directional momentum band, and a supporting/strengthening MACD histogram.
+2. **Bollinger Range Reversal:** runs only in a compressed/flat regime. The prior close must pierce the 2-standard-deviation Bollinger band, the latest close must return inside it, RSI must turn back from an extreme zone, and the candle must show directional rejection.
 
-## Build and installation
+No other strategy generates UP/DOWN. RSI, EMA and MACD values outside those two definitions are displayed as diagnostics only. If neither setup is complete, the app returns WAIT. It does not relax conditions simply to force more signals.
 
-Open branch `quotex-vision-indicators` in Android Studio or use the GitHub Actions workflow **Q-Lens Android APK**. The workflow builds a debug APK, runs unit tests and uploads the APK artifact.
+## Strategy-specific paper journal
 
-## Paper-journal behavior
+Each generated paper signal is tagged with its strategy name. Resolved paper outcomes are grouped and displayed separately for the two strategies. The SQLite schema migrates existing local journal data and labels older entries as "غير محددة".
 
-This is a paper simulation performed inside the app. It does not log in to Quotex, access the broker's demo-account balance, send orders, or click Buy/Sell. A paper signal is resolved when a different closed-candle signature is detected. The app compares the entry and next observed closed-candle position on the normalized visual chart scale.
-
-This method is only a rough visual outcome proxy. It does not model exact expiry time, payout, spread, execution delay, rejected orders, ties under broker rules, or the broker's official settlement. For a real Quotex demo-account test, the user must compare the app's recorded signal/time with the broker's displayed demo result manually.
+The paper journal is an internal visual simulation. It does not log in to Quotex, access the broker's demo balance, place orders, or click Buy/Sell. Outcomes are estimated from successive closed-candle coordinates on the captured chart, not exact broker settlement or expiry quotes. The journal does not model payout, execution delay, spread, rejected orders, or broker-specific tie rules.
 
 ## Measurement limits
 
-The app does not receive original broker OHLC values, exact asset prices, symbol metadata, or broker timestamps. Candle prices are extracted from screen pixels and normalized to a relative chart scale of 0–100. The printed MACD values are therefore chart-relative units, not official Quotex MACD values or currency prices.
+The app does not receive original broker OHLC values, exact asset prices, symbol metadata, or broker timestamps. Candle values are extracted from screen pixels and normalized to a relative chart scale of 0–100. The printed MACD values are therefore chart-relative units, not official Quotex MACD values or currency prices.
 
-Screen layouts, chart zoom, theme, overlays, scaling, and auto-resizing can affect extraction. The strength score is a hand-designed alignment score and is not trained or calibrated against a verified historical dataset. A high score is not a win probability, and UP/DOWN does not imply a proven predictive edge.
+Chart theme, zoom, layout, overlays and screen scaling can affect extraction. The strength score is a hand-designed rule score, not a statistically calibrated probability or verified win probability. A signal is not proof of predictive edge.
 
-Use the app only for observation and controlled demo testing. Do not rely on it for real-money trades.
+## Build and installation
+
+Open branch `quotex-vision-indicators` in Android Studio or run the GitHub Actions workflow **Q-Lens Android APK**. CI builds the debug APK, runs unit tests and uploads the APK artifact.
+
+Use controlled demo testing only. Do not rely on screen-derived signals for real-money trades.
