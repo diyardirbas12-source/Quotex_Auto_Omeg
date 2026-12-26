@@ -15,7 +15,8 @@ data class PaperJournalSummary(
     val draws: Int = 0,
     val pending: Int = 0,
     val winRatePercent: Double? = null,
-    val recentRows: List<String> = emptyList()
+    val recentRows: List<String> = emptyList(),
+    val strategyRows: List<String> = emptyList()
 )
 
 object PaperOutcomeEvaluator {
@@ -38,7 +39,7 @@ object PaperOutcomeEvaluator {
  */
 object PaperSignalJournal {
     private const val DB_NAME = "q_lens_paper_journal.db"
-    private const val DB_VERSION = 1
+    private const val DB_VERSION = 2
     private const val TABLE = "paper_signals"
 
     @Synchronized
@@ -81,6 +82,7 @@ object PaperSignalJournal {
                     put("created_at", now)
                     put("direction", decision.signal)
                     put("strength", decision.strengthScore)
+                    put("strategy_name", decision.strategyName)
                     put("entry_value", latestValue)
                     put("status", "PENDING")
                 }
@@ -125,7 +127,7 @@ object PaperSignalJournal {
 
             val recent = mutableListOf<String>()
             db.rawQuery(
-                "SELECT direction, strength, status, outcome, created_at FROM $TABLE ORDER BY id DESC LIMIT 8",
+                "SELECT direction, strength, status, outcome, created_at, strategy_name FROM $TABLE ORDER BY id DESC LIMIT 8",
                 null
             ).use {
                 while (it.moveToNext()) {
@@ -135,15 +137,37 @@ object PaperSignalJournal {
                     val outcome = it.getString(3) ?: "قيد الانتظار"
                     val time = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault())
                         .format(java.util.Date(it.getLong(4)))
+                    val strategy = it.getString(5) ?: "غير محددة"
                     val label = when {
                         status == "PENDING" -> "معلّقة"
                         outcome == "WIN" -> "نجاح"
                         outcome == "LOSS" -> "خسارة"
                         else -> "تعادل"
                     }
-                    recent.add("$time · $direction · قوة $strength/100 · $label")
+                    recent.add("$time · $direction · $strategy · قوة $strength/100 · $label")
                 }
             }
+            val strategyRows = mutableListOf<String>()
+            db.rawQuery(
+                "SELECT strategy_name, COUNT(*), " +
+                    "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
+                    "FROM $TABLE WHERE status='RESOLVED' GROUP BY strategy_name ORDER BY strategy_name",
+                null
+            ).use {
+                while (it.moveToNext()) {
+                    val name = it.getString(0) ?: "غير محددة"
+                    val count = it.getInt(1)
+                    val strategyWins = it.getInt(2)
+                    val strategyLosses = it.getInt(3)
+                    val strategyDraws = it.getInt(4)
+                    val decided = strategyWins + strategyLosses
+                    val rate = if (decided > 0) String.format(Locale.US, "%.1f%%", strategyWins * 100.0 / decided) else "—"
+                    strategyRows.add("$name: $count محكومة · نجاح $strategyWins · خسارة $strategyLosses · تعادل $strategyDraws · $rate")
+                }
+            }
+
             val decisive = wins + losses
             return PaperJournalSummary(
                 total = total,
@@ -153,7 +177,8 @@ object PaperSignalJournal {
                 draws = draws,
                 pending = pending,
                 winRatePercent = if (decisive > 0) wins * 100.0 / decisive else null,
-                recentRows = recent
+                recentRows = recent,
+                strategyRows = strategyRows
             )
         } finally {
             helper.close()
@@ -177,6 +202,7 @@ object PaperSignalJournal {
                     "created_at INTEGER NOT NULL," +
                     "direction TEXT NOT NULL," +
                     "strength INTEGER NOT NULL," +
+                    "strategy_name TEXT NOT NULL DEFAULT 'غير محددة'," +
                     "entry_value REAL NOT NULL," +
                     "status TEXT NOT NULL," +
                     "outcome TEXT," +
@@ -187,7 +213,9 @@ object PaperSignalJournal {
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            // Version 1 is the first local-only journal schema.
+            if (oldVersion < 2) {
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN strategy_name TEXT NOT NULL DEFAULT 'غير محددة'")
+            }
         }
     }
 }
