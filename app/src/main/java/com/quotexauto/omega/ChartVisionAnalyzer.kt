@@ -28,7 +28,8 @@ data class IndicatorDecision(
     val directionBias: String = "محايد",
     val strengthScore: Int = 0,
     val instantTrend: String = "غير متاح",
-    val overallTrend: String = "غير متاح"
+    val overallTrend: String = "غير متاح",
+    val strategyName: String = "لا توجد استراتيجية نشطة"
 )
 
 data class FrameDiagnostics(
@@ -55,7 +56,8 @@ data class VisionAnalysis(
     val detectedCandles: Int,
     val decision: IndicatorDecision,
     val diagnostics: FrameDiagnostics,
-    val closedCloses: List<Double> = emptyList()
+    val closedCloses: List<Double> = emptyList(),
+    val closedCandles: List<VisualCandle> = emptyList()
 )
 
 object ChartVisionAnalyzer {
@@ -223,7 +225,8 @@ object ChartVisionAnalyzer {
             }
         val closed = if (ordered.size > 1) ordered.dropLast(1) else emptyList()
         val closeValues = closed.map { it.close }
-        val decision = IndicatorEngine.evaluate(closeValues)
+        val closedCandles = if (ordered.size > 1) ordered.dropLast(1) else emptyList()
+        val decision = IndicatorEngine.evaluate(closeValues, closedCandles)
 
         val acceptedLeft = ordered.minOfOrNull { it.x } ?: scanLeft
         val acceptedRight = ordered.maxOfOrNull { it.x } ?: scanRight
@@ -250,7 +253,7 @@ object ChartVisionAnalyzer {
             "وصل الإطار ووجدت بكسلات ملونة، لكن لم تتشكل أجسام شموع صالحة"
         } else decision.reason
         val finalDecision = if (ordered.isEmpty()) IndicatorEngine.waitDecision(reason, 0) else decision
-        return VisionAnalysis(ordered.size, finalDecision, diagnostics, closeValues)
+        return VisionAnalysis(ordered.size, finalDecision, diagnostics, closeValues, closedCandles)
     }
 
     internal fun candleColorKind(color: Int): Int {
@@ -274,7 +277,7 @@ object IndicatorEngine {
     private const val MIN_CLOSED_CANDLES = 40
     private const val RSI_PERIOD = 14
 
-    fun evaluate(closes: List<Double>): IndicatorDecision {
+    fun evaluate(closes: List<Double>, candles: List<VisualCandle> = emptyList()): IndicatorDecision {
         val safeCloses = closes.filter { it.isFinite() }
         if (safeCloses.size < 8) {
             return waitDecision("تحتاج البيانات إلى 8 شموع على الأقل لقياس الزخم الأولي", safeCloses.size)
@@ -338,23 +341,12 @@ object IndicatorEngine {
         val emaBearish = ema9.last() < ema21.last()
         val macdBullish = macdLineNow > macdSignalNow && histogram > 0.0
         val macdBearish = macdLineNow < macdSignalNow && histogram < 0.0
-        val enoughCandles = safeCloses.size >= MIN_CLOSED_CANDLES
-        val signal = when {
-            enoughCandles && emaBullish && macdBullish && rsi != null &&
-                rsi in 52.0..68.0 && bias == "صاعد" && strength >= 42 &&
-                instantTrend == "صاعد" && (ema50.isNotEmpty() && overallTrend == "صاعد") -> "UP"
-            enoughCandles && emaBearish && macdBearish && rsi != null &&
-                rsi in 32.0..48.0 && bias == "هابط" && strength >= 42 &&
-                instantTrend == "هابط" && (ema50.isNotEmpty() && overallTrend == "هابط") -> "DOWN"
-            else -> "WAIT"
-        }
-
-        val reason = when {
-            !enoughCandles -> "قوة الاتجاه أولية؛ يلزم 40 شمعة مغلقة قبل تقييم الدخول"
-            signal == "UP" -> "توافق صاعد وفق قواعد RSI وEMA وMACD والاتجاهين"
-            signal == "DOWN" -> "توافق هابط وفق قواعد RSI وEMA وMACD والاتجاهين"
-            else -> "لا يوجد توافق دخول كامل؛ القوة الحالية مقياس اتجاه وليست احتمال نجاح"
-        }
+        // Signals are generated only by the two explicitly selected strategies.
+        // RSI/EMA/MACD remain diagnostics and filters inside those strategies, not
+        // independent third/fourth strategies.
+        val strategy = StrategyEngine.evaluate(safeCloses, candles)
+        val signal = strategy.signal
+        val reason = strategy.reason
 
         return IndicatorDecision(
             signal = signal,
@@ -369,7 +361,9 @@ object IndicatorEngine {
             directionBias = bias,
             strengthScore = strength,
             instantTrend = instantTrend,
-            overallTrend = overallTrend
+            overallTrend = overallTrend,
+            strategyName = strategy.strategyName,
+            strengthScore = if (signal == "UP" || signal == "DOWN") strategy.strengthScore else strength
         )
     }
 
