@@ -95,7 +95,7 @@ class StrategyEngineTest {
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertTrue(result.signal == "UP" || result.signal == "DOWN")
-        assertTrue(result.reason.contains("توافق فني"))
+        assertTrue(result.reason.contains("التوافق الفني"))
     }
 
     @Test
@@ -104,7 +104,7 @@ class StrategyEngineTest {
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertTrue(result.signal == "UP" || result.signal == "DOWN")
-        assertTrue(result.strengthScore in 35..96)
+        assertTrue(result.strengthScore in StrategyEngine.ENTRY_SCORE_FLOOR..96)
     }
 
     @Test
