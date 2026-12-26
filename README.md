@@ -1,38 +1,35 @@
-# Q-LENS — Quotex Vision 1.8.0
+# Q-LENS — Quotex Vision 1.9.0
 
-Android screen-based M1 chart-analysis prototype. It reads visible candle colors and geometry from a user-shared screen. It does not receive official Quotex OHLC data, symbol metadata, or broker timestamps.
+Android M1 chart-analysis prototype that reads visible candle colors and geometry from a user-shared screen. It does not use official Quotex OHLC quotes, symbol metadata, or broker timestamps.
 
-## One active model: weighted EMA + RSI + MACD momentum
+## One active strategy: EMA9/EMA21 + 3-of-4 confirmation
 
-The app uses one weighted directional model, not several independent strategies. Its score combines:
-- EMA 9 versus EMA 21 structure.
-- EMA 21 slope across recent candles.
-- Current close relative to EMA 9.
-- RSI(14) distance from 50.
-- MACD histogram direction and magnitude.
-- Three-candle price momentum.
-- Latest candle body direction and size.
+The entry rule preserves the stricter v1.7 setup:
+- EMA9/EMA21 direction is mandatory.
+- At least 3 of 4 conditions must point in the same direction: EMA direction, close relative to EMA9, RSI(14) relative to 50, and the latest candle body direction.
 
-When at least 30 valid candles are available, Q-LENS selects the stronger relative direction and displays UP or DOWN. It does not stay in WAIT merely because one indicator disagrees. WAIT is reserved for missing, invalid, or insufficient screen-derived candle data.
+EMA50, EMA21 slope, MACD histogram, and the last three candles' momentum add confirmation strength. They do not veto a valid EMA-led 3-of-4 setup.
 
-The 50–95 score is a weighted indicator-agreement meter, not a probability of profit, win rate, or measured accuracy. Low scores mean the directional evidence is weak; they must not be interpreted as a strong entry.
+## UP/DOWN instead of a permanent WAIT
 
-## Signal stability and timing
+When at least 30 valid candles are available, Q-LENS always reports the EMA-led direction. If the strict 3-of-4 rule is not complete, it shows the weaker directional bias with a score below 80 instead of leaving WAIT on screen. WAIT is reserved for fewer than 30 candles or incomplete/invalid candle data. If EMA9 and EMA21 are tied, EMA21 slope, then EMA50, then recent price movement are used only as tie-breakers; those fallback directions are not high-quality entry setups.
 
-Q-LENS shows the first valid directional reading as soon as enough candles have been recognized. It keeps that direction stable instead of recalculating the visible signal on every captured frame.
+## Score meaning
 
-One new entry candidate is finalized in the final 10,000 milliseconds before each local one-minute wall-clock boundary. The candidate uses the currently forming candle and remains latched until the next publication window. The paper journal records only the scheduled publication, not every preview frame.
+A score of 81–95 means the original EMA-required 3-of-4 rule is met and additional confirmations strengthen the setup. A score of 50–79 is a directional bias only; it is not an entry-quality signal. The score is a rule-based confluence meter, not a measured win rate, probability of profit, or evidence of predictive accuracy. It cannot truthfully be guaranteed above 80 on every signal.
 
-The timing gate uses the Android phone clock, not a broker timestamp or the Quotex countdown. Phone clock drift, capture delays, a chart interval other than M1, or a broker clock offset can move the actual publication time. It cannot guarantee an exact 10-second lead relative to the broker.
+## Stability and timing
+
+The first valid UP/DOWN direction is displayed as soon as enough candles are detected and remains latched instead of changing on every screen frame. One new decision is published during the final 10 seconds before the local M1 wall-clock boundary. This timing uses the Android phone clock, not the broker's timestamp or candle countdown, and is therefore approximate.
 
 ## Floating panel
 
-The live panel starts compact so it does not cover Quotex controls. Tap the chip or + to expand it. Drag the Q-LENS header to move it. Tap − to collapse it.
+The panel starts compact to avoid covering Quotex controls. Tap the chip or + to expand it, drag the Q-LENS header to move it, and tap − to collapse it.
 
 ## Important limits
 
-Candle OHLC values are approximated from screen pixels and relative chart geometry. Chart theme, zoom, layout, overlays, candle width, and screen scaling can affect extraction. The app cannot change the selected Quotex pair: select the pair in Quotex, and Q-LENS analyzes the visible chart.
+Candle OHLC data is approximated from screen pixels and relative chart geometry. Chart theme, zoom, layout, overlays, candle width, and scaling can affect extraction. Select the pair inside Quotex; Q-LENS analyzes the visible chart and cannot switch the pair itself.
 
-The paper journal is an internal visual simulation. It does not log in to Quotex, access the broker's demo balance, place orders, or click Buy/Sell. Outcomes are estimated from successive detected candle coordinates, not exact broker settlement or expiry quotes. The journal does not model payout, execution delay, spread, rejected orders, or broker-specific tie rules.
+The paper journal is a local visual simulation. It does not log in to Quotex, access the broker's demo balance, place orders, or click Buy/Sell. Outcomes are estimated from successive detected candle coordinates, not exact broker settlement quotes or contract expiry. It does not model payout, execution delay, spread, rejected orders, or broker tie rules.
 
-No strategy is proven profitable by this software. The scoring change is a code-level model improvement, not evidence of higher out-of-sample accuracy. Validate it on a demo account and collect a sufficiently large, untouched sample before considering any real-money use.
+No strategy is proven profitable by this software. Validate the signal engine on a demo account with a large, untouched out-of-sample sample before considering real-money use.
