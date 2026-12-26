@@ -1,43 +1,38 @@
-# Q-LENS — Quotex Vision 1.6.0
+# Q-LENS — Quotex Vision 1.8.0
 
-Android screen-based chart-analysis prototype with one simple M1 entry setup and a one-shot signal publication schedule.
+Android screen-based M1 chart-analysis prototype. It reads visible candle colors and geometry from a user-shared screen. It does not receive official Quotex OHLC data, symbol metadata, or broker timestamps.
 
-## The only active setup: EMA 9/21 + RSI
+## One active model: weighted EMA + RSI + MACD momentum
 
-The app generates UP when:
-- EMA 9 is above EMA 21.
-- The latest evaluated candle closes above EMA 9.
-- RSI(14) is at or above 50.
-- The latest evaluated candle is bullish (green).
+The app uses one weighted directional model, not several independent strategies. Its score combines:
+- EMA 9 versus EMA 21 structure.
+- EMA 21 slope across recent candles.
+- Current close relative to EMA 9.
+- RSI(14) distance from 50.
+- MACD histogram direction and magnitude.
+- Three-candle price momentum.
+- Latest candle body direction and size.
 
-The app generates DOWN when:
-- EMA 9 is below EMA 21.
-- The latest evaluated candle closes below EMA 9.
-- RSI(14) is below 50.
-- The latest evaluated candle is bearish (red).
+When at least 30 valid candles are available, Q-LENS selects the stronger relative direction and displays UP or DOWN. It does not stay in WAIT merely because one indicator disagrees. WAIT is reserved for missing, invalid, or insufficient screen-derived candle data.
 
-MACD is optional supporting information only. It never blocks an otherwise valid signal.
+The 50–95 score is a weighted indicator-agreement meter, not a probability of profit, win rate, or measured accuracy. Low scores mean the directional evidence is weak; they must not be interpreted as a strong entry.
 
-## One signal publication per minute
+## Signal stability and timing
 
-Q-LENS no longer publishes a freshly recalculated UP/DOWN result on every captured frame. It evaluates a candidate once in the final 2,000 milliseconds before each local one-minute wall-clock boundary. The candidate includes the currently forming candle and is then latched unchanged until the next scheduled publication window.
+Q-LENS shows the first valid directional reading as soon as enough candles have been recognized. It keeps that direction stable instead of recalculating the visible signal on every captured frame.
 
-The timing gate is based on the Android device clock, not a broker timestamp or an OCR read of Quotex's countdown. It is therefore an approximation: phone clock drift, capture delays, a chart interval other than M1, or a broker clock offset can move the actual publication time. It cannot guarantee exact synchronization to Quotex's server or an exact two-second lead in every session.
+One new entry candidate is finalized in the final 10,000 milliseconds before each local one-minute wall-clock boundary. The candidate uses the currently forming candle and remains latched until the next publication window. The paper journal records only the scheduled publication, not every preview frame.
 
-If there is no valid UP/DOWN candidate in the publication window, WAIT is latched for that interval. The app does not force an entry.
-
-## Signal score
-
-The number out of 100 is a rule-based condition-confluence score, not a win probability. A WAIT reading can exceed 50 when most conditions point in one direction, but remains below 70. UP/DOWN signals start at 70. This number is not a forecast accuracy estimate.
+The timing gate uses the Android phone clock, not a broker timestamp or the Quotex countdown. Phone clock drift, capture delays, a chart interval other than M1, or a broker clock offset can move the actual publication time. It cannot guarantee an exact 10-second lead relative to the broker.
 
 ## Floating panel
 
-The live panel starts as a compact chip so it does not cover Quotex's pair selector or trade controls. Tap the chip or the + icon to expand it. Drag the Q-LENS header to move it. Tap − to collapse it again.
+The live panel starts compact so it does not cover Quotex controls. Tap the chip or + to expand it. Drag the Q-LENS header to move it. Tap − to collapse it.
 
 ## Important limits
 
-The app reads chart colors and candle geometry from the shared screen. It does not get official broker OHLC quotes, symbol metadata, or broker timestamps. Chart theme, zoom, layout, overlays and screen scaling can affect extraction. It cannot change the selected Quotex pair itself: select the pair in Quotex, and Q-LENS analyzes the visible chart.
+Candle OHLC values are approximated from screen pixels and relative chart geometry. Chart theme, zoom, layout, overlays, candle width, and screen scaling can affect extraction. The app cannot change the selected Quotex pair: select the pair in Quotex, and Q-LENS analyzes the visible chart.
 
-The paper journal is an internal visual simulation. It does not log in to Quotex, access the broker's demo balance, place orders, or click Buy/Sell. Outcomes are estimated from successive closed-candle chart coordinates, not exact broker settlement or expiry quotes. The journal does not model payout, execution delay, spread, rejected orders, or broker-specific tie rules.
+The paper journal is an internal visual simulation. It does not log in to Quotex, access the broker's demo balance, place orders, or click Buy/Sell. Outcomes are estimated from successive detected candle coordinates, not exact broker settlement or expiry quotes. The journal does not model payout, execution delay, spread, rejected orders, or broker-specific tie rules.
 
-No strategy is proven profitable by this software. Validate it on a demo account and collect a sufficiently large out-of-sample sample before considering any real-money use.
+No strategy is proven profitable by this software. The scoring change is a code-level model improvement, not evidence of higher out-of-sample accuracy. Validate it on a demo account and collect a sufficiently large, untouched sample before considering any real-money use.
