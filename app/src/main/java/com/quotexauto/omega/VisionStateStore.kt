@@ -96,7 +96,7 @@ object VisionStateStore {
             status = prefs.getString("status", "لم يبدأ تحليل الشاشة") ?: "لم يبدأ تحليل الشاشة",
             detectedCandles = prefs.getInt("detected", 0),
             closedCandles = prefs.getInt("closed", 0),
-            signal = prefs.getString("signal", "WAIT") ?: "WAIT",
+            signal = prefs.getString("signal", "SCAN") ?: "SCAN",
             rsi = prefs.getString("rsi", "—") ?: "—",
             ema = prefs.getString("ema", "EMA9/21: —") ?: "EMA9/21: —",
             macd = prefs.getString("macd", "MACD: —") ?: "MACD: —",
