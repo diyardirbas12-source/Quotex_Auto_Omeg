@@ -30,7 +30,7 @@ class StrategyEngineTest {
         assertEquals("UP", result.signal)
         assertEquals(StrategyEngine.SIMPLE_MOMENTUM, result.strategyName)
         assertTrue(result.strengthScore >= 81)
-        assertTrue(result.reason.contains("RSI"))
+        assertTrue(result.reason.contains("توافق الشروط"))
     }
 
     @Test
@@ -40,7 +40,7 @@ class StrategyEngineTest {
 
         assertEquals("DOWN", result.signal)
         assertEquals(StrategyEngine.SIMPLE_MOMENTUM, result.strategyName)
-        assertTrue(result.strengthScore >= 50)
+        assertTrue(result.strengthScore >= 81)
         assertTrue(result.reason.contains("RSI"))
     }
 
@@ -60,7 +60,7 @@ class StrategyEngineTest {
         val result = StrategyEngine.evaluate(closes, bars)
 
         assertEquals("UP", result.signal)
-        assertTrue(result.strengthScore >= 50)
+        assertTrue(result.strengthScore >= 81)
     }
 
     @Test
