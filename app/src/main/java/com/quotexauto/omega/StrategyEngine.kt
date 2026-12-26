@@ -10,26 +10,22 @@ data class StrategyResult(
     val strengthScore: Int
 )
 
-/**
- * The single entry model: mandatory EMA9/EMA21 direction + at least 3 of 4 votes.
- * Core trend-quality gates remain strict. RSI band, MACD direction and directional
- * efficiency are a secondary confirmation group: at least 2 of 3 must agree.
- * No secondary indicator can create an entry without the mandatory core setup.
- *
- * The displayed score measures technical confluence, not win probability.
- */
+/** Adaptive M1 trend/continuation model. Score means technical confluence, not win probability. */
 object StrategyEngine {
-    const val SIMPLE_MOMENTUM = "EMA 9/21 · 3-of-4 · ADX/DI · RSI M1"
+    const val SIMPLE_MOMENTUM = "Adaptive EMA 9/21 · 3-of-4 · ADX/DI · Structure M1"
 
     private const val MIN_CANDLES = 30
     private const val RSI_PERIOD = 14
     private const val ADX_PERIOD = 14
-    private const val MIN_ADX = 22.0
-    private const val MIN_EMA_GAP_ATR = 0.35
-    private const val MIN_EMA_SLOPE_ATR = 0.35
-    private const val MIN_EFFICIENCY = 0.25
+    private const val MIN_ADX = 17.0
+    private const val MIN_EMA_GAP_ATR = 0.12
+    private const val MIN_EMA_SLOPE_ATR = 0.10
+    private const val MIN_DI_SPREAD = 3.0
+    private const val MIN_EFFICIENCY = 0.18
     private const val MIN_EMA_PERSISTENCE = 2
     private const val REQUIRED_SECONDARY_CONFIRMATIONS = 2
+    private const val MIN_ENTRY_SCORE = 78
+    private const val MAX_EXTENSION_ATR = 2.4
 
     private data class AdxMetrics(
         val adx: Double,
@@ -59,11 +55,9 @@ object StrategyEngine {
         }
 
         val adx = calculateAdx(candles, ADX_PERIOD)
-            ?: return wait("تعذر حساب ADX من بيانات OHLC المكتملة؛ لا توجد إشارة.", 0)
-
+            ?: return wait("تحتاج قراءة الاتجاه إلى 28 شمعة OHLC صالحة على الأقل لحساب ADX.", 0)
         val ema9 = ema(closes, 9)
         val ema21 = ema(closes, 21)
-        // EMA50 is a bonus diagnostic only; it is unavailable in shorter visible histories.
         val ema50 = if (closes.size >= 50) ema(closes, 50) else null
         val rsi = rsiSeries(closes, RSI_PERIOD)
         val histogram = macdHistogram(closes)
@@ -80,13 +74,12 @@ object StrategyEngine {
         val candleUp = current.bullish && current.close > current.open
         val candleDown = !current.bullish && current.close < current.open
 
-        // Original v1.7 voting rule: EMA direction is mandatory, plus 3 of 4 aligned votes.
         val upVotes = listOf(emaUp, priceUp, rsiUpVote, candleUp).count { it }
         val downVotes = listOf(emaDown, priceDown, rsiDownVote, candleDown).count { it }
         val upCore = emaUp && upVotes >= 3 && upVotes > downVotes
         val downCore = emaDown && downVotes >= 3 && downVotes > upVotes
 
-        val atr = adx.averageTrueRange.coerceAtLeast(0.01)
+        val atr = adx.averageTrueRange.coerceAtLeast(0.0001)
         val emaGapRatio = abs(ema9[last] - ema21[last]) / atr
         val emaSlope = ema21[last] - ema21[(last - 5).coerceAtLeast(0)]
         val emaSlopeRatio = abs(emaSlope) / atr
@@ -100,9 +93,11 @@ object StrategyEngine {
             .sumOf { abs(closes[it] - closes[it - 1]) }
         val efficiencyRatio = if (pathLength > 0.0) {
             abs(closes[last] - closes[efficiencyStart]) / pathLength
-        } else {
-            0.0
-        }
+        } else 0.0
+
+        val momentum = closes[last] - closes[(last - 3).coerceAtLeast(0)]
+        val structureUp = hasRisingStructure(candles)
+        val structureDown = hasFallingStructure(candles)
 
         val isUpCandidate = when {
             upCore -> true
@@ -111,118 +106,162 @@ object StrategyEngine {
         }
 
         if (isUpCandidate == null) {
-            val voteReason = when {
-                emaUp -> "EMA يميل للصعود لكن شرط 3/4 لم يتحقق ($upVotes/4)."
-                emaDown -> "EMA يميل للهبوط لكن شرط 3/4 لم يتحقق ($downVotes/4)."
-                else -> "EMA9 وEMA21 متساويان أو متقاربان؛ لا يوجد اتجاه إلزامي صالح."
+            val maxVotes = max(upVotes, downVotes)
+            val directionHint = when {
+                emaUp -> "ميل صاعد"
+                emaDown -> "ميل هابط"
+                else -> "اتجاه EMA غير محسوم"
             }
-            return wait(voteReason, max(upVotes, downVotes) * 13)
+            val progressiveScore = (38 + maxVotes * 7 +
+                (adx.adx / 5.0).toInt().coerceIn(0, 8)).coerceIn(0, 72)
+            return wait(
+                "$directionHint؛ توافق الأصوات $maxVotes/4، والمطلوب 3/4 مع اتجاه EMA مؤكد.",
+                progressiveScore
+            )
         }
 
         val direction = if (isUpCandidate) "UP" else "DOWN"
         val chosenVotes = if (isUpCandidate) upVotes else downVotes
         val slopeAligned = if (isUpCandidate) slopeAlignedUp else slopeAlignedDown
         val persistence = if (isUpCandidate) emaPersistenceUp else emaPersistenceDown
+        val diSpread = abs(adx.plusDi - adx.minusDi)
         val diAligned = if (isUpCandidate) adx.plusDi > adx.minusDi else adx.minusDi > adx.plusDi
-        val rsiInEntryBand = if (isUpCandidate) {
-            currentRsi in 53.0..75.0
-        } else {
-            currentRsi in 25.0..47.0
-        }
-        val macdAligned = if (isUpCandidate) {
-            histogram[last] > 0.0
-        } else {
-            histogram[last] < 0.0
-        }
+        val rsiInEntryBand = if (isUpCandidate) currentRsi in 50.0..78.0 else currentRsi in 22.0..50.0
+        val macdAligned = if (isUpCandidate) histogram[last] > 0.0 else histogram[last] < 0.0
         val efficiencyConfirmed = efficiencyRatio >= MIN_EFFICIENCY
+        val secondaryConfirmations = listOf(rsiInEntryBand, macdAligned, efficiencyConfirmed).count { it }
 
-        // Non-negotiable trend structure: all five must pass.
-        val rejectedBy = mutableListOf<String>()
-        if (!slopeAligned || emaSlopeRatio < MIN_EMA_SLOPE_ATR) {
-            rejectedBy.add("ميل EMA21 ضعيف أو معكوس بالنسبة إلى ATR (المطلوب ≥0.35)")
+        val momentumAligned = if (isUpCandidate) momentum > 0.0 else momentum < 0.0
+        val structureConfirmed = if (isUpCandidate) structureUp else structureDown
+        val candleRange = (current.high - current.low).coerceAtLeast(0.0001)
+        val bodyRatio = abs(current.close - current.open) / candleRange
+        val closeLocation = if (isUpCandidate) {
+            (current.close - current.low) / candleRange
+        } else {
+            (current.high - current.close) / candleRange
         }
-        if (emaGapRatio < MIN_EMA_GAP_ATR) {
-            rejectedBy.add("المسافة بين EMA9 وEMA21 ضعيفة (المطلوب ≥0.35 ATR)")
-        }
-        if (persistence < MIN_EMA_PERSISTENCE) {
-            rejectedBy.add("اتجاه EMA لم يثبت في شمعتين من آخر ثلاث")
-        }
-        if (adx.adx < MIN_ADX) {
-            rejectedBy.add("قوة الاتجاه ADX=${adx.adx.toInt()} أقل من الحد 22")
-        }
-        if (!diAligned) {
-            rejectedBy.add("اتجاه +DI/-DI لا يؤكد اتجاه الإشارة")
-        }
-        if (rejectedBy.isNotEmpty()) {
-            return wait(
-                "$direction مرشح وفق EMA و$chosenVotes/4، لكن رُفض: ${rejectedBy.joinToString("؛ ")}.",
-                max(0, 68 - rejectedBy.size * 5)
-            )
-        }
-
-        // Flexible confirmation pack: at least 2/3 are still required.
-        // This removes redundant all-or-nothing rejection without weakening the core.
-        val secondaryConfirmations = listOf(
-            rsiInEntryBand,
-            macdAligned,
-            efficiencyConfirmed
-        ).count { it }
-        if (secondaryConfirmations < REQUIRED_SECONDARY_CONFIRMATIONS) {
-            val failedChecks = buildList {
-                if (!rsiInEntryBand) add("RSI خارج النطاق المحافظ")
-                if (!macdAligned) add("MACD Histogram لا يؤكد الاتجاه")
-                if (!efficiencyConfirmed) add("حركة السعر متعرجة")
-            }
-            return wait(
-                "$direction مرشح وفق EMA و$chosenVotes/4، لكن التأكيدات الثانوية ${secondaryConfirmations}/3 فقط؛ المطلوب 2/3. ${failedChecks.joinToString("؛ ")}.",
-                66
-            )
-        }
-
+        val candleQuality = bodyRatio >= 0.35 && closeLocation >= 0.62
         val ema50Aligned = ema50?.let {
             if (isUpCandidate) ema21[last] > it[last] else ema21[last] < it[last]
         } ?: false
-        val macdRising = if (isUpCandidate) {
-            histogram[last] > histogram[last - 1]
-        } else {
-            histogram[last] < histogram[last - 1]
+        val extensionRatio = abs(current.close - ema9[last]) / atr
+
+        val score = confluenceScore(
+            votes = chosenVotes,
+            adxValue = adx.adx,
+            diSpread = diSpread,
+            slopeRatio = emaSlopeRatio,
+            gapRatio = emaGapRatio,
+            persistence = persistence,
+            secondaryConfirmations = secondaryConfirmations,
+            structureConfirmed = structureConfirmed,
+            candleQuality = candleQuality,
+            momentumAligned = momentumAligned,
+            ema50Aligned = ema50Aligned
+        )
+
+        // Volatility-normalized gates are less rigid than 2.2.0, but remain jointly required.
+        val rejectedBy = mutableListOf<String>()
+        if (!slopeAligned || emaSlopeRatio < MIN_EMA_SLOPE_ATR) rejectedBy.add("ميل EMA21 ضعيف أو معاكس")
+        if (emaGapRatio < MIN_EMA_GAP_ATR) rejectedBy.add("تقارب EMA9/EMA21 لا يؤكد اتجاهًا واضحًا")
+        if (persistence < MIN_EMA_PERSISTENCE) rejectedBy.add("تقاطع EMA غير مستقر في آخر 3 شموع")
+        if (adx.adx < MIN_ADX) rejectedBy.add("ADX=${adx.adx.toInt()}؛ الاتجاه أضعف من الحد التكيفي 17")
+        if (!diAligned || diSpread < MIN_DI_SPREAD) rejectedBy.add("فارق +DI/-DI لا يدعم الاتجاه بما يكفي")
+
+        val strongImpulse = adx.adx >= 26.0 && efficiencyRatio >= 0.42 && diSpread >= 8.0
+        if (!structureConfirmed && !strongImpulse) rejectedBy.add("بنية القمم والقيعان لا تؤكد استمرار الاتجاه")
+        if (!momentumAligned && !structureConfirmed) rejectedBy.add("الزخم اللحظي وبنية السعر لا يتفقان")
+        if (extensionRatio > MAX_EXTENSION_ATR) rejectedBy.add("السعر ممتد عن EMA9؛ دخول متأخر عالي المخاطر")
+
+        if (rejectedBy.isNotEmpty()) {
+            return wait(
+                "$direction مرشح مبدئي بتوافق فني $score/100، لكن لا دخول: ${rejectedBy.joinToString("؛ ")}.",
+                (score - rejectedBy.size * 6).coerceIn(48, 79)
+            )
         }
-        val momentum = closes[last] - closes[(last - 3).coerceAtLeast(0)]
-        val momentumAligned = if (isUpCandidate) momentum > 0.0 else momentum < 0.0
 
-        val trendPoints =
-            ((adx.adx - MIN_ADX) / 3.0).toInt().coerceIn(0, 7) +
-                (emaGapRatio * 2.0).toInt().coerceIn(0, 5) +
-                (emaSlopeRatio * 2.0).toInt().coerceIn(0, 5)
-        val confirmationPoints =
-            secondaryConfirmations * 3 +
-                (if (ema50Aligned) 2 else 0) +
-                (if (macdRising) 2 else 0) +
-                (if (momentumAligned) 2 else 0) +
-                persistence
-        val score = (72 + trendPoints + confirmationPoints).coerceIn(70, 95)
+        if (secondaryConfirmations < REQUIRED_SECONDARY_CONFIRMATIONS) {
+            val failedChecks = buildList {
+                if (!rsiInEntryBand) add("RSI خارج النطاق الاتجاهي")
+                if (!macdAligned) add("MACD Histogram لا يؤكد الاتجاه")
+                if (!efficiencyConfirmed) add("الحركة متعرجة")
+            }
+            return wait(
+                "$direction مرشح بتوافق فني $score/100، لكن التأكيدات المستقلة $secondaryConfirmations/3 فقط؛ المطلوب 2/3. ${failedChecks.joinToString("؛ ")}.",
+                (score - (REQUIRED_SECONDARY_CONFIRMATIONS - secondaryConfirmations) * 7).coerceIn(48, 79)
+            )
+        }
+
+        if (score < MIN_ENTRY_SCORE) {
+            return wait(
+                "$direction مرشح، لكن التوافق الإجمالي $score/100 أقل من حد الدخول $MIN_ENTRY_SCORE؛ لا أرفع التصنيف لمجرد زيادة الإشارات.",
+                score.coerceAtMost(79)
+            )
+        }
+
+        val structureLabel = if (structureConfirmed) "مؤكدة" else "اندفاع قوي"
         val reason =
-            "$direction: EMA إلزامي + توافق $chosenVotes/4؛ ADX=${adx.adx.toInt()}، RSI=${currentRsi.toInt()}، التأكيدات الثانوية=${secondaryConfirmations}/3. القوة $score/100 توافق فني وليست نسبة نجاح."
-
+            "$direction: EMA + توافق $chosenVotes/4؛ ADX=${adx.adx.toInt()}، فرق DI=${diSpread.toInt()}، RSI=${currentRsi.toInt()}، التأكيدات $secondaryConfirmations/3، بنية السعر=$structureLabel. توافق فني $score/100 وليس نسبة نجاح."
         return StrategyResult(direction, SIMPLE_MOMENTUM, reason, score)
     }
 
+    private fun confluenceScore(
+        votes: Int,
+        adxValue: Double,
+        diSpread: Double,
+        slopeRatio: Double,
+        gapRatio: Double,
+        persistence: Int,
+        secondaryConfirmations: Int,
+        structureConfirmed: Boolean,
+        candleQuality: Boolean,
+        momentumAligned: Boolean,
+        ema50Aligned: Boolean
+    ): Int {
+        var score = 50
+        score += if (votes == 4) 10 else 7
+        score += ((adxValue - 16.0) / 2.5).toInt().coerceIn(0, 8)
+        score += (diSpread / 4.0).toInt().coerceIn(0, 6)
+        score += (slopeRatio / 0.20).toInt().coerceIn(0, 6)
+        score += (gapRatio / 0.20).toInt().coerceIn(0, 5)
+        score += if (persistence >= 3) 6 else 4
+        score += secondaryConfirmations * 3
+        if (structureConfirmed) score += 5
+        if (candleQuality) score += 4
+        if (momentumAligned) score += 4
+        if (ema50Aligned) score += 3
+        return score.coerceIn(0, 98)
+    }
+
+    private fun hasRisingStructure(bars: List<VisualCandle>): Boolean {
+        if (bars.size < 8) return false
+        val prior = bars.subList(bars.size - 8, bars.size - 4)
+        val recent = bars.takeLast(4)
+        return recent.map { it.high }.average() > prior.map { it.high }.average() &&
+            recent.map { it.low }.average() > prior.map { it.low }.average()
+    }
+
+    private fun hasFallingStructure(bars: List<VisualCandle>): Boolean {
+        if (bars.size < 8) return false
+        val prior = bars.subList(bars.size - 8, bars.size - 4)
+        val recent = bars.takeLast(4)
+        return recent.map { it.high }.average() < prior.map { it.high }.average() &&
+            recent.map { it.low }.average() < prior.map { it.low }.average()
+    }
+
     private fun wait(reason: String, strength: Int) =
-        StrategyResult("WAIT", SIMPLE_MOMENTUM, reason, strength.coerceIn(0, 69))
+        StrategyResult("WAIT", SIMPLE_MOMENTUM, reason, strength.coerceIn(0, 79))
 
     private fun calculateAdx(bars: List<VisualCandle>, period: Int): AdxMetrics? {
         if (bars.size < period * 2) return null
-
         val trueRange = DoubleArray(bars.size)
         val plusDm = DoubleArray(bars.size)
         val minusDm = DoubleArray(bars.size)
-
         for (index in 1 until bars.size) {
             val previous = bars[index - 1]
             val current = bars[index]
             val upwardMove = current.high - previous.high
             val downwardMove = previous.low - current.low
-
             trueRange[index] = maxOf(
                 current.high - current.low,
                 abs(current.high - previous.close),
@@ -238,14 +277,12 @@ object StrategyEngine {
         val dxValues = mutableListOf<Double>()
         var plusDi = 0.0
         var minusDi = 0.0
-
         for (candleIndex in period..bars.lastIndex) {
             if (candleIndex > period) {
                 smoothedTr = smoothedTr - smoothedTr / period + trueRange[candleIndex]
                 smoothedPlus = smoothedPlus - smoothedPlus / period + plusDm[candleIndex]
                 smoothedMinus = smoothedMinus - smoothedMinus / period + minusDm[candleIndex]
             }
-
             plusDi = if (smoothedTr > 0.0) 100.0 * smoothedPlus / smoothedTr else 0.0
             minusDi = if (smoothedTr > 0.0) 100.0 * smoothedMinus / smoothedTr else 0.0
             val diSum = plusDi + minusDi
@@ -257,7 +294,6 @@ object StrategyEngine {
         for (index in period until dxValues.size) {
             adxValue = (adxValue * (period - 1) + dxValues[index]) / period
         }
-
         return AdxMetrics(adxValue, plusDi, minusDi, smoothedTr / period)
     }
 
