@@ -218,7 +218,7 @@ class Main : Activity() {
         val key = apiKey.text.toString().trim()
         val pair = readSymbol() ?: return
         if (key.isBlank()) {
-            showError("أدخل مفتاح OTCharts.")
+            showError("أدخل مفتاح OTCFeed المجاني.")
             return
         }
 
@@ -239,6 +239,7 @@ class Main : Activity() {
                     if (!isFinishing && !isDestroyed) {
                         renderResult(pair, bars.size, marketOpen(payload), result)
                         status.text = "الحالة: تم جلب لقطة بيانات حديثة بنجاح."
+                        quotaInfo.text = dailyQuotaText
                     }
                 }
             } catch (e: Exception) {
@@ -259,13 +260,13 @@ class Main : Activity() {
         val key = apiKey.text.toString().trim()
         val pair = readSymbol() ?: return
         if (key.isBlank()) {
-            backtestInfo.text = "أدخل مفتاح OTCharts أولًا."
+            backtestInfo.text = "أدخل مفتاح OTCFeed المجاني أولًا."
             backtestInfo.setTextColor(red)
             return
         }
         backtestButton.isEnabled = false
         backtestButton.text = "جارٍ تحميل التاريخ واختباره..."
-        backtestInfo.text = "يتم طلب سجل تاريخي مرة واحدة لكل صفحة؛ لا توجد طلبات دورية."
+        backtestInfo.text = "يتم تنزيل السجل المتاح بطلب API واحد ضمن الحصة اليومية المجانية."
         backtestInfo.setTextColor(blue)
 
         worker.execute {
@@ -408,6 +409,7 @@ class Main : Activity() {
             "نطاق البيانات: $first — $last\n\n" +
             "ملاحظة: هذا اختبار تاريخي تقريبي، وليس نسبة نجاح مستقبلية أو تدريبًا آليًا. افتراض 80% ثابت ولا يمثل عائد Quotex الفعلي."
         backtestInfo.setTextColor(white)
+        quotaInfo.text = dailyQuotaText
     }
 
     private fun renderResult(pair: String, count: Int, open: Boolean?, result: TechnicalResult) {
@@ -455,6 +457,7 @@ class Main : Activity() {
         status.text = "الحالة: تعذر اعتماد البيانات."
         status.setTextColor(red)
         feedInfo.text = "لم يتم تحديث التحليل. لا تستخدم آخر نتيجة محفوظة لاتخاذ قرار."
+        quotaInfo.text = dailyQuotaText
     }
 
     private fun showStreamStatus(message: String, color: Int) {
