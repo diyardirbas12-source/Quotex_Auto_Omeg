@@ -19,7 +19,7 @@ class SignalConsensusGateTest {
     fun rejectsSingleFrameSpikeAndMixedDirections() {
         val gate = SignalConsensusGate()
         gate.observe(decision("UP", 90))
-        gate.observe(decision("WAIT", 0))
+        gate.observe(decision("SCAN", 0))
         gate.observe(decision("DOWN", 91))
         gate.observe(decision("WAIT", 0))
 
