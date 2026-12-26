@@ -10,7 +10,7 @@ package com.quotexauto.omega
 class CandleCloseSignalGate(
     private val intervalMillis: Long = 60_000L,
     private val leadMillis: Long = 10_000L,
-    private val finalizationMillis: Long = 1_500L
+    private val finalizationMillis: Long = 2_500L
 ) {
     init {
         require(intervalMillis > 0L)
