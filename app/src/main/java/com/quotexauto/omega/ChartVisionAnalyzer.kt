@@ -57,7 +57,9 @@ data class VisionAnalysis(
     val decision: IndicatorDecision,
     val diagnostics: FrameDiagnostics,
     val closedCloses: List<Double> = emptyList(),
-    val closedCandles: List<VisualCandle> = emptyList()
+    val closedCandles: List<VisualCandle> = emptyList(),
+    // Evaluated from the currently forming candle, used only inside the scheduled 2-second window.
+    val preCloseDecision: IndicatorDecision? = null
 )
 
 object ChartVisionAnalyzer {
@@ -228,6 +230,14 @@ object ChartVisionAnalyzer {
         val closeValues = closedCandles.map { it.close }
         val decision = IndicatorEngine.evaluate(closeValues, closedCandles)
 
+        // A separate last-moment candidate includes the candle currently forming.
+        // ScreenAnalyzerService may publish it only once, two seconds before the M1 boundary.
+        val preCloseDecision = if (ordered.size >= 30) {
+            IndicatorEngine.evaluate(ordered.map { it.close }, ordered)
+        } else {
+            decision
+        }
+
         val acceptedLeft = ordered.minOfOrNull { it.x } ?: scanLeft
         val acceptedRight = ordered.maxOfOrNull { it.x } ?: scanRight
         val acceptedTop = if (ordered.isEmpty()) scanTop else {
@@ -253,7 +263,7 @@ object ChartVisionAnalyzer {
             "وصل الإطار ووجدت بكسلات ملونة، لكن لم تتشكل أجسام شموع صالحة"
         } else decision.reason
         val finalDecision = if (ordered.isEmpty()) IndicatorEngine.waitDecision(reason, 0) else decision
-        return VisionAnalysis(ordered.size, finalDecision, diagnostics, closeValues, closedCandles)
+        return VisionAnalysis(ordered.size, finalDecision, diagnostics, closeValues, closedCandles, preCloseDecision)
     }
 
     internal fun candleColorKind(color: Int): Int {
