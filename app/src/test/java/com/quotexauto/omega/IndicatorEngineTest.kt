@@ -16,7 +16,7 @@ class IndicatorEngineTest {
         assertNotNull(result.macdLine)
         assertNotNull(result.macdSignal)
         assertNotNull(result.macdHistogram)
-        assertTrue(result.reason.contains("OHLC"))
+        assertTrue(result.reason.contains("غير مكتملة"))
     }
 
     @Test
