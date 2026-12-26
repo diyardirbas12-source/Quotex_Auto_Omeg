@@ -222,6 +222,7 @@ class ScreenAnalyzerService : Service() {
 
         captureStartedAt = System.currentTimeMillis()
         signalTimingGate.reset()
+        consensusGate.reset()
         latchedDecision = IndicatorEngine.waitDecision(
             "انتظار توقيت الإشارة: تظهر مرة واحدة قبل نهاية شمعة الدقيقة بعشر ثوانٍ تقريبًا.",
             0
