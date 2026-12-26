@@ -11,7 +11,7 @@ class StrategyEngineTest {
     @Test
     fun onlyOneUnifiedTrendPullbackStrategyIsActive() {
         assertEquals(
-            "M1 Trend-Pullback Continuation · EMA 9/21 + DMI + Momentum",
+            "M1 Adaptive Trend + Momentum · EMA 9/21 + DMI + RSI + MACD",
             StrategyEngine.SIMPLE_MOMENTUM
         )
     }
@@ -140,11 +140,11 @@ class StrategyEngineTest {
     }
 
     @Test
-    fun outputIsRestrictedToUpDownOrWait() {
+    fun everyValidChartProducesOneOfTheTwoDirections() {
         val closes = (0..120).map { 100.0 + it * 0.12 + sin(it * 0.7) * 0.8 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
-        assertTrue(result.signal in setOf("UP", "DOWN", "WAIT"))
+        assertTrue(result.signal == "UP" || result.signal == "DOWN")
     }
 
     private fun bullishSeries(size: Int): List<Double> =
