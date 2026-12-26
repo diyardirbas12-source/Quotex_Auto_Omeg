@@ -41,7 +41,7 @@ class StrategyEngineTest {
         assertEquals("DOWN", result.signal)
         assertEquals(StrategyEngine.SIMPLE_MOMENTUM, result.strategyName)
         assertTrue(result.strengthScore >= 81)
-        assertTrue(result.reason.contains("RSI"))
+        assertTrue(result.reason.contains("توافق الشروط"))
     }
 
     @Test
@@ -111,7 +111,7 @@ class StrategyEngineTest {
 
         assertTrue(result.signal == "UP" || result.signal == "DOWN")
         assertTrue(result.strengthScore in 50..95)
-        assertTrue(result.reason.contains("RSI"))
+        assertTrue(result.reason.contains("توافق الشروط"))
     }
 
     @Test
