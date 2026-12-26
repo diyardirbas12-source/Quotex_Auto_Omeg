@@ -23,7 +23,8 @@ data class StrategyResult(
  * not win probability.
  */
 object StrategyEngine {
-    const val SIMPLE_MOMENTUM = "M1 Multi-Horizon Confirmation · EMA 9/21/34/50 + DMI + RSI + MACD + Price Action"
+    const val SIMPLE_MOMENTUM = "M1 Dual Strategy · Multi-Horizon + Regime Adaptive Price Action"
+    const val LEGACY_SIMPLE_MOMENTUM = "M1 Multi-Horizon Confirmation · EMA 9/21/34/50 + DMI + RSI + MACD + Price Action"
     const val MIN_CANDLES = 2
     const val ENTRY_SCORE_FLOOR = 25
 
@@ -133,7 +134,18 @@ object StrategyEngine {
         // Trend and momentum dominate; the final candle cannot independently flip
         // a strong multi-candle trend.
         val combined = 0.42 * trendGroup + 0.38 * momentumGroup + 0.20 * priceActionGroup
-        val direction = when {
+
+        // Independent second strategy: Donchian breakout, EMA21 pullback, or
+        // range-edge rejection. It contributes only when a concrete setup exists.
+        val secondaryVote = RegimeAdaptiveStrategy.evaluate(candles)
+        val secondarySigned = when (secondaryVote.direction) {
+            "UP" -> secondaryVote.strength
+            "DOWN" -> -secondaryVote.strength
+            else -> 0.0
+        }
+        val fusedCombined = combined * 0.88 + secondarySigned * 0.12
+
+        val baseDirection = when {
             combined > 0.015 -> "UP"
             combined < -0.015 -> "DOWN"
             abs(trendGroup) >= abs(momentumGroup) && trendGroup != 0.0 ->
@@ -142,11 +154,19 @@ object StrategyEngine {
             priceActionGroup >= 0.0 -> "UP"
             else -> "DOWN"
         }
+        val direction = when {
+            secondaryVote.direction != null &&
+                secondaryVote.strength >= 0.78 &&
+                abs(combined) < 0.16 -> secondaryVote.direction
+            fusedCombined > 0.015 -> "UP"
+            fusedCombined < -0.015 -> "DOWN"
+            else -> baseDirection
+        }
         val sign = if (direction == "UP") 1.0 else -1.0
         val alignedGroups = listOf(trendGroup, momentumGroup, priceActionGroup)
             .count { it * sign > 0.04 }
         val groupAgreement = alignedGroups / 3.0
-        val directionalStrength = abs(combined).coerceIn(0.0, 1.0)
+        val directionalStrength = abs(fusedCombined).coerceIn(0.0, 1.0)
 
         val efficiencyStart = (last - 8).coerceAtLeast(0)
         val pathLength = (efficiencyStart + 1..last)
@@ -172,6 +192,13 @@ object StrategyEngine {
                 directionalStrength * 29.0
             ).roundToInt()
 
+        // Reward independent agreement modestly; penalize a strong opposing setup.
+        if (secondaryVote.direction == direction) {
+            score += (2.0 + secondaryVote.strength * 4.0).roundToInt()
+        } else if (secondaryVote.direction != null) {
+            score -= (4.0 + secondaryVote.strength * 7.0).roundToInt()
+        }
+
         // Risk penalties affect strength, not the existence of the directional read.
         if (compression) score -= 13
         if (closes.size < 20) score -= 12
@@ -193,6 +220,9 @@ object StrategyEngine {
             else -> "ضعيف جدًا"
         }
         val warnings = mutableListOf<String>()
+        if (secondaryVote.direction != null && secondaryVote.direction != direction) {
+            warnings.add("الاستراتيجية الثانية تعارض الميل؛ خُفضت درجة التأكيد")
+        }
         if (compression) warnings.add("حركة عرضية/ضعيفة")
         if (rsiExtreme) warnings.add("RSI متطرف؛ احتمال إنهاك")
         if (overextended) warnings.add("السعر ممتد عن EMA9")
@@ -214,10 +244,21 @@ object StrategyEngine {
                 "الزخم ${if (momentumAligned) "نعم" else "جزئي"}، وحركة السعر ${if (priceActionAligned) "نعم" else "جزئي"}؛ " +
                 "اتفاق المجموعات $alignedGroups/3، ADX=$adxText، RSI=${rsiNow.roundToInt()}، " +
                 "DI+=${metrics.plusDi.roundToInt()} / DI-=${metrics.minusDi.roundToInt()}؛ " +
+                secondaryVoteText(secondaryVote, direction) + "؛ " +
                 "التوافق الفني $score/100 وليس احتمال ربح. $warningText"
 
         return StrategyResult(direction, SIMPLE_MOMENTUM, reason, score)
     }
+
+    private fun secondaryVoteText(vote: AdaptiveStrategyVote, direction: String): String =
+        when {
+            vote.direction == direction ->
+                "الاستراتيجية الثانية تؤيد $direction عبر ${vote.setup} (نظام ${vote.regime})"
+            vote.direction != null ->
+                "الاستراتيجية الثانية تعارض $direction عبر ${vote.setup} (نظام ${vote.regime})"
+            else ->
+                "الاستراتيجية الثانية لم تجد إعدادًا مستقلًا صالحًا (${vote.regime})"
+        }
 
     private fun wait(reason: String, strength: Int) =
         StrategyResult("SCAN", SIMPLE_MOMENTUM, reason, strength.coerceIn(0, ENTRY_SCORE_FLOOR - 1))
