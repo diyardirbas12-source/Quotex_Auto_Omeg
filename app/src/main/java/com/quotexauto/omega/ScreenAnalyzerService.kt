@@ -340,10 +340,9 @@ class ScreenAnalyzerService : Service() {
                     // signal was locked for this interval, fail visibly instead of
                     // carrying an expired direction forward.
                     latchedDecision = minuteLatch.decisionFor(intervalId) ?: IndicatorEngine.waitDecision(
-                            "لم تُثبت قراءة صالحة للصفقة الحالية قبل بداية الدقيقة؛ يلزم انتظار قرار جديد.",
-                            0
-                        )
-                    }
+                        "لم تُثبت قراءة صالحة للصفقة الحالية قبل بداية الدقيقة؛ يلزم انتظار قرار جديد.",
+                        0
+                    )
                 }
 
                 // Internal analysis may update every frame, but the displayed decision
