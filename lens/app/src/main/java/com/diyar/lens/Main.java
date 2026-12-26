@@ -76,12 +76,12 @@ public class Main extends Activity {
         LinearLayout hero=card();
         hero.addView(text("QUOTEX LENS AUTO",24,Color.WHITE,true));
         hero.addView(text(s("تحليل الشموع والتعلّم التلقائي","Automatic candle analysis and learning"),14,Color.rgb(77,211,190),true));
-        hero.addView(text("VERSION 0.6.5  •  STABLE TREND + DATA LOG",10,Color.rgb(135,154,174),false));
+        hero.addView(text("VERSION 0.6.9  •  SMART CANDLE DETECTION + AUTO LEARNING",10,Color.rgb(135,154,174),false));
         content.addView(hero);
         // Keep internal settings fields for existing capture service; no manual controls.
         left=new EditText(this); top=new EditText(this); right=new EditText(this); bottom=new EditText(this);
         interval=new EditText(this); offset=new EditText(this); threshold=new EditText(this);
-        left.setText("0"); top.setText("20"); right.setText("100"); bottom.setText("75");
+        left.setText("8"); top.setText("25"); right.setText("92"); bottom.setText("69");
         interval.setText("60"); offset.setText("0"); threshold.setText("62");
         otcSymbolInput=new EditText(this); otcSymbolInput.setText("EURUSD_otc");
         LinearLayout otc=card();
@@ -145,10 +145,17 @@ public class Main extends Activity {
 
     private void loadSettings() {
         android.content.SharedPreferences p=getSharedPreferences("bounds",0);
-        left.setText(String.valueOf(p.getInt("l",0)));
-        top.setText(String.valueOf(p.getInt("t",20)));
-        right.setText(String.valueOf(p.getInt("r",100)));
-        bottom.setText(String.valueOf(p.getInt("b",75)));
+        if(p.getInt("crop_profile_version",0)<2) {
+            boolean portrait=getResources().getDisplayMetrics().heightPixels>=
+                getResources().getDisplayMetrics().widthPixels;
+            p.edit().putInt("l",portrait?8:5).putInt("t",portrait?25:10)
+                .putInt("r",portrait?92:95).putInt("b",portrait?69:90)
+                .putInt("crop_profile_version",2).apply();
+        }
+        left.setText(String.valueOf(p.getInt("l",8)));
+        top.setText(String.valueOf(p.getInt("t",25)));
+        right.setText(String.valueOf(p.getInt("r",92)));
+        bottom.setText(String.valueOf(p.getInt("b",69)));
         interval.setText("60");
         offset.setText("0");
         p.edit().putInt("interval",60).putInt("offset",0).apply();
@@ -670,11 +677,15 @@ public class Main extends Activity {
         String countdown=p.getString("countdown","");
         String liveBias=p.getString("live_visual_bias","WAIT");
         int liveStrength=p.getInt("live_visual_strength",0);
-        String liveLine=s("اتجاه الرسم اللحظي: ","Live chart direction: ")+liveBias+
-            ("WAIT".equals(liveBias)?"":" • "+s("مؤشر بصري ","visual index ")+liveStrength+"/100")+
+        String liveLine=s("اتجاه الرسم المرئي: ","Visible chart direction: ")+liveBias+
+            (("UP".equals(liveBias)||"DOWN".equals(liveBias)?" • "+s("مؤشر بصري ","visual index ")+liveStrength+"/100":""))+
             " • "+s("ليس توقعًا للشمعة القادمة","not a next-candle forecast");
         status.setText(state);
-        scan.setText(detail+"\n"+liveLine+"\n"+prediction+(countdown.length()>0?"\n"+countdown:""));
+        int detectedCandles=p.getInt("detected_candles",0);
+        String candleLine=s("الشموع المكتشفة فعليًا: ","Candles detected on screen: ")+detectedCandles+
+            (detectedCandles<6?" / 6":" • "+s("الحد الأدنى متوفر","minimum reached"));
+        scan.setText(candleLine+"\n"+detail+"\n"+liveLine+"\n"+prediction+
+            (countdown.length()>0?"\n"+countdown:""));
 
         LearningStore.Stats stats=learningStore.stats();
         LearningStore.LiveBiasStats liveStats=learningStore.liveBiasStats();
@@ -688,6 +699,8 @@ public class Main extends Activity {
             .append("\n").append(s("نتائج أكدها المستخدم يدويًا: ","Manually confirmed outcomes: ")).append(stats.total).append(" • ").append(s("تُستخدم لقياس أداء الإشارات","used for signal-performance metrics"))
             .append("\n").append(s("عينات بصرية تاريخية تقديرية (لا تدخل التدريب): ","Historical weak visual labels (excluded from training): ")).append(stats.visual)
             .append("\n").append(s("عينات تنتظر التسمية: ","Pending labels: ")).append(stats.pending)
+            .append("\n").append(s("حالة التدريب التلقائي: ","Automatic training status: "))
+                .append(p.getString("auto_training",s("بانتظار عينات مؤهلة جديدة.","Waiting for eligible new outcomes.")))
             .append("\n").append(s("دقة تنبؤات سابقة خارج التدريب: ","Recorded live-call hit rate: "))
                 .append(stats.predictions==0?s("غير متاحة","not available"):Math.round(stats.accuracy*100)+"%")
                 .append(" (").append(stats.predictions).append(")")
