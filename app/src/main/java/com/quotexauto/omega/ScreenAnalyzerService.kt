@@ -325,14 +325,18 @@ class ScreenAnalyzerService : Service() {
                 val nextIntervalId = intervalId + 1L
 
                 if (inSignalWindow && publishedIntervalId != nextIntervalId) {
-                    val confirmedCandidate = if (hasEnoughCandles && hasDirection) {
-                        consensusGate.observe(liveCandidate)
+                    val consensusInput = if (hasEnoughCandles && hasDirection) {
+                        liveCandidate
                     } else {
-                        // An invalid frame occupies a slot in the rolling window but
-                        // cannot become a directional vote.
-                        consensusGate.observe(liveCandidate)
-                        null
+                        // Never let a provisional UP/DOWN based on an incomplete candle
+                        // count as a vote in the final fixed decision.
+                        liveCandidate.copy(
+                            signal = "SCAN",
+                            strengthScore = 0,
+                            reason = "إطار غير صالح للتصويت النهائي؛ يلزم شمعتان مغلقتان قابلتان للقراءة."
+                        )
                     }
+                    val confirmedCandidate = consensusGate.observe(consensusInput)
 
                     if (signalTimingGate.isFinalizationTime(now)) {
                         val majorityFallback = if (hasEnoughCandles && hasDirection) {
