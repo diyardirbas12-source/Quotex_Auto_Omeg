@@ -20,7 +20,7 @@ data class StrategyResult(
  */
 object StrategyEngine {
     const val SIMPLE_MOMENTUM = "M1 Adaptive Trend + Momentum · EMA 9/21 + DMI + RSI + MACD"
-    const val MIN_CANDLES = 24
+    const val MIN_CANDLES = 20
     const val ENTRY_SCORE_FLOOR = 35
 
     private const val RSI_PERIOD = 14
@@ -159,8 +159,9 @@ object StrategyEngine {
         val macdImproving = if (isUp) histogramNow >= histogramPrior else histogramNow <= histogramPrior
         val momentumAligned = if (isUp) momentum > 0.0 else momentum < 0.0
         val priceOnTrendSide = if (isUp) priceOnTrendSideUp else priceOnTrendSideDown
-        val candleQuality = bodyRatio >= 0.25 &&
+        val candleQuality = bodyRatio >= 0.25 && (
             if (isUp) closeLocationUp >= 0.55 else closeLocationDown >= 0.55
+        )
 
         val efficiencyStart = (last - 8).coerceAtLeast(0)
         val pathLength = (efficiencyStart + 1..last)
