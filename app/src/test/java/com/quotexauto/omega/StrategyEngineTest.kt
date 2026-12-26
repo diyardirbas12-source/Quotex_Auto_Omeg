@@ -9,8 +9,8 @@ import kotlin.math.sin
 
 class StrategyEngineTest {
     @Test
-    fun onlySimpleEmaRsiStrategyIsUsed() {
-        assertEquals("EMA 9/21 + RSI + MACD M1", StrategyEngine.SIMPLE_MOMENTUM)
+    fun onlyEmaMandatoryThreeOfFourStrategyIsUsed() {
+        assertEquals("EMA 9/21 · 3/4 + EMA50/RSI/MACD M1", StrategyEngine.SIMPLE_MOMENTUM)
     }
 
     @Test
@@ -29,7 +29,7 @@ class StrategyEngineTest {
 
         assertEquals("UP", result.signal)
         assertEquals(StrategyEngine.SIMPLE_MOMENTUM, result.strategyName)
-        assertTrue(result.strengthScore >= 50)
+        assertTrue(result.strengthScore >= 81)
         assertTrue(result.reason.contains("RSI"))
     }
 
@@ -61,6 +61,27 @@ class StrategyEngineTest {
 
         assertEquals("UP", result.signal)
         assertTrue(result.strengthScore >= 50)
+    }
+
+    @Test
+    fun validThirtyCandleSeriesDoesNotStayInWait() {
+        val closes = (0 until 30).map { index ->
+            100.0 + index * 0.18 + sin(index * 0.4) * 0.12
+        }
+        val result = StrategyEngine.evaluate(closes, candles(closes))
+
+        assertTrue(result.signal == "UP" || result.signal == "DOWN")
+    }
+
+    @Test
+    fun weakCoreVoteStillReturnsEmaLedDirectionBelowEighty() {
+        val closes = (0 until 60).map { index ->
+            100.0 + index * 0.015 + sin(index * 0.8) * 0.55
+        }
+        val result = StrategyEngine.evaluate(closes, candles(closes))
+
+        assertTrue(result.signal == "UP" || result.signal == "DOWN")
+        assertTrue(result.strengthScore < 80)
     }
 
     @Test
