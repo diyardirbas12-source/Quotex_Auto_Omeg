@@ -7,9 +7,9 @@ Android M1 visual chart-analysis prototype. It reads visible candlestick colors 
 - The engine continues to show UP or DOWN whenever at least two internally consistent candles are readable. SCAN is reserved for missing, unreadable, or inconsistent chart data; forcing a direction from unusable pixels would fabricate a signal.
 - The directional estimate combines three groups: multi-horizon trend (EMA 9/21/34/50 when warmed up, slope, DMI and price position), momentum (ROC 3/6/12, MACD histogram, RSI level/change), and price action (candle body, close location, recent body sequence and swing structure).
 - Price features are normalized by estimated ATR. Short histories are explicitly penalized: under 20 candles, under 34 candles, and before EMA50 is available, the confluence score is reduced and the reason names the missing confirmation.
-- The app gathers internal frame agreement during the final 15 seconds of the device-clock minute, then locks one direction when about 10 seconds remain before the next minute boundary.
-- The lock uses up to five recent screen analyses, requires at least three matching reads with a minimum confluence score of 55 for normal confirmation, and averages the agreeing scores rather than selecting the highest single frame.
-- At the deadline, if full 3-of-5 agreement is unavailable but valid reads exist, the majority direction is selected with a transparent confidence penalty. It never changes the displayed direction from frame to frame during the trade.
+- The app gathers internal frame agreement during the final 20 seconds of the device-clock minute, then locks one direction when about 10 seconds remain before the next minute boundary.
+- The lock uses up to seven recent screen analyses, requires at least four matching reads with a minimum confluence score of 60 for normal confirmation, and averages the agreeing scores rather than selecting the highest single frame.
+- At the deadline, if full 4-of-7 agreement is unavailable, a majority fallback is allowed only with at least three valid reads and receives a confidence penalty. A tied or undersampled set is rejected rather than arbitrarily selecting a direction. It never changes the displayed direction from frame to frame during the trade.
 - The locked UP/DOWN decision is prepared for the next one-minute interval and remains fixed through that interval. The app only changes it once, at the next pre-close lock. If no valid candle data exists at the boundary, it shows SCAN rather than carrying an expired signal forward.
 
 ## Independent second strategy
@@ -26,7 +26,7 @@ The extra strategy is a rule-based confirmation layer, not a trained model. Its 
 
 ## Signal availability and score
 
-The app does not stream changing UP/DOWN predictions to the visible interface during a trade. It displays a single locked UP or DOWN decision, set about 10 seconds before the next device-clock minute, and keeps that decision unchanged until the next lock. SCAN is reserved for missing, unreadable, or inconsistent data, or for startup before the first valid lock.
+The app does not stream changing UP/DOWN predictions to the visible interface during a trade. It displays a single locked UP or DOWN decision, set about 10 seconds before the next device-clock minute, and keeps that decision unchanged until the next lock. Numerical indicators shown in the dashboard are taken from the locked decision, not the continuously changing internal candidate. SCAN is reserved for missing, unreadable, or inconsistent data, or for startup before the first valid lock.
 
 The displayed score is an indicator-confluence index, not a win probability, measured forecast accuracy, or guarantee of profit. More frequent UP/DOWN output does not imply better predictive accuracy. The strategy has not been validated against a sufficiently large, timestamp-aligned Quotex OHLC dataset.
 
