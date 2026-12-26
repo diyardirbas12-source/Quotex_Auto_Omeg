@@ -58,6 +58,9 @@ class ScreenAnalyzerService : Service() {
     private var captureStartedAt = 0L
     private var frameNumber = 0L
     private var analyzedFrameNumber = 0L
+    private val captureLatencySamples = mutableListOf<Long>()
+    private var lastCaptureLatencyMs = 0L
+    private var maxCaptureLatencyMs = 0L
     private var lastBacktestSignature = ""
     private var cachedBacktest = HistoricalBacktestResult()
     private var shuttingDown = false
@@ -85,7 +88,7 @@ class ScreenAnalyzerService : Service() {
     )
     private val minuteClock = MonotonicMinuteClock()
     private var activeIntervalId = Long.MIN_VALUE
-    private var publishedIntervalId = Long.MIN_VALUE
+    private val minuteLatch = MinuteSignalLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
 
     private val watchdog = object : Runnable {
@@ -249,7 +252,10 @@ class ScreenAnalyzerService : Service() {
         signalTimingGate.reset()
         consensusGate.reset()
         activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
-        publishedIntervalId = Long.MIN_VALUE
+        minuteLatch.reset()
+        captureLatencySamples.clear()
+        lastCaptureLatencyMs = 0L
+        maxCaptureLatencyMs = 0L
         latchedDecision = IndicatorEngine.waitDecision(
             "تُجمع القراءات في نافذة ما قبل الإغلاق، وتُثبت إشارة الصفقة التالية قبل الحد الزمني بعشر ثوانٍ.",
             0
@@ -296,8 +302,12 @@ class ScreenAnalyzerService : Service() {
         }
 
         try {
-            val now = minuteClock.now(SystemClock.elapsedRealtime())
+            val receiveElapsedNanos = SystemClock.elapsedRealtimeNanos()
+            recordCaptureLatency(image.timestamp, receiveElapsedNanos)
+            val elapsedNow = SystemClock.elapsedRealtime()
+            val now = minuteClock.now(elapsedNow)
             val wallNow = System.currentTimeMillis()
+            val clockOffsetMillis = minuteClock.wallClockOffsetMillis(wallNow, elapsedNow)
             lastFrameAt = now
             frameNumber += 1
             if (now - lastAnalyzedAt < FRAME_INTERVAL_MS) return
@@ -329,8 +339,7 @@ class ScreenAnalyzerService : Service() {
                     // Keep the signal already prepared for this minute. If no fresh
                     // signal was locked for this interval, fail visibly instead of
                     // carrying an expired direction forward.
-                    if (publishedIntervalId != intervalId) {
-                        latchedDecision = IndicatorEngine.waitDecision(
+                    latchedDecision = minuteLatch.decisionFor(intervalId) ?: IndicatorEngine.waitDecision(
                             "لم تُثبت قراءة صالحة للصفقة الحالية قبل بداية الدقيقة؛ يلزم انتظار قرار جديد.",
                             0
                         )
@@ -352,7 +361,7 @@ class ScreenAnalyzerService : Service() {
                 val hasEnoughCandles = rawAnalysis.closedCandles.size >= StrategyEngine.MIN_CANDLES
                 val nextIntervalId = intervalId + 1L
 
-                if (inSignalWindow && publishedIntervalId != nextIntervalId) {
+                if (inSignalWindow && !minuteLatch.isLockedFor(nextIntervalId)) {
                     val consensusInput = if (hasEnoughCandles && hasDirection) {
                         liveCandidate
                     } else {
@@ -375,15 +384,17 @@ class ScreenAnalyzerService : Service() {
                         val finalCandidate = confirmedCandidate ?: majorityFallback
 
                         if (finalCandidate != null) {
-                            latchedDecision = finalCandidate.copy(
+                            val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
-                                    " • قفل نهائي لموعد الدقيقة التالية: يبقى الاتجاه نفسه ثابتًا طوال الصفقة ولا تتغير الإشارة مع تحديث الإطارات."
+                                    " • قفل نهائي لموعد الدقيقة التالية: لا يمكن لأي إطار لاحق استبدال هذا الاتجاه خلال الدقيقة المستهدفة."
                             )
-                            publishSignalNow = true
-                            // The decision is for the NEXT minute, not the minute
-                            // in which the final ten-second confirmation is collected.
-                            publishedIntervalId = nextIntervalId
-                            consensusGate.reset()
+                            // Lock once per target interval. Even a later conflicting
+                            // frame or a higher score cannot overwrite this decision.
+                            if (minuteLatch.lock(nextIntervalId, locked)) {
+                                latchedDecision = locked
+                                publishSignalNow = true
+                                consensusGate.reset()
+                            }
                         }
                         // With unreadable data no new direction is invented. The current
                         // locked signal remains displayed until its interval expires.
@@ -408,7 +419,7 @@ class ScreenAnalyzerService : Service() {
                     now,
                     recordNewSignal = publishSignalNow &&
                         (stableDecision.signal == "UP" || stableDecision.signal == "DOWN"),
-                    targetIntervalId = if (publishSignalNow) nextIntervalId else publishedIntervalId,
+                    targetIntervalId = if (publishSignalNow) nextIntervalId else intervalId,
                     entryValue = rawAnalysis.allCandles.lastOrNull()?.close,
                     expiresAt = if (publishSignalNow) {
                         (nextIntervalId + 1L) * 60_000L
@@ -427,7 +438,7 @@ class ScreenAnalyzerService : Service() {
                             (StrategyEngine.MIN_CANDLES + 1) + " شموع على الأقل (2 مغلقتان وواحدة جارية)"
                     publishSignalNow ->
                         "ثُبّت قرار الصفقة التالية قبل بداية الدقيقة بنحو 10 ثوانٍ؛ لن يتغير المؤشر أثناء الصفقة"
-                    inSignalWindow && publishedIntervalId != intervalId + 1L ->
+                    inSignalWindow && !minuteLatch.isLockedFor(intervalId + 1L) ->
                         "تُجمع قراءات التأكيد في آخر 20 ثانية؛ يُقفل قرار واحد عند بقاء 10 ثوانٍ"
                     stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
                         "الإشارة مقفلة وثابتة للصفقة الحالية؛ التحليل الداخلي يجمع تأكيدات القرار القادم"
@@ -444,10 +455,17 @@ class ScreenAnalyzerService : Service() {
                     holdoutResult,
                     OnlineStrategyTrainer.read(this@ScreenAnalyzerService),
                     if (minuteClock.hasWallClockChanged()) {
-                        "وقت monotonic ثابت منذ بدء الجلسة؛ تغيّرت ساعة الهاتف. مزامنة خادم Quotex غير مؤكدة."
+                        "تحذير: ساعة Android تغيّرت عن مرجع بدء الجلسة؛ الانحراف " + clockOffsetMillis + " ms. لم يتم قياس فرق ساعة خادم Quotex."
                     } else {
-                        "عدّ M1 عبر ساعة Android الرتيبة المثبتة عند بدء الجلسة؛ لا توجد مزامنة مباشرة لخادم Quotex."
-                    }
+                        "ساعة Android مستقرة ضمن حد الفحص؛ انحرافها عن مرجع بدء الجلسة " + clockOffsetMillis + " ms. ساعة خادم Quotex غير متاحة."
+                    },
+                    CaptureLatencyStats(
+                        lastMs = lastCaptureLatencyMs,
+                        averageMs = if (captureLatencySamples.isEmpty()) 0L else captureLatencySamples.average().toLong(),
+                        maxMs = maxCaptureLatencyMs,
+                        samples = captureLatencySamples.size
+                    ),
+                    clockOffsetMillis
                 )
                 mainHandler.post { updateOverlay(analysis) }
             } finally {
@@ -460,6 +478,23 @@ class ScreenAnalyzerService : Service() {
         } finally {
             image.close()
         }
+    }
+
+
+    /**
+     * Image.timestamp and elapsedRealtimeNanos share Android's monotonic
+     * timestamp domain. Their difference estimates frame-to-callback latency.
+     * Keep a rolling one-minute sample window to avoid a single old spike
+     * dominating the average for the rest of the session.
+     */
+    private fun recordCaptureLatency(frameTimestampNanos: Long, receivedAtNanos: Long) {
+        if (frameTimestampNanos <= 0L || receivedAtNanos < frameTimestampNanos) return
+        val latency = (receivedAtNanos - frameTimestampNanos) / 1_000_000L
+        if (latency > 60_000L) return
+        lastCaptureLatencyMs = latency
+        maxCaptureLatencyMs = maxOf(maxCaptureLatencyMs, latency)
+        captureLatencySamples.add(latency)
+        if (captureLatencySamples.size > 60) captureLatencySamples.removeAt(0)
     }
 
     private fun imageToBitmap(image: Image): Bitmap? {
@@ -699,7 +734,10 @@ class ScreenAnalyzerService : Service() {
         consensusGate.reset()
         minuteClock.reset()
         activeIntervalId = Long.MIN_VALUE
-        publishedIntervalId = Long.MIN_VALUE
+        minuteLatch.reset()
+        captureLatencySamples.clear()
+        lastCaptureLatencyMs = 0L
+        maxCaptureLatencyMs = 0L
         latchedDecision = null
         hideOverlay()
 
