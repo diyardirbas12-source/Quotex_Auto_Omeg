@@ -64,6 +64,24 @@ class StrategyEngineTest {
     }
 
     @Test
+    fun bearishEmaDirectionRemainsMandatoryWithBullishLastCandle() {
+        val closes = bullishSeries().map { 250.0 - it }
+        val bars = candles(closes).toMutableList()
+        val last = bars.last()
+        bars[bars.lastIndex] = last.copy(
+            open = last.close - 0.25,
+            high = last.close + 0.10,
+            low = last.close - 0.35,
+            bullish = true
+        )
+
+        val result = StrategyEngine.evaluate(closes, bars)
+
+        assertEquals("DOWN", result.signal)
+        assertTrue(result.strengthScore >= 81)
+    }
+
+    @Test
     fun validThirtyCandleSeriesDoesNotStayInWait() {
         val closes = (0 until 30).map { index ->
             100.0 + index * 0.18 + sin(index * 0.4) * 0.12
