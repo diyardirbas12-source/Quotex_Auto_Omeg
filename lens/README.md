@@ -164,3 +164,12 @@ The Actions artifact Quotex-OTC-Sandbox-Training contains the exact sample CSV, 
 - The active training pool is the latest 2,000 eligible labels. Readiness still requires 650 labels, at least 150 UP and 150 DOWN, a chronological holdout with at least 100 examples and 25 per class, accuracy above the majority baseline, Brier below 0.25, and a 95% Wilson lower bound above baseline.
 - Live-call hit rate and Brier remain calculated only from manually confirmed outcomes. Automatic labels are inferred from screen pixels; they are not broker-verified OHLC, exact close-time data, or proof of a predictive edge. If visual detection is wrong or chart timing is misaligned, the model can learn incorrect labels. A failed holdout keeps next-candle output at WAIT.
 - Version 0.6.8 invalidates the previous manual-only model weights and retrains under the new source policy. It does not import outside data or connect to a Quotex API.
+
+## Version 0.6.9 — smart chart detection and diagnostics
+
+- Migrates the default portrait capture region to the chart area (8%, 25%, 92%, 69%) to avoid Quotex toolbars, the side menu and lower trade controls.
+- Moves the floating Lens card to the top edge and starts collapsed; the card's live screen rectangle is masked from pixel analysis even when dragged over candles.
+- Expands the maximum accepted candle-group width for mobile chart candles and rejects tiny coloured fragments and broad UI bars.
+- Reports the actual detected candle-group count even when fewer than four are found; the signal gate separately requires six visible candles.
+- Shows plain-language WAIT reasons and background automatic-training status.
+- Keeps inferred visual outcomes clearly distinguished from manually confirmed outcomes. Visual estimates are not broker-verified OHLC and do not establish predictive accuracy.
