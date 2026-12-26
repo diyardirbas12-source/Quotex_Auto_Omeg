@@ -17,6 +17,9 @@ data class PaperJournalSummary(
     val winRatePercent: Double? = null,
     val recentRows: List<String> = emptyList(),
     val strategyRows: List<String> = emptyList(),
+    val pairRows: List<String> = emptyList(),
+    val performancePoints: List<Float> = emptyList(),
+    val activePair: String = "غير محدد",
     val trainedExamples: Int = 0,
     val adaptiveWeightsActive: Boolean = false
 )
@@ -44,8 +47,22 @@ object PaperOutcomeEvaluator {
  */
 object PaperSignalJournal {
     private const val DB_NAME = "q_lens_paper_journal.db"
-    private const val DB_VERSION = 3
+    private const val DB_VERSION = 4
     private const val TABLE = "paper_signals"
+    private const val SETTINGS = "q_lens_journal_settings"
+
+    fun activePair(context: Context): String = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
+        .getString("active_pair", "غير محدد") ?: "غير محدد"
+
+    fun setActivePair(context: Context, value: String): String {
+        val clean = value.trim().uppercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+        require(clean.length in 3..24 && clean.matches(Regex("[A-Z0-9 ./_()\\-]+"))) {
+            "اكتب اسم الزوج بحروف وأرقام فقط، مثل EUR/USD أو EUR/USD OTC"
+        }
+        context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).edit()
+            .putString("active_pair", clean).apply()
+        return clean
+    }
 
     private data class PendingRecord(
         val id: Long,
@@ -125,6 +142,7 @@ object PaperSignalJournal {
                 val signalKey = "$key:$target"
                 val values = ContentValues().apply {
                     put("source_key", signalKey)
+                    put("pair", activePair(context.applicationContext))
                     put("entry_key", key)
                     put("target_interval", target)
                     put("expires_at", expiresAt)
@@ -200,25 +218,26 @@ object PaperSignalJournal {
 
             val recent = mutableListOf<String>()
             db.rawQuery(
-                "SELECT direction, strength, status, outcome, created_at, strategy_name " +
+                "SELECT pair, direction, strength, status, outcome, created_at, strategy_name " +
                     "FROM $TABLE ORDER BY id DESC LIMIT 8",
                 null
             ).use {
                 while (it.moveToNext()) {
-                    val direction = it.getString(0)
-                    val strength = it.getInt(1)
-                    val status = it.getString(2)
-                    val outcome = it.getString(3) ?: "قيد الانتظار"
+                    val pair = it.getString(0) ?: "غير محدد"
+                    val direction = it.getString(1)
+                    val strength = it.getInt(2)
+                    val status = it.getString(3)
+                    val outcome = it.getString(4) ?: "قيد الانتظار"
                     val time = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-                        .format(java.util.Date(it.getLong(4)))
-                    val strategy = it.getString(5) ?: "غير محددة"
+                        .format(java.util.Date(it.getLong(5)))
+                    val strategy = it.getString(6) ?: "غير محددة"
                     val label = when {
                         status == "PENDING" -> "معلّقة"
                         outcome == "WIN" -> "نجاح"
                         outcome == "LOSS" -> "خسارة"
                         else -> "تعادل"
                     }
-                    recent.add("$time · $direction · $strategy · قوة $strength/100 · $label")
+                    recent.add("$time · $pair · $direction · $strategy · قوة $strength/100 · $label")
                 }
             }
 
@@ -243,6 +262,41 @@ object PaperSignalJournal {
                 }
             }
 
+            val pairRows = mutableListOf<String>()
+            db.rawQuery(
+                "SELECT pair, COUNT(*), " +
+                    "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
+                    "FROM $TABLE WHERE status='RESOLVED' GROUP BY pair ORDER BY pair",
+                null
+            ).use {
+                while (it.moveToNext()) {
+                    val pair = it.getString(0) ?: "غير محدد"
+                    val count = it.getInt(1)
+                    val pairWins = it.getInt(2)
+                    val pairLosses = it.getInt(3)
+                    val pairDraws = it.getInt(4)
+                    val pairDecisive = pairWins + pairLosses
+                    val rate = if (pairDecisive > 0) String.format(Locale.US, "%.1f%%", pairWins * 100.0 / pairDecisive) else "—"
+                    pairRows.add("$pair: $count محكومة · نجاح $pairWins · إشارات خاطئة $pairLosses · تعادل $pairDraws · $rate")
+                }
+            }
+
+            val performancePoints = mutableListOf<Float>()
+            db.rawQuery(
+                "SELECT outcome FROM (SELECT id, outcome FROM $TABLE " +
+                    "WHERE status='RESOLVED' AND outcome IN ('WIN','LOSS') " +
+                    "ORDER BY id DESC LIMIT 40) ORDER BY id ASC",
+                null
+            ).use {
+                var cumulative = 0f
+                while (it.moveToNext()) {
+                    cumulative += if (it.getString(0) == "WIN") 1f else -1f
+                    performancePoints.add(cumulative)
+                }
+            }
+
             val decisive = wins + losses
             val trainer = OnlineStrategyTrainer.read(context.applicationContext)
             return PaperJournalSummary(
@@ -255,6 +309,9 @@ object PaperSignalJournal {
                 winRatePercent = if (decisive > 0) wins * 100.0 / decisive else null,
                 recentRows = recent,
                 strategyRows = strategyRows,
+                pairRows = pairRows,
+                performancePoints = performancePoints,
+                activePair = activePair(context.applicationContext),
                 trainedExamples = trainer.trainedExamples,
                 adaptiveWeightsActive = trainer.isAdaptive
             )
@@ -277,6 +334,7 @@ object PaperSignalJournal {
                 "CREATE TABLE $TABLE (" +
                     "id INTEGER PRIMARY KEY AUTOINCREMENT," +
                     "source_key TEXT NOT NULL UNIQUE," +
+                    "pair TEXT NOT NULL DEFAULT 'غير محدد'," +
                     "entry_key TEXT NOT NULL," +
                     "target_interval INTEGER NOT NULL," +
                     "expires_at INTEGER NOT NULL," +
@@ -316,6 +374,9 @@ object PaperSignalJournal {
                 // compared safely, so old pending rows are excluded from metrics/training.
                 db.execSQL("UPDATE $TABLE SET status='STALE' WHERE status='PENDING' AND expires_at=0")
                 db.execSQL("CREATE INDEX IF NOT EXISTS idx_paper_interval ON $TABLE(target_interval)")
+            }
+            if (oldVersion < 4) {
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN pair TEXT NOT NULL DEFAULT 'غير محدد'")
             }
         }
     }
