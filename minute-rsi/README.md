@@ -1,0 +1,2 @@
+# Minute RSI
+Android read-only M1 market snapshot. OTCharts is independent, not an official Quotex API. Obtain your own key at https://otcharts.com ; never enter Quotex credentials. Free quota is limited. Enter exact symbol (e.g. EURUSD_otc), fetch manually. RSI 14 Wilder and EMA 9/21 use closed candles. No live stream, no trade execution, no validated prediction or screen overlay. Check feed freshness and compare quotes with Quotex. Build via Actions workflow Minute RSI APK.
