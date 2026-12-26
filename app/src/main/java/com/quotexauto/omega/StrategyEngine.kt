@@ -3,7 +3,6 @@ package com.quotexauto.omega
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 
 data class StrategyResult(
     val signal: String,
