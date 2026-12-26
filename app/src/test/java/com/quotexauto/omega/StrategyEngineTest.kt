@@ -9,48 +9,48 @@ import kotlin.math.sin
 
 class StrategyEngineTest {
     @Test
-    fun onlyEmaTrendPullbackStrategyIsNamed() {
-        assertEquals("EMA Trend-Pullback M1", StrategyEngine.TREND_PULLBACK)
+    fun onlySimpleEmaRsiStrategyIsUsed() {
+        assertEquals("EMA 9/21 + RSI M1", StrategyEngine.SIMPLE_MOMENTUM)
     }
 
     @Test
-    fun insufficientClosedCandlesNeverProduceEntry() {
-        val closes = (0 until 49).map { 100.0 + it * 0.2 }
+    fun requiresThirtyClosedCandles() {
+        val closes = (0 until 29).map { 100.0 + it * 0.1 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("WAIT", result.signal)
-        assertTrue(result.reason.contains("50"))
+        assertTrue(result.reason.contains("30"))
     }
 
     @Test
-    fun bullishTrendPullbackWithAllConfirmationsProducesUp() {
-        val closes = bullishPattern()
+    fun clearBullishMomentumProducesUp() {
+        val closes = bullishSeries()
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("UP", result.signal)
-        assertEquals(StrategyEngine.TREND_PULLBACK, result.strategyName)
+        assertEquals(StrategyEngine.SIMPLE_MOMENTUM, result.strategyName)
         assertTrue(result.strengthScore >= 70)
-        assertTrue(result.reason.contains("ADX"))
+        assertTrue(result.reason.contains("RSI"))
     }
 
     @Test
-    fun bearishTrendPullbackWithAllConfirmationsProducesDown() {
-        val bullish = bullishPattern()
-        val closes = bullish.map { 200.0 - it }
+    fun clearBearishMomentumProducesDown() {
+        val closes = bullishSeries().map { 250.0 - it }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("DOWN", result.signal)
-        assertEquals(StrategyEngine.TREND_PULLBACK, result.strategyName)
+        assertEquals(StrategyEngine.SIMPLE_MOMENTUM, result.strategyName)
         assertTrue(result.strengthScore >= 70)
-        assertTrue(result.reason.contains("ADX"))
+        assertTrue(result.reason.contains("RSI"))
     }
 
     @Test
-    fun extendedOverboughtMoveIsNotChased() {
-        val closes = (0..74).map { 100.0 + it * 0.4 }
+    fun overstretchedRsiWaitsButShowsConfluenceAboveFifty() {
+        val closes = (0..59).map { 100.0 + it * 0.4 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("WAIT", result.signal)
+        assertTrue(result.strengthScore in 50..69)
     }
 
     @Test
@@ -62,16 +62,10 @@ class StrategyEngineTest {
         assertTrue(result.signal in setOf("UP", "DOWN", "WAIT"))
     }
 
-    private fun bullishPattern(): List<Double> {
-        val closes = MutableList(75) { index ->
-            100.0 + index * 0.05 + sin(index * 1.1) * 0.45
+    private fun bullishSeries(): List<Double> =
+        (0 until 60).map { index ->
+            100.0 + index * 0.15 + sin(index * 1.1) * 0.7
         }
-        for (index in 71..73) {
-            closes[index] = closes[index - 1] - 0.12
-        }
-        closes[74] = closes[73] + 0.38
-        return closes
-    }
 
     private fun candles(closes: List<Double>): List<VisualCandle> =
         closes.mapIndexed { index, close ->
