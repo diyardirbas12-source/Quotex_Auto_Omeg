@@ -260,7 +260,7 @@ public class Monitor extends Service {
                     for(VisualHistory.Example e:VisualHistory.extract(result.candles,y0,y1)) {
                         if(learningStore.addVisualHistory(e.features,e.label,p.getInt("interval",10))) added++;
                     }
-                    if(added>0) CandleModel.train(this);
+                    if(added>0) latestAutoStatus=" • "+added+" historical visual samples stored separately";
                 }
                 String levels="";
                 if(result.supportPercent>=0) levels+=" • S "+result.supportPercent+"%";
