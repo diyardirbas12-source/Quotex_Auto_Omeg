@@ -52,30 +52,23 @@ object StrategyEngine {
         val upTrend = ema9[last] > ema21[last] && current.close > ema9[last]
         val downTrend = ema9[last] < ema21[last] && current.close < ema9[last]
 
-        // Only three simple confirmations are required for an entry.
-        val upSignal = upTrend && currentRsi >= 50.0 && current.bullish
-        val downSignal = downTrend && currentRsi < 50.0 && !current.bullish
-
-        val averageMove = values.zipWithNext().takeLast(20)
-            .map { abs(it.second - it.first) }.average().coerceAtLeast(0.01)
-        val emaGap = abs(ema9[last] - ema21[last])
+        // Three of four directional votes; a flat EMA spread is not a trend.
+        val upVotes = listOf(ema9[last] > ema21[last], current.close > ema9[last],
+            currentRsi >= 50.0, current.bullish).count { it }
+        val downVotes = listOf(ema9[last] < ema21[last], current.close < ema9[last],
+            currentRsi < 50.0, !current.bullish).count { it }
+        val upSignal = ema9[last] > ema21[last] && upVotes >= 3 && upVotes > downVotes
+        val downSignal = ema9[last] < ema21[last] && downVotes >= 3 && downVotes > upVotes
 
         if (upSignal) {
-            return StrategyResult(
-                "UP",
-                SIMPLE_MOMENTUM,
-                "UP: EMA9 أعلى EMA21، السعر فوق EMA9، RSI فوق 50 والشمعة الأخيرة صاعدة.",
-                signalStrength(emaGap, currentRsi - 50.0, histogram > 0.0, averageMove)
-            )
+            return StrategyResult("UP", SIMPLE_MOMENTUM,
+                "UP: ثلاثة من أربعة شروط على الأقل متوافقة؛ اتجاه EMA صاعد.",
+                signalStrength(emaGap, currentRsi - 50.0, histogram > 0.0, averageMove))
         }
-
         if (downSignal) {
-            return StrategyResult(
-                "DOWN",
-                SIMPLE_MOMENTUM,
-                "DOWN: EMA9 أسفل EMA21، السعر تحت EMA9، RSI تحت 50 والشمعة الأخيرة هابطة.",
-                signalStrength(emaGap, 50.0 - currentRsi, histogram < 0.0, averageMove)
-            )
+            return StrategyResult("DOWN", SIMPLE_MOMENTUM,
+                "DOWN: ثلاثة من أربعة شروط على الأقل متوافقة؛ اتجاه EMA هابط.",
+                signalStrength(emaGap, 50.0 - currentRsi, histogram < 0.0, averageMove))
         }
 
         val reason = when {
