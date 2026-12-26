@@ -283,13 +283,19 @@ class ScreenAnalyzerService : Service() {
                 )
                 val publishSignalNow = signalTimingGate.shouldPublish(now)
                 if (publishSignalNow) {
-                    // Evaluate the candle currently forming exactly once in the final 10-second window.
+                    // Finalize one entry candidate per minute from the current forming candle.
                     val candidate = rawAnalysis.preCloseDecision ?: rawAnalysis.decision
                     latchedDecision = candidate
+                } else if (latchedDecision?.signal == "WAIT" &&
+                    rawAnalysis.decision.signal in setOf("UP", "DOWN")
+                ) {
+                    // Show the first valid directional reading immediately; hold it stable
+                    // until the scheduled pre-close publication window replaces it.
+                    latchedDecision = rawAnalysis.decision
                 }
 
                 val stableDecision = latchedDecision ?: IndicatorEngine.waitDecision(
-                    "انتظار نافذة الإشارة قبل نهاية شمعة الدقيقة بعشر ثوانٍ.",
+                    "بانتظار اكتمال قراءة الشموع المرئية.",
                     0
                 )
                 val analysis = rawAnalysis.copy(
