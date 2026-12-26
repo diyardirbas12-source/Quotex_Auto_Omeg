@@ -23,7 +23,7 @@ data class Signal(
 object SignalParser {
     private val pairRegex = Regex("\\b([A-Z]{3})\\s*([/_-]?)\\s*([A-Z]{3})(?:[- ]?OTCq?)?\\b", RegexOption.IGNORE_CASE)
     private val timeRegex = Regex("\\b(?:[01]?\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d)?\\b")
-    private val timeframeRegex = Regex("\\bM[1-5]\\b|\\b[1-5]\\s*(?:MIN|MINUTE)S?\\b", RegexOption.IGNORE_CASE)
+    private val payoutRegex = Regex("\\b(?:PAYOUT|RETURN)\\s*[:=]?\\s*(\\d{1,3}(?:\\.\\d+)?)\\s*%?", RegexOption.IGNORE_CASE)\n    private val timeframeRegex = Regex("\\bM[1-5]\\b|\\b[1-5]\\s*(?:MIN|MINUTE)S?\\b", RegexOption.IGNORE_CASE)
     private val validSymbols = setOf(
         "USD", "EUR", "GBP", "JPY", "CHF", "AUD", "CAD", "NZD", "SGD", "HKD",
         "CNY", "CNH", "TRY", "ZAR", "MXN", "BRL", "RUB", "INR", "KRW", "PLN",
@@ -65,7 +65,7 @@ object SignalParser {
             else -> "M" + timeframeMatch.trim().first()
         }
         val epoch = entryEpochMillis(time, nowMillis) ?: return null
-        return Signal(pair, timeframe, time, direction, text, epoch, nowMillis, source)
+        val payout = payoutRegex.find(normalized)?.groupValues?.get(1)?.let { "$it%" }\n        return Signal(pair, timeframe, time, direction, text, epoch, nowMillis, source, payout)
     }
 
     fun entryEpochMillis(timeText: String, nowMillis: Long = System.currentTimeMillis()): Long? = try {
