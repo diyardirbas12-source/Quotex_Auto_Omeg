@@ -74,6 +74,9 @@ object StrategyEngine {
         val upCore = emaUp && upVotes >= 3 && upVotes > downVotes
         val downCore = emaDown && downVotes >= 3 && downVotes > upVotes
 
+        val averageMove = closes.zipWithNext().takeLast(20)
+            .map { abs(it.second - it.first) }.average().coerceAtLeast(0.01)
+        val emaGap = abs(ema9[last] - ema21[last])
         val emaGapRatio = emaGap / averageMove
         val emaSlope = ema21[last] - ema21[(last - 4).coerceAtLeast(0)]
         val slopeAlignedUp = emaSlope > 0.0
@@ -118,9 +121,6 @@ object StrategyEngine {
             if (isUp) ema9[it] > ema21[it] else ema9[it] < ema21[it]
         }
 
-        val averageMove = closes.zipWithNext().takeLast(20)
-            .map { abs(it.second - it.first) }.average().coerceAtLeast(0.01)
-        val emaGap = abs(ema9[last] - ema21[last])
         val trendPoints = (emaGap / averageMove * 5.0).toInt().coerceIn(0, 10)
         val rsiDistance = if (isUp) currentRsi - 50.0 else 50.0 - currentRsi
         val rsiPoints = (rsiDistance * 0.30).toInt().coerceIn(0, 8)
