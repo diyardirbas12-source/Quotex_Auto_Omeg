@@ -11,17 +11,17 @@ data class StrategyResult(
 )
 
 /**
- * The single entry model: EMA9/EMA21 is mandatory and at least 3 of 4
- * directional votes must agree. A candidate is rejected unless independent
- * trend-quality, volatility-normalized, RSI, ADX/DI, efficiency and MACD
- * filters also agree. These are rejection filters, not alternate entries.
+ * The single entry model: mandatory EMA9/EMA21 direction + at least 3 of 4 votes.
+ * Core trend-quality gates remain strict. RSI band, MACD direction and directional
+ * efficiency are a secondary confirmation group: at least 2 of 3 must agree.
+ * No secondary indicator can create an entry without the mandatory core setup.
  *
- * The displayed score is technical confluence only. It is not win probability.
+ * The displayed score measures technical confluence, not win probability.
  */
 object StrategyEngine {
     const val SIMPLE_MOMENTUM = "EMA 9/21 · 3-of-4 · ADX/DI · RSI M1"
 
-    private const val MIN_CANDLES = 50
+    private const val MIN_CANDLES = 30
     private const val RSI_PERIOD = 14
     private const val ADX_PERIOD = 14
     private const val MIN_ADX = 22.0
@@ -29,6 +29,7 @@ object StrategyEngine {
     private const val MIN_EMA_SLOPE_ATR = 0.35
     private const val MIN_EFFICIENCY = 0.25
     private const val MIN_EMA_PERSISTENCE = 2
+    private const val REQUIRED_SECONDARY_CONFIRMATIONS = 2
 
     private data class AdxMetrics(
         val adx: Double,
@@ -39,7 +40,7 @@ object StrategyEngine {
 
     fun evaluate(closes: List<Double>, candles: List<VisualCandle>): StrategyResult {
         if (closes.size < MIN_CANDLES) {
-            return wait("يلزم ظهور 50 شمعة مكتملة وصالحة على الأقل؛ المتوفر ${closes.size}.", 0)
+            return wait("يلزم 30 شمعة مكتملة وصالحة على الأقل؛ المتوفر ${closes.size}.", 0)
         }
 
         if (candles.size != closes.size ||
@@ -62,7 +63,8 @@ object StrategyEngine {
 
         val ema9 = ema(closes, 9)
         val ema21 = ema(closes, 21)
-        val ema50 = ema(closes, 50)
+        // EMA50 is a bonus diagnostic only; it is unavailable in shorter visible histories.
+        val ema50 = if (closes.size >= 50) ema(closes, 50) else null
         val rsi = rsiSeries(closes, RSI_PERIOD)
         val histogram = macdHistogram(closes)
 
@@ -78,7 +80,7 @@ object StrategyEngine {
         val candleUp = current.bullish && current.close > current.open
         val candleDown = !current.bullish && current.close < current.open
 
-        // Original v1.7 voting rule remains compulsory: EMA direction + 3/4 votes.
+        // Original v1.7 voting rule: EMA direction is mandatory, plus 3 of 4 aligned votes.
         val upVotes = listOf(emaUp, priceUp, rsiUpVote, candleUp).count { it }
         val downVotes = listOf(emaDown, priceDown, rsiDownVote, candleDown).count { it }
         val upCore = emaUp && upVotes >= 3 && upVotes > downVotes
@@ -101,9 +103,6 @@ object StrategyEngine {
         } else {
             0.0
         }
-
-        val macdAlignedUp = histogram[last] > 0.0
-        val macdAlignedDown = histogram[last] < 0.0
 
         val isUpCandidate = when {
             upCore -> true
@@ -130,9 +129,14 @@ object StrategyEngine {
         } else {
             currentRsi in 25.0..47.0
         }
-        val macdAligned = if (isUpCandidate) macdAlignedUp else macdAlignedDown
+        val macdAligned = if (isUpCandidate) {
+            histogram[last] > 0.0
+        } else {
+            histogram[last] < 0.0
+        }
+        val efficiencyConfirmed = efficiencyRatio >= MIN_EFFICIENCY
 
-        // Strict quality filters on the same candidate; none may create an entry alone.
+        // Non-negotiable trend structure: all five must pass.
         val rejectedBy = mutableListOf<String>()
         if (!slopeAligned || emaSlopeRatio < MIN_EMA_SLOPE_ATR) {
             rejectedBy.add("ميل EMA21 ضعيف أو معكوس بالنسبة إلى ATR (المطلوب ≥0.35)")
@@ -144,21 +148,11 @@ object StrategyEngine {
             rejectedBy.add("اتجاه EMA لم يثبت في شمعتين من آخر ثلاث")
         }
         if (adx.adx < MIN_ADX) {
-            rejectedBy.add("قوة الاتجاه ADX=${adx.adx.toInt()} أقل من الحد الصارم 22")
+            rejectedBy.add("قوة الاتجاه ADX=${adx.adx.toInt()} أقل من الحد 22")
         }
         if (!diAligned) {
             rejectedBy.add("اتجاه +DI/-DI لا يؤكد اتجاه الإشارة")
         }
-        if (!rsiInEntryBand) {
-            rejectedBy.add("RSI=${currentRsi.toInt()} خارج نطاق الدخول المحافظ ${if (isUpCandidate) "53–75" else "25–47"}")
-        }
-        if (efficiencyRatio < MIN_EFFICIENCY) {
-            rejectedBy.add("حركة السعر متعرجة؛ كفاءة الاتجاه أقل من 0.25")
-        }
-        if (!macdAligned) {
-            rejectedBy.add("MACD Histogram لا يؤكد اتجاه الإشارة")
-        }
-
         if (rejectedBy.isNotEmpty()) {
             return wait(
                 "$direction مرشح وفق EMA و$chosenVotes/4، لكن رُفض: ${rejectedBy.joinToString("؛ ")}.",
@@ -166,11 +160,28 @@ object StrategyEngine {
             )
         }
 
-        val ema50Aligned = if (isUpCandidate) {
-            ema21[last] > ema50[last]
-        } else {
-            ema21[last] < ema50[last]
+        // Flexible confirmation pack: at least 2/3 are still required.
+        // This removes redundant all-or-nothing rejection without weakening the core.
+        val secondaryConfirmations = listOf(
+            rsiInEntryBand,
+            macdAligned,
+            efficiencyConfirmed
+        ).count { it }
+        if (secondaryConfirmations < REQUIRED_SECONDARY_CONFIRMATIONS) {
+            val failedChecks = buildList {
+                if (!rsiInEntryBand) add("RSI خارج النطاق المحافظ")
+                if (!macdAligned) add("MACD Histogram لا يؤكد الاتجاه")
+                if (!efficiencyConfirmed) add("حركة السعر متعرجة")
+            }
+            return wait(
+                "$direction مرشح وفق EMA و$chosenVotes/4، لكن التأكيدات الثانوية ${secondaryConfirmations}/3 فقط؛ المطلوب 2/3. ${failedChecks.joinToString("؛ ")}.",
+                66
+            )
         }
+
+        val ema50Aligned = ema50?.let {
+            if (isUpCandidate) ema21[last] > it[last] else ema21[last] < it[last]
+        } ?: false
         val macdRising = if (isUpCandidate) {
             histogram[last] > histogram[last - 1]
         } else {
@@ -184,14 +195,14 @@ object StrategyEngine {
                 (emaGapRatio * 2.0).toInt().coerceIn(0, 5) +
                 (emaSlopeRatio * 2.0).toInt().coerceIn(0, 5)
         val confirmationPoints =
-            (if (ema50Aligned) 3 else 0) +
-                4 + // MACD direction is a compulsory filter for an accepted signal.
+            secondaryConfirmations * 3 +
+                (if (ema50Aligned) 2 else 0) +
                 (if (macdRising) 2 else 0) +
                 (if (momentumAligned) 2 else 0) +
-                (if (efficiencyRatio >= 0.50) 2 else 1) +
                 persistence
         val score = (72 + trendPoints + confirmationPoints).coerceIn(70, 95)
-        val reason = "$direction: EMA إلزامي + توافق $chosenVotes/4؛ ADX=${adx.adx.toInt()}، RSI=${currentRsi.toInt()}، كفاءة الاتجاه=${(efficiencyRatio * 100).toInt()}%. القوة $score/100 توافق فني وليست نسبة نجاح."
+        val reason =
+            "$direction: EMA إلزامي + توافق $chosenVotes/4؛ ADX=${adx.adx.toInt()}، RSI=${currentRsi.toInt()}، التأكيدات الثانوية=${secondaryConfirmations}/3. القوة $score/100 توافق فني وليست نسبة نجاح."
 
         return StrategyResult(direction, SIMPLE_MOMENTUM, reason, score)
     }

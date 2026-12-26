@@ -14,37 +14,55 @@ class StrategyEngineTest {
     }
 
     @Test
-    fun requiresFiftyClosedCandles() {
-        val closes = (0 until 49).map { 100.0 + it * 0.1 }
+    fun requiresThirtyClosedCandlesNotFifty() {
+        val closes = (0 until 29).map { 100.0 + it * 0.1 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("WAIT", result.signal)
-        assertTrue(result.reason.contains("50"))
+        assertTrue(result.reason.contains("30"))
     }
 
     @Test
-    fun clearBullishTrendPassesAllStrictFilters() {
-        val closes = bullishSeries()
+    fun clearBullishTrendCanSignalWithThirtyClosedCandles() {
+        val closes = bullishSeries(30)
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("UP", result.signal)
         assertTrue(result.strengthScore >= 80)
         assertTrue(result.reason.contains("ADX="))
+        assertTrue(result.reason.contains("2/3"))
     }
 
     @Test
-    fun clearBearishTrendPassesAllStrictFilters() {
-        val closes = bullishSeries().map { 250.0 - it }
+    fun clearBearishTrendCanSignalWithThirtyClosedCandles() {
+        val closes = bullishSeries(30).map { 250.0 - it }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("DOWN", result.signal)
         assertTrue(result.strengthScore >= 80)
-        assertTrue(result.reason.contains("ADX="))
+    }
+
+    @Test
+    fun longerBullishTrendStillPassesStrictCoreFilters() {
+        val closes = bullishSeries(60)
+        val result = StrategyEngine.evaluate(closes, candles(closes))
+
+        assertEquals("UP", result.signal)
+        assertTrue(result.strengthScore >= 80)
+    }
+
+    @Test
+    fun longerBearishTrendStillPassesStrictCoreFilters() {
+        val closes = bullishSeries(60).map { 250.0 - it }
+        val result = StrategyEngine.evaluate(closes, candles(closes))
+
+        assertEquals("DOWN", result.signal)
+        assertTrue(result.strengthScore >= 80)
     }
 
     @Test
     fun threeAlignedVotesCanStillPassWithOneOppositeCandleVote() {
-        val closes = bullishSeries()
+        val closes = bullishSeries(60)
         val bars = candles(closes).toMutableList()
         val last = bars.last()
         bars[bars.lastIndex] = last.copy(
@@ -61,7 +79,7 @@ class StrategyEngineTest {
 
     @Test
     fun bearishEmaDirectionRemainsMandatoryWithBullishLastCandle() {
-        val closes = bullishSeries().map { 250.0 - it }
+        val closes = bullishSeries(60).map { 250.0 - it }
         val bars = candles(closes).toMutableList()
         val last = bars.last()
         bars[bars.lastIndex] = last.copy(
@@ -111,7 +129,7 @@ class StrategyEngineTest {
     }
 
     @Test
-    fun sidewaysMarketFailsAdxAndEfficiencyFilters() {
+    fun sidewaysMarketFailsMandatoryTrendStrengthFilters() {
         val closes = (0 until 60).map { 100.0 + sin(it * 0.9) * 0.08 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
@@ -133,12 +151,12 @@ class StrategyEngineTest {
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("WAIT", result.signal)
-        assertTrue(result.reason.contains("RSI") || result.reason.contains("MACD"))
+        assertTrue(result.reason.contains("التأكيدات الثانوية") || result.reason.contains("RSI"))
     }
 
     @Test
     fun mismatchedScreenCloseInvalidatesTheWholeDecision() {
-        val closes = bullishSeries()
+        val closes = bullishSeries(60)
         val bars = candles(closes).toMutableList()
         bars[bars.lastIndex] = bars.last().copy(close = bars.last().close + 1.0)
 
@@ -150,7 +168,7 @@ class StrategyEngineTest {
 
     @Test
     fun nonIncreasingCandlePositionsInvalidateTheWholeDecision() {
-        val closes = bullishSeries()
+        val closes = bullishSeries(60)
         val bars = candles(closes).toMutableList()
         bars[30] = bars[30].copy(x = bars[29].x)
 
@@ -168,8 +186,8 @@ class StrategyEngineTest {
         assertTrue(result.signal in setOf("UP", "DOWN", "WAIT"))
     }
 
-    private fun bullishSeries(): List<Double> =
-        (0 until 60).map { 100.0 + it * 0.15 + sin(it * 1.1) * 0.7 }
+    private fun bullishSeries(size: Int): List<Double> =
+        (0 until size).map { 100.0 + it * 0.15 + sin(it * 1.1) * 0.7 }
 
     private fun candles(closes: List<Double>): List<VisualCandle> =
         closes.mapIndexed { index, close ->
