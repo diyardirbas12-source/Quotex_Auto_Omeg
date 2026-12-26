@@ -102,7 +102,7 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
                         Text("Q-LENS  |  QUOTEX VISION", color = accent, fontSize = 23.sp)
-                        Text("LIVE INDICATORS • 5-SECOND SIGNAL LOCK • NO AUTO ORDERS", color = Color.LightGray, fontSize = 10.sp)
+                        Text("STABLE SIGNAL • 10-SECOND LOCK • NO AUTO ORDERS", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
                             Column(
@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
                                     Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 26.sp)
                                 }
                                 Text("الميل المرجح: " + snapshot.directionBias, color = Color.White, fontSize = 15.sp)
-                                Text("دمج الاستراتيجيتين: " + snapshot.strategyName, color = accent, fontSize = 13.sp)
+                                Text("استراتيجيتان مدمجتان — الإشارة مقفلة: " + snapshot.strategyName, color = accent, fontSize = 13.sp)
                                 Text("الرقم يقيس توافق الشروط فقط، وليس احتمال ربح.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                                 Text(
                                     "الشموع: " + snapshot.detectedCandles +
