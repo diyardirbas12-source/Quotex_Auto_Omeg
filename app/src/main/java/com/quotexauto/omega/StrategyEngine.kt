@@ -171,6 +171,8 @@ object StrategyEngine {
         val strongImpulse = adx.adx >= 26.0 && efficiencyRatio >= 0.42 && diSpread >= 8.0
         if (!structureConfirmed && !strongImpulse) rejectedBy.add("بنية القمم والقيعان لا تؤكد استمرار الاتجاه")
         if (!momentumAligned && !structureConfirmed) rejectedBy.add("الزخم اللحظي وبنية السعر لا يتفقان")
+        val rsiExtreme = if (isUpCandidate) currentRsi >= 80.0 else currentRsi <= 20.0
+        if (rsiExtreme) rejectedBy.add("RSI متطرف؛ احتمال دخول متأخر بعد استنفاد الزخم")
         if (extensionRatio > MAX_EXTENSION_ATR) rejectedBy.add("السعر ممتد عن EMA9؛ دخول متأخر عالي المخاطر")
 
         if (rejectedBy.isNotEmpty()) {
