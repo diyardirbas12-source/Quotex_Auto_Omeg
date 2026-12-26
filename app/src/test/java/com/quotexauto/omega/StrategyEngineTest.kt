@@ -9,11 +9,21 @@ import kotlin.math.sin
 
 class StrategyEngineTest {
     @Test
-    fun onlyOneUnifiedTrendPullbackStrategyIsActive() {
+    fun dualStrategyEngineKeepsLegacyNameForJournalCompatibility() {
+        assertTrue(StrategyEngine.SIMPLE_MOMENTUM.contains("Dual Strategy"))
         assertEquals(
             "M1 Multi-Horizon Confirmation · EMA 9/21/34/50 + DMI + RSI + MACD + Price Action",
-            StrategyEngine.SIMPLE_MOMENTUM
+            StrategyEngine.LEGACY_SIMPLE_MOMENTUM
         )
+    }
+
+    @Test
+    fun validChartReportsIndependentSecondStrategyVote() {
+        val closes = bullishSeries(60)
+        val result = StrategyEngine.evaluate(closes, candles(closes))
+
+        assertTrue(result.signal == "UP" || result.signal == "DOWN")
+        assertTrue(result.reason.contains("الاستراتيجية الثانية"))
     }
 
     @Test
