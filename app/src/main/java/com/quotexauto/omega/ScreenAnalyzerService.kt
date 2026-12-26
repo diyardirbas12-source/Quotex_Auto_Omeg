@@ -311,7 +311,7 @@ class ScreenAnalyzerService : Service() {
                     analysis.detectedCandles == 0 ->
                         "الإطار وصل؛ لم أتعرف على شموع. بكسلات اللون: " + diagnostics.colorPixels +
                             "، مجموعات مرشحة: " + diagnostics.candidateGroups
-                    stableDecision.closedCandles < 30 ->
+                    rawAnalysis.decision.closedCandles < 30 ->
                         "اكتُشفت " + analysis.detectedCandles + " شمعة؛ يلزم 30 شمعة للتحليل"
                     publishSignalNow ->
                         "تم تثبيت إشارة هذه الدقيقة؛ لن تتغير حتى نافذة التحديث التالية"
@@ -527,7 +527,7 @@ class ScreenAnalyzerService : Service() {
         val macdLine = decision.macdLine?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
         val macdSignal = decision.macdSignal?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
         val histogram = decision.macdHistogram?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
-        detailsText?.text = "شموع " + analysis.detectedCandles + " (" + decision.closedCandles + " مغلقة) • RSI " +
+        detailsText?.text = "شموع مرصودة " + analysis.detectedCandles + " (" + decision.closedCandles + " مستخدمة) • RSI " +
             (decision.rsi?.let { String.format(Locale.US, "%.1f", it) } ?: "—") +
             "\nالاتجاه اللحظي: " + decision.instantTrend + " • الاتجاه العام: " + decision.overallTrend +
             "\nMACD " + macdLine + " • Signal " + macdSignal + " • Hist " + histogram +
