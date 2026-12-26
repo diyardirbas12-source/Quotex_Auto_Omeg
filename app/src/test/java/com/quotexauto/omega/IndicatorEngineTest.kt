@@ -11,7 +11,7 @@ class IndicatorEngineTest {
         val closes = (0 until 60).map { 40.0 + it * 0.3 + kotlin.math.sin(it * 0.6) * 0.2 }
         val result = IndicatorEngine.evaluate(closes)
 
-        assertEquals("WAIT", result.signal)
+        assertEquals("SCAN", result.signal)
         assertNotNull(result.rsi)
         assertNotNull(result.macdLine)
         assertNotNull(result.macdSignal)
@@ -24,13 +24,13 @@ class IndicatorEngineTest {
         val closes = (0 until 45).map { 40.0 + it * 0.5 }
         val result = IndicatorEngine.evaluate(closes)
         assertEquals("بيانات 50 شمعة مطلوبة", result.overallTrend)
-        assertEquals("WAIT", result.signal)
+        assertEquals("SCAN", result.signal)
     }
 
     @Test
     fun outputNeverUsesLegacyEntryRules() {
         val closes = (0 until 75).map { 100.0 + it * 0.4 }
         val result = IndicatorEngine.evaluate(closes)
-        assertEquals("WAIT", result.signal)
+        assertEquals("SCAN", result.signal)
     }
 }
