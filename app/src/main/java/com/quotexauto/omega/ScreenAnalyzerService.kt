@@ -313,15 +313,15 @@ class ScreenAnalyzerService : Service() {
                     stableDecision,
                     rawAnalysis.closedCloses,
                     now,
-                    recordNewSignal = publishSignalNow && stableDecision.strengthScore >= 78
+                    recordNewSignal = publishSignalNow && stableDecision.strengthScore >= StrategyEngine.ENTRY_SCORE_FLOOR
                 )
 
                 val status = when {
                     analysis.detectedCandles == 0 ->
                         "الإطار وصل؛ لم أتعرف على شموع. بكسلات اللون: " + diagnostics.colorPixels +
                             "، مجموعات مرشحة: " + diagnostics.candidateGroups
-                    analysis.detectedCandles < 30 ->
-                        "اكتُشفت " + analysis.detectedCandles + " شمعة؛ يلزم 30 شمعة للتحليل"
+                    analysis.detectedCandles < StrategyEngine.MIN_CANDLES ->
+                        "اكتُشفت " + analysis.detectedCandles + " شمعة؛ يلزم " + StrategyEngine.MIN_CANDLES + " شمعة للتحليل"
                     publishSignalNow ->
                         "تم تثبيت إشارة هذه الدقيقة؛ لن تتغير حتى نافذة التحديث التالية"
                     else ->
