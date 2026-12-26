@@ -83,7 +83,7 @@ class StrategyEngineTest {
 
     @Test
     fun emaDirectionIsMandatoryEvenWhenOtherThreeUpVotesAgree() {
-        val closes = (0 until 59).map { index -> 110.0 - index * 0.1 } + 105.0
+        val closes = (0 until 59).map { index -> 110.0 - index * 0.1 } + 105.7
         val bars = candles(closes).toMutableList()
         val last = bars.last()
         bars[bars.lastIndex] = last.copy(
