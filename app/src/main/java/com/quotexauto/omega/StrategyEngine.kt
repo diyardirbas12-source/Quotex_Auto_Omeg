@@ -93,14 +93,14 @@ object StrategyEngine {
         val upConfluence =
             (if (ema9[last] > ema21[last]) 25 else 0) +
             (if (current.close > ema9[last]) 20 else 0) +
-            (if (currentRsi in 50.0..75.0) 20 else 0) +
+            (if (currentRsi >= 50.0) 20 else 0) +
             (if (current.bullish) 15 else 0) +
             (if (histogram > 0.0) 5 else 0)
 
         val downConfluence =
             (if (ema9[last] < ema21[last]) 25 else 0) +
             (if (current.close < ema9[last]) 20 else 0) +
-            (if (currentRsi in 25.0..50.0) 20 else 0) +
+            (if (currentRsi < 50.0) 20 else 0) +
             (if (!current.bullish) 15 else 0) +
             (if (histogram < 0.0) 5 else 0)
 
@@ -120,7 +120,7 @@ object StrategyEngine {
     }
 
     private fun wait(reason: String, strength: Int) =
-        StrategyResult("WAIT", SIMPLE_MOMENTUM, reason, strength.coerceIn(0, 49))
+        StrategyResult("WAIT", SIMPLE_MOMENTUM, reason, strength.coerceIn(0, 69))
 
     private fun ema(values: List<Double>, period: Int): List<Double> {
         val alpha = 2.0 / (period + 1.0)
