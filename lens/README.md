@@ -169,7 +169,7 @@ The Actions artifact Quotex-OTC-Sandbox-Training contains the exact sample CSV, 
 
 - Migrates the default portrait capture region to the chart area (11%, 14%, 87%, 67%) to avoid Quotex toolbars, the side menu and lower trade controls.
 - Moves the floating Lens card to the top edge and starts collapsed; the card's live screen rectangle is masked from pixel analysis even when dragged over candles.
-- Expands the maximum accepted candle-group width for mobile chart candles and rejects tiny coloured fragments and broad UI bars.
+- Expands the maximum accepted candle-group width for mobile chart candles and rejects tiny fragments, thin horizontal trade lines and broad UI bars.
 - Reports the actual detected candle-group count even when fewer than four are found; the signal gate separately requires six visible candles.
 - Shows plain-language WAIT reasons and background automatic-training status.
 - Keeps inferred visual outcomes clearly distinguished from manually confirmed outcomes. Visual estimates are not broker-verified OHLC and do not establish predictive accuracy.
