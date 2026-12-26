@@ -69,6 +69,11 @@ class ScreenAnalyzerService : Service() {
     private var overlayExpanded = false
     private var overlayParams: WindowManager.LayoutParams? = null
 
+    // Publish one candidate in the final 2 seconds of each M1 wall-clock minute,
+    // then keep that decision unchanged until the next publication window.
+    private val signalTimingGate = CandleCloseSignalGate()
+    @Volatile private var latchedDecision: IndicatorDecision? = null
+
     private val watchdog = object : Runnable {
         override fun run() {
             if (projection == null || shuttingDown) return
@@ -215,6 +220,11 @@ class ScreenAnalyzerService : Service() {
         ) ?: throw IllegalStateException("تعذر إنشاء شاشة الالتقاط الافتراضية")
 
         captureStartedAt = System.currentTimeMillis()
+        signalTimingGate.reset()
+        latchedDecision = IndicatorEngine.waitDecision(
+            "انتظار توقيت الإشارة: تظهر مرة واحدة قبل نهاية شمعة الدقيقة بثانيتين تقريبًا.",
+            0
+        )
         lastFrameAt = 0L
         lastAnalyzedAt = 0L
         frameNumber = 0L
@@ -271,23 +281,49 @@ class ScreenAnalyzerService : Service() {
                     lastFrameAt = now,
                     analyzedFrameNumber = analyzedFrameNumber
                 )
-                val analysis = rawAnalysis.copy(diagnostics = diagnostics)
-                PaperSignalJournal.onAnalysis(applicationContext, analysis.decision, analysis.closedCloses, now)
+                val publishSignalNow = signalTimingGate.shouldPublish(now)
+                if (publishSignalNow) {
+                    // Evaluate the candle currently forming exactly once in the final 2-second window.
+                    val candidate = rawAnalysis.preCloseDecision ?: rawAnalysis.decision
+                    latchedDecision = candidate
+                }
+
+                val stableDecision = latchedDecision ?: IndicatorEngine.waitDecision(
+                    "انتظار نافذة الإشارة قبل نهاية شمعة الدقيقة بثانيتين.",
+                    0
+                )
+                val analysis = rawAnalysis.copy(
+                    diagnostics = diagnostics,
+                    decision = stableDecision
+                )
+
+                // Resolve existing paper records continuously, but create a new record only
+                // for the one-shot signal publication event.
+                PaperSignalJournal.onAnalysis(
+                    applicationContext,
+                    stableDecision,
+                    rawAnalysis.closedCloses,
+                    now,
+                    recordNewSignal = publishSignalNow
+                )
+
                 val status = when {
                     analysis.detectedCandles == 0 ->
                         "الإطار وصل؛ لم أتعرف على شموع. بكسلات اللون: " + diagnostics.colorPixels +
                             "، مجموعات مرشحة: " + diagnostics.candidateGroups
-                    analysis.decision.closedCandles < 30 ->
-                        "اكتُشفت " + analysis.detectedCandles + " شمعة، لكن المغلقة " +
-                            analysis.decision.closedCandles + "؛ يلزم 30"
-                    else -> "تحليل مباشر؛ الإطار رقم " + frameNumber
+                    stableDecision.closedCandles < 30 ->
+                        "اكتُشفت " + analysis.detectedCandles + " شمعة؛ يلزم 30 شمعة للتحليل"
+                    publishSignalNow ->
+                        "تم تثبيت إشارة هذه الدقيقة؛ لن تتغير حتى نافذة التحديث التالية"
+                    else ->
+                        "الإشارة ثابتة؛ تحديث واحد قبل نهاية كل دقيقة بثانيتين تقريبًا"
                 }
                 VisionStateStore.write(
                     this@ScreenAnalyzerService,
                     true,
                     status,
                     analysis.detectedCandles,
-                    analysis.decision,
+                    stableDecision,
                     diagnostics
                 )
                 mainHandler.post { updateOverlay(analysis) }
@@ -497,7 +533,8 @@ class ScreenAnalyzerService : Service() {
             "\nMACD " + macdLine + " • Signal " + macdSignal + " • Hist " + histogram +
             "\nFrames RX " + diag.frameNumber + " / Analyzed " + diag.analyzedFrameNumber + " • " + frameTime
         reasonText?.text = decision.reason +
-            "\nتوافق الشروط " + decision.strengthScore + "/100 — ليس احتمال ربح."
+            "\nتوافق الشروط " + decision.strengthScore + "/100 — ليس احتمال ربح." +
+            "\nالإشارة تُحدّث مرة واحدة قبل حد الدقيقة بثانيتين حسب ساعة الهاتف."
         showOverlay()
     }
 
@@ -535,6 +572,8 @@ class ScreenAnalyzerService : Service() {
         workerThread?.quitSafely()
         workerThread = null
         workerHandler = null
+        signalTimingGate.reset()
+        latchedDecision = null
         hideOverlay()
 
         if (removeNotification) {
