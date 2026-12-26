@@ -1,8 +1,9 @@
 package com.quotexauto.omega
 
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.sqrt
+import kotlin.math.min
 
 data class StrategyResult(
     val signal: String,
@@ -12,168 +13,209 @@ data class StrategyResult(
 )
 
 /**
- * The app intentionally exposes only two setups:
- * 1) Trend pullback continuation (EMA 9/21/50 + RSI + MACD momentum).
- * 2) Bollinger range reversal (flat regime + band re-entry + RSI + candle rejection).
+ * The only enabled entry system: EMA trend + pullback + closed-candle breakout,
+ * confirmed by RSI, MACD histogram and Wilder directional movement (ADX/DI).
  *
- * These are rule definitions, not claims of profitability. Inputs are screen-derived
- * chart-relative values, not broker OHLC quotes.
+ * Prices are reconstructed from screen pixels and normalized to chart coordinates.
+ * This is not a broker OHLC feed and the score is not a win probability.
  */
 object StrategyEngine {
-    const val TREND_PULLBACK = "الاتجاه مع تصحيح EMA"
-    const val RANGE_REVERSAL = "انعكاس النطاق Bollinger"
-    val activeStrategies: List<String> = listOf(TREND_PULLBACK, RANGE_REVERSAL)
+    const val TREND_PULLBACK = "EMA Trend-Pullback M1"
 
     private const val MIN_CANDLES = 50
     private const val RSI_PERIOD = 14
-    private const val BAND_PERIOD = 20
+    private const val DMI_PERIOD = 14
+    private const val MIN_ADX = 18.0
+
+    private data class Dmi(
+        val adx: Double,
+        val plusDi: Double,
+        val minusDi: Double,
+        val atr: Double
+    )
 
     fun evaluate(closes: List<Double>, candles: List<VisualCandle>): StrategyResult {
-        val values = closes.filter { it.isFinite() }
-        if (values.size < MIN_CANDLES) {
-            return StrategyResult(
-                "WAIT",
-                "الاستراتيجيتان بانتظار البيانات",
-                "يلزم 50 شمعة مغلقة لتصفية الاتجاه العام واختبار الاستراتيجيتين.",
+        if (closes.size < MIN_CANDLES) {
+            return wait(
+                "بيانات غير كافية: يلزم 50 شمعة مغلقة؛ المتوفر ${closes.size}.",
                 0
             )
         }
+        if (closes.any { !it.isFinite() } || candles.size < closes.size) {
+            return wait("بيانات OHLC المرئية غير مكتملة؛ لا تُصدر إشارة قبل اكتمال الشموع.", 0)
+        }
+
+        val values = closes
+        val bars = candles.takeLast(values.size)
+        val dmi = calculateDmi(bars, DMI_PERIOD)
+            ?: return wait("لا تكفي بيانات High/Low لحساب ADX وATR بصورة مستقرة.", 0)
 
         val ema9 = ema(values, 9)
         val ema21 = ema(values, 21)
         val ema50 = ema(values, 50)
-        val rsiValues = rsiSeries(values, RSI_PERIOD)
-        val macdHistogram = macdHistogram(values)
-        val averageMove = values.zipWithNext().takeLast(20)
-            .map { abs(it.second - it.first) }.average().coerceAtLeast(0.01)
+        val rsi = rsiSeries(values, RSI_PERIOD)
+        val histogram = macdHistogram(values)
 
         val last = values.lastIndex
-        val prev = last - 1
-        val rsiNow = rsiValues[last]
-        val rsiPrev = rsiValues[prev]
-        val histogramNow = macdHistogram[last]
-        val histogramPrev = macdHistogram[prev]
-        val lastCandle = candles.lastOrNull()
-        val emaBull = ema9[last] > ema21[last] && ema21[last] > ema50[last]
-        val emaBear = ema9[last] < ema21[last] && ema21[last] < ema50[last]
+        val previous = last - 1
+        val current = bars[last]
+        val prior = bars[previous]
+        val currentRsi = rsi[last]
+        val previousRsi = rsi[previous]
+        val currentHist = histogram[last]
+        val previousHist = histogram[previous]
+        val atr = dmi.atr.coerceAtLeast(0.0001)
+        val body = abs(current.close - current.open)
 
-        // Strategy 1: trend structure, a recent return toward EMA9, then a confirmed
-        // close back through EMA9 with RSI and MACD histogram supporting the move.
-        val touchedPullback = (max(0, last - 6)..prev).any {
-            abs(values[it] - ema9[it]) <= averageMove * 1.65
-        }
-        val bullTrendPullback = emaBull &&
-            touchedPullback &&
-            values[prev] <= ema9[prev] + averageMove * 0.18 &&
-            values[last] > ema9[last] &&
-            rsiNow in 50.0..68.0 &&
-            rsiNow >= rsiPrev &&
-            histogramNow > 0.0 &&
-            histogramNow >= histogramPrev &&
-            (lastCandle == null || lastCandle.bullish)
-        val bearTrendPullback = emaBear &&
-            touchedPullback &&
-            values[prev] >= ema9[prev] - averageMove * 0.18 &&
-            values[last] < ema9[last] &&
-            rsiNow in 32.0..50.0 &&
-            rsiNow <= rsiPrev &&
-            histogramNow < 0.0 &&
-            histogramNow <= histogramPrev &&
-            (lastCandle == null || !lastCandle.bullish)
+        val upTrend =
+            ema9[last] > ema21[last] &&
+            ema21[last] > ema50[last] &&
+            ema21[last] > ema21[last - 3]
 
-        if (bullTrendPullback || bearTrendPullback) {
-            val direction = if (bullTrendPullback) "UP" else "DOWN"
-            val strength = (
-                68 +
-                    (if (abs(ema9[last] - ema21[last]) > averageMove * 0.8) 8 else 0) +
-                    (if (abs(histogramNow) > abs(histogramPrev)) 8 else 0) +
-                    (if ((direction == "UP" && rsiNow in 54.0..64.0) ||
-                        (direction == "DOWN" && rsiNow in 36.0..46.0)) 8 else 0)
-                ).coerceIn(0, 92)
+        val downTrend =
+            ema9[last] < ema21[last] &&
+            ema21[last] < ema50[last] &&
+            ema21[last] < ema21[last - 3]
+
+        // A valid pullback must approach EMA9 during the last five closed candles,
+        // but must not structurally break EMA50.
+        val pullbackStart = max(0, last - 5)
+        val upPullback = (pullbackStart until last).any { index ->
+            bars[index].low <= ema9[index] + atr * 0.25 &&
+                bars[index].close >= ema50[index] - atr * 0.25
+        } && prior.close <= ema9[previous] + atr * 0.35
+
+        val downPullback = (pullbackStart until last).any { index ->
+            bars[index].high >= ema9[index] - atr * 0.25 &&
+                bars[index].close <= ema50[index] + atr * 0.25
+        } && prior.close >= ema9[previous] - atr * 0.35
+
+        // Require an actually closed confirmation candle to clear the preceding
+        // candle's high/low. Ignore late entries already stretched away from EMA9.
+        val upConfirmation =
+            current.bullish &&
+            current.close > ema9[last] &&
+            current.close > prior.high &&
+            body >= atr * 0.15 &&
+            current.close - ema9[last] <= atr * 1.35
+
+        val downConfirmation =
+            !current.bullish &&
+            current.close < ema9[last] &&
+            current.close < prior.low &&
+            body >= atr * 0.15 &&
+            ema9[last] - current.close <= atr * 1.35
+
+        val upMomentum =
+            currentRsi in 50.0..67.0 &&
+            currentRsi > previousRsi &&
+            currentHist > 0.0 &&
+            currentHist > previousHist
+
+        val downMomentum =
+            currentRsi in 33.0..50.0 &&
+            currentRsi < previousRsi &&
+            currentHist < 0.0 &&
+            currentHist < previousHist
+
+        val upDmi = dmi.adx >= MIN_ADX && dmi.plusDi > dmi.minusDi
+        val downDmi = dmi.adx >= MIN_ADX && dmi.minusDi > dmi.plusDi
+
+        val upSignal = upTrend && upPullback && upConfirmation && upMomentum && upDmi
+        val downSignal = downTrend && downPullback && downConfirmation && downMomentum && downDmi
+
+        val dmiText = String.format(
+            Locale.US,
+            "ADX %.1f | DI+ %.1f | DI- %.1f",
+            dmi.adx,
+            dmi.plusDi,
+            dmi.minusDi
+        )
+
+        if (upSignal) {
             return StrategyResult(
-                direction,
-                TREND_PULLBACK,
-                "استراتيجية الاتجاه مع تصحيح EMA: اتجاه 9/21/50 متوافق، عودة من التصحيح، وRSI وMACD يؤكدان الحركة.",
-                strength
+                signal = "UP",
+                strategyName = TREND_PULLBACK,
+                reason = "UP: اتجاه صاعد + تصحيح EMA9 + إغلاق فوق قمة الشمعة السابقة + تأكيد RSI/MACD. $dmiText",
+                strengthScore = signalStrength(dmi.adx, currentRsi, currentHist, previousHist, body, atr)
+            )
+        }
+        if (downSignal) {
+            return StrategyResult(
+                signal = "DOWN",
+                strategyName = TREND_PULLBACK,
+                reason = "DOWN: اتجاه هابط + تصحيح EMA9 + إغلاق تحت قاع الشمعة السابقة + تأكيد RSI/MACD. $dmiText",
+                strengthScore = signalStrength(dmi.adx, currentRsi, currentHist, previousHist, body, atr)
             )
         }
 
-        // Strategy 2: use only in a compressed/flat regime. The prior close must
-        // pierce a 2-deviation Bollinger band; the latest close must return inside it.
-        val bands = bollinger(values, BAND_PERIOD, 2.0)
-        val flatRegime = abs(ema21[last] - ema50[last]) <= averageMove * 1.55 &&
-            abs(ema9[last] - ema21[last]) <= averageMove * 1.35
-        val lowerWick = lastCandle?.let {
-            max(0.0, minOf(it.open, it.close) - it.low)
-        } ?: 0.0
-        val upperWick = lastCandle?.let {
-            max(0.0, it.high - maxOf(it.open, it.close))
-        } ?: 0.0
-        val body = lastCandle?.let { abs(it.close - it.open) } ?: 0.0
-        val bullRejection = lastCandle != null && lastCandle.bullish &&
-            lowerWick >= max(body * 0.65, 0.03)
-        val bearRejection = lastCandle != null && !lastCandle.bullish &&
-            upperWick >= max(body * 0.65, 0.03)
-
-        val lowerBandReentry = values[prev] <= bands.lower[prev] &&
-            values[last] > bands.lower[last]
-        val upperBandReentry = values[prev] >= bands.upper[prev] &&
-            values[last] < bands.upper[last]
-        val bullRangeReversal = flatRegime &&
-            lowerBandReentry &&
-            rsiNow in 27.0..43.0 &&
-            rsiNow > rsiPrev &&
-            bullRejection
-        val bearRangeReversal = flatRegime &&
-            upperBandReentry &&
-            rsiNow in 57.0..73.0 &&
-            rsiNow < rsiPrev &&
-            bearRejection
-
-        if (bullRangeReversal || bearRangeReversal) {
-            val direction = if (bullRangeReversal) "UP" else "DOWN"
-            val strength = (
-                64 +
-                    (if (abs(rsiNow - 50.0) >= 15.0) 8 else 0) +
-                    (if ((direction == "UP" && lowerWick > body) ||
-                        (direction == "DOWN" && upperWick > body)) 8 else 0)
-                ).coerceIn(0, 88)
-            return StrategyResult(
-                direction,
-                RANGE_REVERSAL,
-                "استراتيجية انعكاس النطاق: السوق عرضي، إغلاق عاد داخل نطاق Bollinger مع رفض سعري وتحوّل RSI.",
-                strength
-            )
+        val reason = when {
+            !upTrend && !downTrend -> "ترتيب EMA9/21/50 أو ميل EMA21 لا يؤكد اتجاهًا واضحًا."
+            dmi.adx < MIN_ADX -> "قوة الاتجاه ضعيفة: ADX أقل من ${MIN_ADX.toInt()}."
+            upTrend && !upPullback -> "الاتجاه صاعد، لكن لم يكتمل تصحيح صالح باتجاه EMA9."
+            downTrend && !downPullback -> "الاتجاه هابط، لكن لم يكتمل تصحيح صالح باتجاه EMA9."
+            upTrend && !upConfirmation -> "التصحيح الصاعد موجود، لكن شمعة التأكيد لم تغلق فوق قمة السابقة أو أصبحت ممتدة."
+            downTrend && !downConfirmation -> "التصحيح الهابط موجود، لكن شمعة التأكيد لم تغلق تحت قاع السابقة أو أصبحت ممتدة."
+            upTrend && (!upMomentum || !upDmi) -> "الاتجاه الصاعد موجود، لكن RSI/MACD/DI لم تؤكد الصعود بعد."
+            downTrend && (!downMomentum || !downDmi) -> "الاتجاه الهابط موجود، لكن RSI/MACD/DI لم تؤكد الهبوط بعد."
+            else -> "لم تكتمل شروط الدخول في استراتيجية EMA Trend-Pullback."
         }
 
-        val state = when {
-            emaBull -> "الاتجاه العام صاعد، لكن شرط التصحيح والعودة لم يكتمل"
-            emaBear -> "الاتجاه العام هابط، لكن شرط التصحيح والعودة لم يكتمل"
-            !flatRegime -> "السوق ليس في نطاق عرضي واضح؛ تم استبعاد انعكاس Bollinger"
-            else -> "لا يوجد اختراق نطاق وعودة مؤكدة مع رفض سعري"
-        }
-        val directionalScore = (
-            abs(ema9[last] - ema21[last]) / (averageMove * 2.5) * 55.0 +
-                abs(histogramNow) / averageMove * 25.0 +
-                abs(rsiNow - 50.0) / 50.0 * 20.0
-            ).toInt().coerceIn(0, 99)
+        val partialScore = partialConfluence(
+            upTrend, downTrend, upPullback, downPullback,
+            upConfirmation, downConfirmation, upMomentum, downMomentum,
+            upDmi, downDmi
+        )
         return StrategyResult(
-            "WAIT",
-            "مراقبة الاستراتيجيتين المختارتين",
-            "$state. لا توجد إشارة دخول مكتملة من الاستراتيجيتين.",
-            directionalScore
+            signal = "WAIT",
+            strategyName = TREND_PULLBACK,
+            reason = "$reason $dmiText",
+            strengthScore = partialScore
         )
     }
 
-    private data class Bands(val lower: List<Double>, val upper: List<Double>)
+    private fun signalStrength(
+        adx: Double,
+        rsi: Double,
+        histogram: Double,
+        previousHistogram: Double,
+        body: Double,
+        atr: Double
+    ): Int {
+        val adxPoints = ((adx - MIN_ADX).coerceIn(0.0, 25.0) * 0.45).toInt()
+        val rsiPoints = if (rsi in 54.0..64.0 || rsi in 36.0..46.0) 7 else 3
+        val macdPoints = if (abs(histogram) > abs(previousHistogram)) 7 else 3
+        val candlePoints = if (body >= atr * 0.45) 6 else 3
+        return (70 + adxPoints + rsiPoints + macdPoints + candlePoints).coerceIn(70, 95)
+    }
+
+    private fun partialConfluence(
+        upTrend: Boolean,
+        downTrend: Boolean,
+        upPullback: Boolean,
+        downPullback: Boolean,
+        upConfirmation: Boolean,
+        downConfirmation: Boolean,
+        upMomentum: Boolean,
+        downMomentum: Boolean,
+        upDmi: Boolean,
+        downDmi: Boolean
+    ): Int {
+        val up = listOf(upTrend, upPullback, upConfirmation, upMomentum, upDmi).count { it }
+        val down = listOf(downTrend, downPullback, downConfirmation, downMomentum, downDmi).count { it }
+        return max(up, down) * 12
+    }
+
+    private fun wait(reason: String, strength: Int) =
+        StrategyResult("WAIT", TREND_PULLBACK, reason, strength)
 
     private fun ema(values: List<Double>, period: Int): List<Double> {
         val alpha = 2.0 / (period + 1.0)
         val output = ArrayList<Double>(values.size)
         var current = values.first()
         output.add(current)
-        for (i in 1 until values.size) {
-            current = values[i] * alpha + current * (1.0 - alpha)
+        for (index in 1 until values.size) {
+            current = values[index] * alpha + current * (1.0 - alpha)
             output.add(current)
         }
         return output
@@ -184,20 +226,20 @@ object StrategyEngine {
         if (values.size <= period) return result
         var gain = 0.0
         var loss = 0.0
-        for (i in 1..period) {
-            val delta = values[i] - values[i - 1]
-            if (delta >= 0.0) gain += delta else loss -= delta
+        for (index in 1..period) {
+            val change = values[index] - values[index - 1]
+            if (change >= 0.0) gain += change else loss -= change
         }
-        var avgGain = gain / period
-        var avgLoss = loss / period
-        result[period] = rsiValue(avgGain, avgLoss)
-        for (i in (period + 1) until values.size) {
-            val delta = values[i] - values[i - 1]
-            avgGain = (avgGain * (period - 1) + max(0.0, delta)) / period
-            avgLoss = (avgLoss * (period - 1) + max(0.0, -delta)) / period
-            result[i] = rsiValue(avgGain, avgLoss)
+        var averageGain = gain / period
+        var averageLoss = loss / period
+        result[period] = rsiValue(averageGain, averageLoss)
+        for (index in (period + 1) until values.size) {
+            val change = values[index] - values[index - 1]
+            averageGain = (averageGain * (period - 1) + max(0.0, change)) / period
+            averageLoss = (averageLoss * (period - 1) + max(0.0, -change)) / period
+            result[index] = rsiValue(averageGain, averageLoss)
         }
-        for (i in 0 until period) result[i] = result[period]
+        for (index in 0 until period) result[index] = result[period]
         return result
     }
 
@@ -216,18 +258,58 @@ object StrategyEngine {
         return line.indices.map { line[it] - signal[it] }
     }
 
-    private fun bollinger(values: List<Double>, period: Int, deviations: Double): Bands {
-        val lower = MutableList(values.size) { values.first() }
-        val upper = MutableList(values.size) { values.first() }
-        for (i in values.indices) {
-            val start = max(0, i - period + 1)
-            val window = values.subList(start, i + 1)
-            val mean = window.average()
-            val variance = window.map { (it - mean) * (it - mean) }.average()
-            val width = sqrt(variance) * deviations
-            lower[i] = mean - width
-            upper[i] = mean + width
+    private fun calculateDmi(candles: List<VisualCandle>, period: Int): Dmi? {
+        if (candles.size < period * 2 + 1) return null
+
+        val trueRange = ArrayList<Double>(candles.size - 1)
+        val plusDm = ArrayList<Double>(candles.size - 1)
+        val minusDm = ArrayList<Double>(candles.size - 1)
+
+        for (index in 1 until candles.size) {
+            val previous = candles[index - 1]
+            val current = candles[index]
+            val upwardMove = current.high - previous.high
+            val downwardMove = previous.low - current.low
+            trueRange.add(
+                max(
+                    current.high - current.low,
+                    max(abs(current.high - previous.close), abs(current.low - previous.close))
+                )
+            )
+            plusDm.add(if (upwardMove > downwardMove && upwardMove > 0.0) upwardMove else 0.0)
+            minusDm.add(if (downwardMove > upwardMove && downwardMove > 0.0) downwardMove else 0.0)
         }
-        return Bands(lower, upper)
+
+        var smoothedTr = trueRange.take(period).sum()
+        var smoothedPlus = plusDm.take(period).sum()
+        var smoothedMinus = minusDm.take(period).sum()
+
+        fun plusDi(): Double = if (smoothedTr > 0.0) 100.0 * smoothedPlus / smoothedTr else 0.0
+        fun minusDi(): Double = if (smoothedTr > 0.0) 100.0 * smoothedMinus / smoothedTr else 0.0
+        fun dx(): Double {
+            val total = plusDi() + minusDi()
+            return if (total > 0.0) 100.0 * abs(plusDi() - minusDi()) / total else 0.0
+        }
+
+        val dxValues = mutableListOf(dx())
+        for (index in period until trueRange.size) {
+            smoothedTr = smoothedTr - smoothedTr / period + trueRange[index]
+            smoothedPlus = smoothedPlus - smoothedPlus / period + plusDm[index]
+            smoothedMinus = smoothedMinus - smoothedMinus / period + minusDm[index]
+            dxValues.add(dx())
+        }
+        if (dxValues.size < period) return null
+
+        var adx = dxValues.take(period).average()
+        for (index in period until dxValues.size) {
+            adx = (adx * (period - 1) + dxValues[index]) / period
+        }
+
+        return Dmi(
+            adx = adx,
+            plusDi = plusDi(),
+            minusDi = minusDi(),
+            atr = smoothedTr / period
+        )
     }
 }
