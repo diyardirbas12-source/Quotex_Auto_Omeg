@@ -60,13 +60,13 @@ class FloatingSignalService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startAsForegroundService()
         if (intent?.action == ACTION_HIDE) {
             removePanel()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
-        startAsForegroundService()
         showLatestSignal()
         return START_STICKY
     }
