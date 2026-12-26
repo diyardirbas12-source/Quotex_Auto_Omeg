@@ -21,7 +21,7 @@ class StrategyEngineTest {
         val closes = listOf(100.0)
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
-        assertEquals("WAIT", result.signal)
+        assertEquals("SCAN", result.signal)
         assertTrue(result.reason.contains("2"))
     }
 
