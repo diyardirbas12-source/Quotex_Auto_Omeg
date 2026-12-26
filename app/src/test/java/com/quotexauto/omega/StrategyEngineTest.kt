@@ -124,7 +124,7 @@ class StrategyEngineTest {
 
         val result = StrategyEngine.evaluate(closes, bars)
 
-        assertEquals("WAIT", result.signal)
+        assertEquals("SCAN", result.signal)
         assertTrue(result.reason.contains("غير متسقة"))
     }
 
@@ -136,7 +136,7 @@ class StrategyEngineTest {
 
         val result = StrategyEngine.evaluate(closes, bars)
 
-        assertEquals("WAIT", result.signal)
+        assertEquals("SCAN", result.signal)
         assertTrue(result.reason.contains("غير متسقة"))
     }
 
