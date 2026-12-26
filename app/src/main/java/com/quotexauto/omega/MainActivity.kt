@@ -113,7 +113,7 @@ class MainActivity : ComponentActivity() {
                                     color = if (current?.direction == "CALL") Color(0xFF49D59A) else if (current?.direction == "PUT") Color(0xFFFF7777) else Color.LightGray,
                                     fontSize = 17.sp
                                 )
-                                Text("ENTRY: ${current?.entryTime ?: "—"}", color = Color.White, fontSize = 15.sp)
+                                Text("ENTRY: ${current?.entryTime ?: "—"}", color = Color.White, fontSize = 15.sp)\n                                if (current?.payout != null) Text("PAYOUT: ${current.payout}", color = Color.LightGray, fontSize = 13.sp)
                                 Text("COUNTDOWN: $countdown", color = Color(0xFFFFC56B), fontSize = 17.sp)
                                 Text("SOURCE: ${current?.source ?: "@EyadTraderBot"}", color = Color.LightGray, fontSize = 11.sp)
                                 if (current != null && current.rawText.isNotBlank()) {
