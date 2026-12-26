@@ -288,8 +288,8 @@ object IndicatorEngine {
 
     fun evaluate(closes: List<Double>, candles: List<VisualCandle> = emptyList()): IndicatorDecision {
         val safeCloses = closes.filter { it.isFinite() }
-        if (safeCloses.size < 8) {
-            return waitDecision("تحتاج البيانات إلى 8 شموع على الأقل لقياس الزخم الأولي", safeCloses.size)
+        if (safeCloses.size < StrategyEngine.MIN_CANDLES) {
+            return waitDecision("يلزم شمعتان مغلقتان على الأقل لتقدير اتجاه تمهيدي؛ المتوفر " + safeCloses.size, safeCloses.size)
         }
 
         val ema9 = emaSeries(safeCloses, 9)
@@ -306,7 +306,7 @@ object IndicatorEngine {
         val histogram = macdLineNow - macdSignalNow
 
         val averageMove = averageAbsoluteMove(safeCloses.takeLast(21)).coerceAtLeast(0.015)
-        val instantDelta = safeCloses.last() - safeCloses[safeCloses.lastIndex - 5]
+        val instantDelta = safeCloses.last() - safeCloses[(safeCloses.lastIndex - 5).coerceAtLeast(0)]
         val instantScore = (instantDelta / (averageMove * 5.0)).coerceIn(-1.0, 1.0)
         val instantTrend = when {
             instantScore >= 0.18 -> "صاعد"
