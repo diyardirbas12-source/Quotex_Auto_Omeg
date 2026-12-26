@@ -14,7 +14,8 @@ data class Signal(
     val rawText: String,
     val entryEpochMillis: Long = 0L,
     val receivedAtMillis: Long = System.currentTimeMillis(),
-    val source: String = "@EyadTraderBot"
+    val source: String = "@EyadTraderBot",
+    val payout: String? = null
 ) {
     val id: String
         get() = "${pair.uppercase(Locale.ROOT)}|${timeframe.uppercase(Locale.ROOT)}|${entryTime}|${direction.uppercase(Locale.ROOT)}|${entryEpochMillis}"
@@ -23,7 +24,8 @@ data class Signal(
 object SignalParser {
     private val pairRegex = Regex("\\b([A-Z]{3})\\s*([/_-]?)\\s*([A-Z]{3})(?:[- ]?OTCq?)?\\b", RegexOption.IGNORE_CASE)
     private val timeRegex = Regex("\\b(?:[01]?\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d)?\\b")
-    private val payoutRegex = Regex("\\b(?:PAYOUT|RETURN)\\s*[:=]?\\s*(\\d{1,3}(?:\\.\\d+)?)\\s*%?", RegexOption.IGNORE_CASE)\n    private val timeframeRegex = Regex("\\bM[1-5]\\b|\\b[1-5]\\s*(?:MIN|MINUTE)S?\\b", RegexOption.IGNORE_CASE)
+    private val payoutRegex = Regex("\\b(?:PAYOUT|RETURN)\\s*[:=]?\\s*(\\d{1,3}(?:\\.\\d+)?)\\s*%?", RegexOption.IGNORE_CASE)
+    private val timeframeRegex = Regex("\\bM[1-5]\\b|\\b[1-5]\\s*(?:MIN|MINUTE)S?\\b", RegexOption.IGNORE_CASE)
     private val validSymbols = setOf(
         "USD", "EUR", "GBP", "JPY", "CHF", "AUD", "CAD", "NZD", "SGD", "HKD",
         "CNY", "CNH", "TRY", "ZAR", "MXN", "BRL", "RUB", "INR", "KRW", "PLN",
@@ -49,9 +51,7 @@ object SignalParser {
         }
 
         val pairMatch = pairRegex.findAll(normalized).firstOrNull { match ->
-            val left = match.groupValues[1]
-            val right = match.groupValues[3]
-            left in validSymbols && right in validSymbols
+            match.groupValues[1] in validSymbols && match.groupValues[3] in validSymbols
         } ?: return null
 
         val isOtc = pairMatch.value.contains("OTC", ignoreCase = true)
@@ -65,7 +65,8 @@ object SignalParser {
             else -> "M" + timeframeMatch.trim().first()
         }
         val epoch = entryEpochMillis(time, nowMillis) ?: return null
-        val payout = payoutRegex.find(normalized)?.groupValues?.get(1)?.let { "$it%" }\n        return Signal(pair, timeframe, time, direction, text, epoch, nowMillis, source, payout)
+        val payout = payoutRegex.find(normalized)?.groupValues?.get(1)?.let { "$it%" }
+        return Signal(pair, timeframe, time, direction, text, epoch, nowMillis, source, payout)
     }
 
     fun entryEpochMillis(timeText: String, nowMillis: Long = System.currentTimeMillis()): Long? = try {
@@ -80,9 +81,6 @@ object SignalParser {
         val today = LocalDate.now(zone)
         var target = today.atTime(time).atZone(zone).toInstant().toEpochMilli()
         val delta = target - nowMillis
-
-        // Only roll over when the signal time is more than 12 hours behind local time.
-        // Signals that are slightly or moderately late remain stale and are rejected.
         if (delta < -12L * 60L * 60L * 1_000L) {
             target = today.plusDays(1).atTime(time).atZone(zone).toInstant().toEpochMilli()
         }
