@@ -37,6 +37,7 @@ public class CandleAnalyzerTest {
         assertTrue(CandleAnalyzer.isValidCandleCluster(84,180,300,691));
         assertTrue(CandleAnalyzer.isValidCandleCluster(45,90,120,691));
         assertFalse(CandleAnalyzer.isValidCandleCluster(300,120,900,691));
+        assertFalse(CandleAnalyzer.isValidCandleCluster(64,19,210,691)); // horizontal trade marker, not a candle
     }
 
     @Test public void tinyTextFragmentsAreNotCandleClusters() {
