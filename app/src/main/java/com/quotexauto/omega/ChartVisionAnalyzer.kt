@@ -232,7 +232,7 @@ object ChartVisionAnalyzer {
 
         // A separate last-moment candidate includes the candle currently forming.
         // ScreenAnalyzerService may publish it only once, in the final 10 seconds before the M1 boundary.
-        val preCloseDecision = if (ordered.size >= 30) {
+        val preCloseDecision = if (ordered.size >= StrategyEngine.MIN_CANDLES) {
             IndicatorEngine.evaluate(ordered.map { it.close }, ordered)
         } else {
             decision
