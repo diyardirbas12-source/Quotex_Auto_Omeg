@@ -7,11 +7,10 @@ import org.junit.Test
 
 class SignalConsensusGateTest {
     @Test
-    fun confirmsOnlyAfterThreeMatchingFrames() {
+    fun confirmsAfterTwoOfThreeMatchingFrames() {
         val gate = SignalConsensusGate()
-        val candidate = decision("UP", 84)
+        val candidate = decision("UP", 54)
 
-        assertNull(gate.observe(candidate))
         assertNull(gate.observe(candidate))
         assertNotNull(gate.observe(candidate))
     }
@@ -28,11 +27,10 @@ class SignalConsensusGateTest {
     }
 
     @Test
-    fun rejectsCandidatesBelowTheEntryScoreFloor() {
+    fun acceptsModerateDirectionalScoresInsteadOfSuppressingThem() {
         val gate = SignalConsensusGate()
-        repeat(5) { gate.observe(decision("UP", 73)) }
-
-        assertNull(gate.observe(decision("UP", 73)))
+        assertNull(gate.observe(decision("UP", 42)))
+        assertNotNull(gate.observe(decision("UP", 42)))
     }
 
     @Test
