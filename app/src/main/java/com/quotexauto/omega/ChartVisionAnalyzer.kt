@@ -50,142 +50,125 @@ data class VisionAnalysis(
 
 object ChartVisionAnalyzer {
     /**
-     * Finds red/green candle-shaped components inside a conservative chart zone.
-     * The zone is scaled to the captured frame, then tightened from the distribution
-     * of colored pixels. The floating panel and the trade-control strip are below it.
+     * The broad search window is proportional to the captured frame. Color pixels are
+     * grouped as 8-connected components, so a wide banner or floating control cannot
+     * join unrelated candle columns merely because it shares their x coordinate.
      */
     fun analyze(bitmap: Bitmap): VisionAnalysis {
         val width = bitmap.width
         val height = bitmap.height
-        val baseLeft = (width * 0.015f).toInt().coerceAtLeast(0)
-        val baseRight = (width * 0.94f).toInt().coerceAtMost(width)
-        val baseTop = (height * 0.105f).toInt().coerceAtLeast(0)
-        val baseBottom = (height * 0.69f).toInt().coerceAtMost(height)
+        val scanLeft = (width * 0.015f).toInt().coerceAtLeast(0)
+        val scanRight = (width * 0.94f).toInt().coerceAtMost(width)
+        val scanTop = (height * 0.14f).toInt().coerceAtLeast(0)
+        val scanBottom = (height * 0.69f).toInt().coerceAtMost(height)
+        val scanWidth = scanRight - scanLeft
+        val scanHeight = scanBottom - scanTop
 
-        fun empty(reason: String, pixels: Int = 0, columns: Int = 0, groups: Int = 0): VisionAnalysis {
+        fun empty(reason: String, pixelCount: Int = 0, columns: Int = 0, groups: Int = 0): VisionAnalysis {
             val diagnostics = FrameDiagnostics(
                 frameWidth = width,
                 frameHeight = height,
-                roiLeft = baseLeft,
-                roiTop = baseTop,
-                roiRight = baseRight,
-                roiBottom = baseBottom,
-                colorPixels = pixels,
+                roiLeft = scanLeft,
+                roiTop = scanTop,
+                roiRight = scanRight,
+                roiBottom = scanBottom,
+                colorPixels = pixelCount,
                 candidateColumns = columns,
                 candidateGroups = groups
             )
             return VisionAnalysis(0, IndicatorEngine.waitDecision(reason, 0), diagnostics)
         }
 
-        if (width < 240 || height < 360 || baseRight - baseLeft < 120 || baseBottom - baseTop < 120) {
+        if (width < 240 || height < 360 || scanWidth < 120 || scanHeight < 120) {
             return empty("أبعاد الإطار أصغر من الحد المطلوب للتحليل")
         }
 
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-
-        val scanHeight = baseBottom - baseTop
-        val rowHistogram = IntArray(scanHeight)
-        var colorPixelCount = 0
-        for (y in baseTop until baseBottom) {
-            val rowOffset = y * width
-            for (x in baseLeft until baseRight) {
-                if (candleColorKind(pixels[rowOffset + x]) != 0) {
-                    rowHistogram[y - baseTop]++
-                    colorPixelCount++
-                }
-            }
-        }
-
-        if (colorPixelCount < 18) {
-            return empty(
-                "لم تظهر ألوان شموع كافية داخل منطقة الرسم؛ تحقق من اختيار نافذة Quotex في إذن المشاركة",
-                colorPixelCount
-            )
-        }
-
-        // Quantiles reject a few stray colored pixels from labels or controls.
-        val qTop = weightedPercentile(rowHistogram, 0.02f)
-        val qBottom = weightedPercentile(rowHistogram, 0.98f)
-        val verticalPadding = max(5, (height * 0.006f).toInt())
-        var roiTop = (baseTop + qTop - verticalPadding).coerceAtLeast(baseTop)
-        var roiBottom = (baseTop + qBottom + verticalPadding + 1).coerceAtMost(baseBottom)
-        if (roiBottom - roiTop < max(28, (height * 0.025f).toInt())) {
-            roiTop = baseTop
-            roiBottom = baseBottom
-        }
-
-        val roiHeight = roiBottom - roiTop
-        val columnCounts = IntArray(baseRight - baseLeft)
-        val columnRed = IntArray(baseRight - baseLeft)
-        val columnGreen = IntArray(baseRight - baseLeft)
-
-        for (x in baseLeft until baseRight) {
-            val relativeX = x - baseLeft
-            for (y in roiTop until roiBottom) {
-                val kind = candleColorKind(pixels[y * width + x])
-                if (kind != 0) {
-                    columnCounts[relativeX]++
-                    if (kind > 0) columnGreen[relativeX]++ else columnRed[relativeX]++
-                }
-            }
-        }
-
-        val activeColumns = BooleanArray(columnCounts.size) { columnCounts[it] >= 2 }
-        val activeColumnCount = activeColumns.count { it }
-        val rawGroups = mutableListOf<IntRange>()
-        var groupStart = -1
-        var lastActive = -1
-        for (x in activeColumns.indices) {
-            if (activeColumns[x]) {
-                if (groupStart < 0) {
-                    groupStart = x
-                } else if (x - lastActive > 3) {
-                    if (lastActive >= groupStart) rawGroups.add(groupStart..lastActive)
-                    groupStart = x
-                }
-                lastActive = x
-            }
-        }
-        if (groupStart >= 0 && lastActive >= groupStart) rawGroups.add(groupStart..lastActive)
-
+        val regionArea = scanWidth * scanHeight
+        val visited = BooleanArray(regionArea)
+        val queue = IntArray(regionArea)
+        val activeColumns = BooleanArray(scanWidth)
         val candles = mutableListOf<VisualCandle>()
-        for (group in rawGroups) {
-            val groupWidth = group.last - group.first + 1
-            if (groupWidth !in 2..18) continue
+        var colorPixelCount = 0
+        var componentCount = 0
 
-            var green = 0
-            var red = 0
-            var minY = roiHeight
+        for (start in 0 until regionArea) {
+            if (visited[start]) continue
+            val startX = start % scanWidth
+            val startY = start / scanWidth
+            val startColor = pixels[(scanTop + startY) * width + scanLeft + startX]
+            if (candleColorKind(startColor) == 0) continue
+
+            componentCount++
+            var head = 0
+            var tail = 0
+            queue[tail++] = start
+            visited[start] = true
+
+            var minX = scanWidth
+            var maxX = -1
+            var minY = scanHeight
             var maxY = -1
-            val rowCounts = IntArray(roiHeight)
+            var red = 0
+            var green = 0
+            var componentPixels = 0
+            val rowCounts = IntArray(scanHeight)
 
-            for (relativeX in group) {
-                val absoluteX = baseLeft + relativeX
-                for (relativeY in 0 until roiHeight) {
-                    val kind = candleColorKind(pixels[(roiTop + relativeY) * width + absoluteX])
-                    if (kind != 0) {
-                        rowCounts[relativeY]++
-                        if (kind > 0) green++ else red++
-                        minY = min(minY, relativeY)
-                        maxY = max(maxY, relativeY)
+            while (head < tail) {
+                val point = queue[head++]
+                val localX = point % scanWidth
+                val localY = point / scanWidth
+                val absoluteX = scanLeft + localX
+                val absoluteY = scanTop + localY
+                val kind = candleColorKind(pixels[absoluteY * width + absoluteX])
+                if (kind == 0) continue
+
+                componentPixels++
+                colorPixelCount++
+                activeColumns[localX] = true
+                minX = min(minX, localX)
+                maxX = max(maxX, localX)
+                minY = min(minY, localY)
+                maxY = max(maxY, localY)
+                rowCounts[localY]++
+                if (kind > 0) green++ else red++
+
+                for (dy in -1..1) {
+                    val ny = localY + dy
+                    if (ny !in 0 until scanHeight) continue
+                    for (dx in -1..1) {
+                        if (dx == 0 && dy == 0) continue
+                        val nx = localX + dx
+                        if (nx !in 0 until scanWidth) continue
+                        val neighbor = ny * scanWidth + nx
+                        if (visited[neighbor]) continue
+                        val neighborColor = pixels[(scanTop + ny) * width + scanLeft + nx]
+                        if (candleColorKind(neighborColor) != 0) {
+                            visited[neighbor] = true
+                            queue[tail++] = neighbor
+                        }
                     }
                 }
             }
 
-            val total = green + red
-            if (total < 5 || maxY <= minY) continue
-            if (maxY - minY > roiHeight * 0.48f) continue
-            val dominant = max(green, red)
-            if (dominant.toFloat() / total.toFloat() < 0.60f) continue
+            val componentWidth = maxX - minX + 1
+            val componentHeight = maxY - minY + 1
+            if (componentWidth !in 2..18 || componentHeight < 3) continue
+            if (componentHeight > scanHeight * 0.52f || componentPixels < 5) continue
 
-            // Candle bodies span multiple adjacent columns; single-pixel wicks do not.
-            val threshold = max(2, ceil(groupWidth * 0.30).toInt())
+            val totalByColor = red + green
+            if (totalByColor == 0) continue
+            val dominant = max(red, green)
+            if (dominant.toFloat() / totalByColor.toFloat() < 0.60f) continue
+
+            // Candle bodies span several adjacent pixels; thin wicks do not.
+            val bodyThreshold = max(2, ceil(componentWidth * 0.28).toInt())
             var bestTop = -1
             var bestBottom = -1
             var runTop = -1
-            for (y in rowCounts.indices) {
-                if (rowCounts[y] >= threshold) {
+            for (y in minY..maxY) {
+                if (rowCounts[y] >= bodyThreshold) {
                     if (runTop < 0) runTop = y
                 } else if (runTop >= 0) {
                     if (bestTop < 0 || y - runTop > bestBottom - bestTop + 1) {
@@ -195,9 +178,9 @@ object ChartVisionAnalyzer {
                     runTop = -1
                 }
             }
-            if (runTop >= 0 && (bestTop < 0 || rowCounts.size - runTop > bestBottom - bestTop + 1)) {
+            if (runTop >= 0 && (bestTop < 0 || maxY + 1 - runTop > bestBottom - bestTop + 1)) {
                 bestTop = runTop
-                bestBottom = rowCounts.lastIndex
+                bestBottom = maxY
             }
             if (bestTop < 0 || bestBottom - bestTop < 1) continue
 
@@ -205,19 +188,19 @@ object ChartVisionAnalyzer {
             val openY: Double
             val closeY: Double
             if (bullish) {
-                openY = (roiTop + bestBottom).toDouble()
-                closeY = (roiTop + bestTop).toDouble()
+                openY = (scanTop + bestBottom).toDouble()
+                closeY = (scanTop + bestTop).toDouble()
             } else {
-                openY = (roiTop + bestTop).toDouble()
-                closeY = (roiTop + bestBottom).toDouble()
+                openY = (scanTop + bestTop).toDouble()
+                closeY = (scanTop + bestBottom).toDouble()
             }
 
             candles.add(
                 VisualCandle(
-                    x = baseLeft + (group.first + group.last) / 2,
+                    x = scanLeft + (minX + maxX) / 2,
                     open = -openY,
-                    high = -(roiTop + minY).toDouble(),
-                    low = -(roiTop + maxY).toDouble(),
+                    high = -(scanTop + minY).toDouble(),
+                    low = -(scanTop + maxY).toDouble(),
                     close = -closeY,
                     bullish = bullish
                 )
@@ -229,37 +212,42 @@ object ChartVisionAnalyzer {
                 if (acc.isEmpty() || candle.x - acc.last().x > 2) acc.add(candle)
                 acc
             }
-
         val closed = if (ordered.size > 1) ordered.dropLast(1) else emptyList()
         val decision = IndicatorEngine.evaluate(closed.map { it.close })
+
+        val acceptedLeft = ordered.minOfOrNull { it.x } ?: scanLeft
+        val acceptedRight = ordered.maxOfOrNull { it.x } ?: scanRight
+        val acceptedTop = if (ordered.isEmpty()) scanTop else {
+            candles.minOf { -it.high }.toInt()
+        }
+        val acceptedBottom = if (ordered.isEmpty()) scanBottom else {
+            candles.maxOf { -it.low }.toInt()
+        }
+        val padX = max(8, (width * 0.01f).toInt())
+        val padY = max(6, (height * 0.008f).toInt())
         val diagnostics = FrameDiagnostics(
             frameWidth = width,
             frameHeight = height,
-            roiLeft = baseLeft,
-            roiTop = roiTop,
-            roiRight = baseRight,
-            roiBottom = roiBottom,
+            roiLeft = (acceptedLeft - padX).coerceAtLeast(scanLeft),
+            roiTop = (acceptedTop - padY).coerceAtLeast(scanTop),
+            roiRight = (acceptedRight + padX).coerceAtMost(scanRight),
+            roiBottom = (acceptedBottom + padY).coerceAtMost(scanBottom),
             colorPixels = colorPixelCount,
-            candidateColumns = activeColumnCount,
-            candidateGroups = rawGroups.size
+            candidateColumns = activeColumns.count { it },
+            candidateGroups = componentCount
         )
-        return VisionAnalysis(ordered.size, decision, diagnostics)
-    }
 
-    private fun weightedPercentile(histogram: IntArray, percentile: Float): Int {
-        val total = histogram.sum()
-        if (total <= 0) return 0
-        val target = (total * percentile).toInt().coerceAtLeast(1)
-        var cumulative = 0
-        for (index in histogram.indices) {
-            cumulative += histogram[index]
-            if (cumulative >= target) return index
-        }
-        return histogram.lastIndex
+        val reason = if (ordered.isEmpty() && colorPixelCount > 0) {
+            "وصل الإطار ووجدت بكسلات ملونة، لكن لم تتشكل أجسام شموع صالحة؛ أبعد المؤشرات والأدوات عن الرسم"
+        } else decision.reason
+        val finalDecision = if (ordered.isEmpty()) {
+            IndicatorEngine.waitDecision(reason, 0)
+        } else decision
+        return VisionAnalysis(ordered.size, finalDecision, diagnostics)
     }
 
     /**
-     * Quotex themes vary. Use channel dominance and saturation rather than one exact RGB.
+     * Channel dominance plus saturation tolerates common Quotex red/green themes.
      * Neutral grid lines, gray text, blue price tags and yellow controls are rejected.
      */
     internal fun candleColorKind(color: Int): Int {
