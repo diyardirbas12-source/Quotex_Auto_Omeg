@@ -43,7 +43,13 @@ object PaperSignalJournal {
     private const val TABLE = "paper_signals"
 
     @Synchronized
-    fun onAnalysis(context: Context, decision: IndicatorDecision, closedCloses: List<Double>, now: Long = System.currentTimeMillis()) {
+    fun onAnalysis(
+        context: Context,
+        decision: IndicatorDecision,
+        closedCloses: List<Double>,
+        now: Long = System.currentTimeMillis(),
+        recordNewSignal: Boolean = true
+    ) {
         if (closedCloses.size < 2) return
         val latestValue = closedCloses.last()
         val key = candleKey(closedCloses)
@@ -76,7 +82,7 @@ object PaperSignalJournal {
                 db.update(TABLE, values, "id=?", arrayOf(id.toString()))
             }
 
-            if (decision.signal == "UP" || decision.signal == "DOWN") {
+            if (recordNewSignal && (decision.signal == "UP" || decision.signal == "DOWN")) {
                 val values = ContentValues().apply {
                     put("source_key", key)
                     put("created_at", now)
