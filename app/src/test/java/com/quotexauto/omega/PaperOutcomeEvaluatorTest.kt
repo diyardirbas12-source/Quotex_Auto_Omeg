@@ -1,0 +1,27 @@
+package com.quotexauto.omega
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class PaperOutcomeEvaluatorTest {
+    @Test
+    fun upSignalWinsWhenNextCloseMovesUp() {
+        assertEquals("WIN", PaperOutcomeEvaluator.evaluate("UP", 50.0, 51.2))
+    }
+
+    @Test
+    fun downSignalWinsWhenNextCloseMovesDown() {
+        assertEquals("WIN", PaperOutcomeEvaluator.evaluate("DOWN", 50.0, 48.8))
+    }
+
+    @Test
+    fun directionAgainstNextCloseIsLoss() {
+        assertEquals("LOSS", PaperOutcomeEvaluator.evaluate("UP", 50.0, 49.0))
+        assertEquals("LOSS", PaperOutcomeEvaluator.evaluate("DOWN", 50.0, 51.0))
+    }
+
+    @Test
+    fun unchangedNextCloseIsDraw() {
+        assertEquals("DRAW", PaperOutcomeEvaluator.evaluate("UP", 50.0, 50.0))
+    }
+}

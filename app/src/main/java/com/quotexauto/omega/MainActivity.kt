@@ -70,13 +70,15 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var snapshot by remember { mutableStateOf(VisionStateStore.read(this@MainActivity)) }
+            var paper by remember { mutableStateOf(PaperSignalJournal.readSummary(this@MainActivity)) }
             var overlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(this@MainActivity)) }
 
             LaunchedEffect(Unit) {
                 while (true) {
                     snapshot = VisionStateStore.read(this@MainActivity)
+                    paper = PaperSignalJournal.readSummary(this@MainActivity)
                     overlayAllowed = Settings.canDrawOverlays(this@MainActivity)
-                    delay(700L)
+                    delay(900L)
                 }
             }
 
@@ -91,6 +93,7 @@ class MainActivity : ComponentActivity() {
             val frameTime = if (snapshot.lastFrameAt > 0L) {
                 SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(snapshot.lastFrameAt))
             } else "لم يصل إطار بعد"
+            val winRate = paper.winRatePercent?.let { String.format(Locale.getDefault(), "%.1f%%", it) } ?: "—"
 
             MaterialTheme(colorScheme = darkColorScheme(primary = accent, background = background, surface = panel)) {
                 Surface(Modifier.fillMaxSize(), color = background) {
@@ -99,7 +102,7 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
                         Text("Q-LENS  |  QUOTEX VISION", color = accent, fontSize = 23.sp)
-                        Text("LIVE SCREEN ANALYZER • RSI / EMA / MACD", color = Color.LightGray, fontSize = 10.sp)
+                        Text("LIVE INDICATORS • PAPER JOURNAL • NO AUTO ORDERS", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
                             Column(
@@ -107,15 +110,47 @@ class MainActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text("CURRENT ANALYSIS", color = accent, fontSize = 11.sp)
-                                Text(snapshot.signal, color = signalColor, fontSize = 36.sp)
-                                Text(snapshot.reason, color = Color.White, fontSize = 13.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text(snapshot.signal, color = signalColor, fontSize = 34.sp)
+                                    Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 26.sp)
+                                }
+                                Text("الميل المرجح: " + snapshot.directionBias, color = Color.White, fontSize = 15.sp)
+                                Text("مقياس اتجاه إرشادي، وليس احتمال نجاح أو توصية تداول.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                                 Text(
-                                    "الشموع المكتشفة: " + snapshot.detectedCandles +
-                                        " | المغلقة المستخدمة: " + snapshot.closedCandles,
+                                    "الشموع: " + snapshot.detectedCandles +
+                                        " | المغلقة: " + snapshot.closedCandles,
                                     color = Color.LightGray,
                                     fontSize = 12.sp
                                 )
+                                Text(snapshot.reason, color = Color.White, fontSize = 12.sp)
                                 Text(snapshot.status, color = Color(0xFFB8C6D8), fontSize = 11.sp)
+                            }
+                        }
+
+                        Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Text("TREND ANALYSIS", color = accent, fontSize = 11.sp)
+                                Text("الاتجاه اللحظي (آخر 5 شموع): " + snapshot.instantTrend, color = Color.White, fontSize = 14.sp)
+                                Text("الاتجاه العام (EMA21 مقابل EMA50): " + snapshot.overallTrend, color = Color.White, fontSize = 14.sp)
+                                Text(snapshot.ema, color = Color.LightGray, fontSize = 12.sp)
+                                Text("RSI(14): " + snapshot.rsi, color = Color.White, fontSize = 14.sp)
+                            }
+                        }
+
+                        Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Text("MACD — NUMERICAL VALUES", color = accent, fontSize = 11.sp)
+                                Text("MACD line: " + snapshot.macdLine, color = Color.White, fontSize = 14.sp)
+                                Text("Signal line: " + snapshot.macdSignal, color = Color.White, fontSize = 14.sp)
+                                Text("Histogram (MACD − Signal): " + snapshot.macdHistogram, color = Color.White, fontSize = 14.sp)
+                                Text(snapshot.macd, color = Color.LightGray, fontSize = 12.sp)
+                                Text("الوحدات نسبية إلى ارتفاع الرسم (0–100)، وليست أسعار Quotex الأصلية.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                             }
                         }
 
@@ -128,19 +163,16 @@ class MainActivity : ComponentActivity() {
                                 Text("آخر إطار مستلم: " + frameTime, color = Color.White, fontSize = 14.sp)
                                 Text(
                                     "الإطارات المستلمة: " + snapshot.frameNumber +
-                                        " | الدقة: " + snapshot.frameWidth + "×" + snapshot.frameHeight,
+                                        " | المحللة: " + snapshot.analyzedFrameNumber,
                                     color = Color.LightGray,
                                     fontSize = 12.sp
                                 )
+                                Text("دقة الالتقاط: " + snapshot.frameWidth + "×" + snapshot.frameHeight, color = Color.LightGray, fontSize = 12.sp)
+                                Text("منطقة التحليل: " + snapshot.roi, color = Color.LightGray, fontSize = 12.sp)
                                 Text(
-                                    "المنطقة المكتشفة: " + snapshot.roi,
-                                    color = Color.LightGray,
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    "بكسلات الأحمر/الأخضر: " + snapshot.colorPixels +
-                                        " | أعمدة نشطة: " + snapshot.candidateColumns +
-                                        " | مجموعات مرشحة: " + snapshot.candidateGroups,
+                                    "بكسلات الألوان: " + snapshot.colorPixels +
+                                        " | أعمدة: " + snapshot.candidateColumns +
+                                        " | مجموعات: " + snapshot.candidateGroups,
                                     color = Color.LightGray,
                                     fontSize = 12.sp
                                 )
@@ -152,11 +184,23 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("INDICATORS — AUTOMATIC", color = accent, fontSize = 11.sp)
-                                Text("RSI(14): " + snapshot.rsi, color = Color.White, fontSize = 15.sp)
-                                Text(snapshot.ema, color = Color.White, fontSize = 15.sp)
-                                Text(snapshot.macd, color = Color.White, fontSize = 15.sp)
-                                Text("لا تظهر UP أو DOWN إلا عند توفر 40 شمعة مغلقة وتوافق الشروط الثلاثة.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("PAPER SIGNAL JOURNAL — SIMULATED", color = accent, fontSize = 11.sp)
+                                Text("الإشارات المسجلة: " + paper.total + " | المعلّقة: " + paper.pending, color = Color.White, fontSize = 14.sp)
+                                Text("المحسومة: " + paper.resolved + " | نجاح: " + paper.wins + " | خسارة: " + paper.losses + " | تعادل: " + paper.draws, color = Color.LightGray, fontSize = 12.sp)
+                                Text("نسبة النجاح بين الصفقات المحسومة غير المتعادلة: " + winRate, color = Color.White, fontSize = 13.sp)
+                                Text("آخر السجلات:", color = accent, fontSize = 11.sp)
+                                if (paper.recentRows.isEmpty()) {
+                                    Text("لا توجد إشارات UP/DOWN مسجلة بعد. يبدأ التسجيل عند ظهور إشارة مطابقة للقواعد.", color = Color.LightGray, fontSize = 11.sp)
+                                } else {
+                                    paper.recentRows.forEach { row ->
+                                        Text(row, color = Color.LightGray, fontSize = 11.sp)
+                                    }
+                                }
+                                Text(
+                                    "هذا اختبار ورقي محلي: تُسجل الإشارة وتُقارن بإغلاق الشمعة التالية التي يرصدها المحلل. لا يفتح صفقات في حساب Quotex التجريبي، ولا يحتسب السبريد أو العائد أو تأخر التنفيذ.",
+                                    color = Color(0xFFFFC56B),
+                                    fontSize = 10.sp
+                                )
                             }
                         }
 
@@ -170,7 +214,7 @@ class MainActivity : ComponentActivity() {
                                     "Floating window: " + if (overlayAllowed) "ENABLED" else "NOT ENABLED",
                                     color = if (overlayAllowed) accent else Color(0xFFFFC56B)
                                 )
-                                Text("يجب السماح بمشاركة الشاشة في كل جلسة جديدة.", color = Color.LightGray, fontSize = 11.sp)
+                                Text("مشاركة الشاشة مطلوبة في كل جلسة. اختر نافذة Quotex من نافذة Android إن ظهر الاختيار.", color = Color.LightGray, fontSize = 11.sp)
                             }
                         }
 
@@ -205,7 +249,10 @@ class MainActivity : ComponentActivity() {
                         }
 
                         OutlinedButton(
-                            onClick = { snapshot = VisionStateStore.read(this@MainActivity) },
+                            onClick = {
+                                snapshot = VisionStateStore.read(this@MainActivity)
+                                paper = PaperSignalJournal.readSummary(this@MainActivity)
+                            },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("REFRESH STATUS")
@@ -213,12 +260,7 @@ class MainActivity : ComponentActivity() {
 
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            "الإعداد: افتح Quotex على مخطط الدقيقة، ثم ابدأ الالتقاط. عند ظهور اختيار Android، اختر نافذة Quotex فقط إن كان هذا الخيار متاحاً. سيحاول المحلل تحديد مساحة الرسم تلقائياً واستبعاد شريط التداول.",
-                            color = Color(0xFFFFC56B),
-                            fontSize = 11.sp
-                        )
-                        Text(
-                            "المعالجة محلية. لا يحتاج التطبيق إلى تسجيل دخول أو API، ولا ينفذ صفقات. المؤشرات تقديرية لأنها تُحسب من مواضع البكسلات وليس من بيانات OHLC الأصلية.",
+                            "مهم: استخراج القيم مرئي ومقاس نسبي على الشاشة؛ لا توجد قراءة مباشرة من OHLC أو API لدى الوسيط. لا تستخدم نتيجة الاختبار الورقي كإثبات لربحية الاستراتيجية.",
                             color = Color.LightGray,
                             fontSize = 10.sp
                         )

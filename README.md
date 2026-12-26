@@ -1,46 +1,32 @@
-# Q-LENS — Quotex Vision
+# Q-LENS — Quotex Vision 1.2.0
 
-Q-LENS is an Android screen-based chart reader. It processes user-approved screen frames locally and estimates RSI(14), EMA(9/21) and MACD(12/26/9) from visually detected candle positions.
+Android visual chart-analysis prototype with local RSI, EMA and MACD calculations, direction scoring and a paper-signal journal.
 
-## This version
+## Version 1.2.0 changes
 
-- More tolerant red/green pixel classification based on channel dominance and saturation rather than a single exact RGB shade.
-- Scaled chart search area with an adaptive vertical region estimated from the distribution of candle-colored pixels.
-- Excludes the top banner and lower trade-control/overlay area from the candle scan.
-- Filters candidates by candle-like width, vertical extent, body continuity and dominant candle color.
-- Shows detected candles, closed candles, active columns, candidate groups, colored-pixel count, captured resolution, analysis region and last received frame time.
-- A watchdog reports when Android stops delivering frames instead of leaving an old state looking live.
-- Screen resize and ImageReader re-creation use the same frame-processing path.
-- RSI, EMA and MACD update on each analyzed frame once enough closed candles are detected.
+- Progressive directional-strength score from 0 to 100. It expresses rule-based indicator alignment, not a probability of success.
+- Displays numeric MACD line, Signal line and Histogram values.
+- Separates immediate momentum (last five closed candles) from the general trend (EMA21 against EMA50).
+- Displays received-frame and analyzed-frame counters separately.
+- Converts detected candle OHLC coordinates to a normalized 0–100 chart-relative vertical scale, making values resolution-independent.
+- Keeps the rightmost forming candle out of indicator calculations.
+- Adds a local SQLite paper journal. Directional signals are recorded once per closed-candle signature and resolved against the next detected closed candle.
+- Shows paper-journal totals, wins, losses, draws, pending signals, win rate, and recent entries.
 
-## Build
+## Build and installation
 
-Open this branch in Android Studio or use the GitHub Actions workflow named **Q-Lens Android APK**. The debug APK is uploaded as a workflow artifact.
+Open branch `quotex-vision-indicators` in Android Studio or use the GitHub Actions workflow **Q-Lens Android APK**. The workflow builds a debug APK, runs unit tests and uploads the APK artifact.
 
-Branch: `quotex-vision-indicators`
+## Paper-journal behavior
 
-## Setup
+This is a paper simulation performed inside the app. It does not log in to Quotex, access the broker's demo-account balance, send orders, or click Buy/Sell. A paper signal is resolved when a different closed-candle signature is detected. The app compares the entry and next observed closed-candle position on the normalized visual chart scale.
 
-1. Install Q-LENS and grant its floating-window permission.
-2. Open Quotex and display the 1-minute chart.
-3. Return to Q-LENS and start live analysis.
-4. Approve Android's screen-capture prompt. Choose the Quotex app window if Android offers that option.
-5. Keep the chart visible. Zoom out enough to show at least 41 clearly rendered candles.
-6. Read **LIVE CAPTURE DIAGNOSTICS**. The frame time should keep changing. If color pixels and groups remain zero, restart screen sharing and check that the captured source is the Quotex chart.
+This method is only a rough visual outcome proxy. It does not model exact expiry time, payout, spread, execution delay, rejected orders, ties under broker rules, or the broker's official settlement. For a real Quotex demo-account test, the user must compare the app's recorded signal/time with the broker's displayed demo result manually.
 
-## What the diagnostics mean
+## Measurement limits
 
-- **Last frame received**: time of the most recent frame successfully delivered by Android.
-- **Frames received**: count of frames delivered during the current session.
-- **Color pixels**: number of pixels classified as red or green within the scan region.
-- **Candidate groups**: horizontal colored-pixel groups considered as possible candles before shape filtering.
-- **Detected candles**: candle-shaped groups accepted by the detector.
-- **Closed candles**: detected candles used for indicator calculations; the rightmost candle is omitted because it is usually still forming.
+The app does not receive original broker OHLC values, exact asset prices, symbol metadata, or broker timestamps. Candle prices are extracted from screen pixels and normalized to a relative chart scale of 0–100. The printed MACD values are therefore chart-relative units, not official Quotex MACD values or currency prices.
 
-The scan area is derived from the captured frame dimensions and the vertical distribution of colored pixels. The top banner and lower trade-control area are outside the search region. This is a visual heuristic, not semantic recognition of Quotex interface elements. Different themes, chart layouts, drawing tools, zoom levels, or screen-capture modes can still cause misses.
+Screen layouts, chart zoom, theme, overlays, scaling, and auto-resizing can affect extraction. The strength score is a hand-designed alignment score and is not trained or calibrated against a verified historical dataset. A high score is not a win probability, and UP/DOWN does not imply a proven predictive edge.
 
-## Accuracy and safety limits
-
-This is not a direct Quotex market-data integration. The app does not receive original OHLC values, exact asset prices, symbol metadata, or broker timestamps. Candle prices are approximated from screen coordinates, so calculated RSI, EMA and MACD are estimates and may differ materially from Quotex's own values.
-
-The app never logs in to Quotex, never clicks Buy/Sell, and never places orders. UP/DOWN only means the coded indicator conditions agree; it does not establish a predictive edge or guarantee the next candle direction. Verify behavior on a demo account and do not rely on it for real-money decisions.
+Use the app only for observation and controlled demo testing. Do not rely on it for real-money trades.

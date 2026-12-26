@@ -1,6 +1,7 @@
 package com.quotexauto.omega
 
 import android.graphics.Bitmap
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -20,7 +21,14 @@ data class IndicatorDecision(
     val emaTrend: String,
     val macdTrend: String,
     val reason: String,
-    val closedCandles: Int
+    val closedCandles: Int,
+    val macdLine: Double? = null,
+    val macdSignal: Double? = null,
+    val macdHistogram: Double? = null,
+    val directionBias: String = "محايد",
+    val strengthScore: Int = 0,
+    val instantTrend: String = "غير متاح",
+    val overallTrend: String = "غير متاح"
 )
 
 data class FrameDiagnostics(
@@ -34,7 +42,8 @@ data class FrameDiagnostics(
     val candidateColumns: Int = 0,
     val candidateGroups: Int = 0,
     val frameNumber: Long = 0L,
-    val lastFrameAt: Long = 0L
+    val lastFrameAt: Long = 0L,
+    val analyzedFrameNumber: Long = 0L
 ) {
     fun regionLabel(): String {
         if (frameWidth <= 0 || frameHeight <= 0) return "غير متاح"
@@ -45,14 +54,15 @@ data class FrameDiagnostics(
 data class VisionAnalysis(
     val detectedCandles: Int,
     val decision: IndicatorDecision,
-    val diagnostics: FrameDiagnostics
+    val diagnostics: FrameDiagnostics,
+    val closedCloses: List<Double> = emptyList()
 )
 
 object ChartVisionAnalyzer {
     /**
-     * The broad search window is proportional to the captured frame. Color pixels are
-     * grouped as 8-connected components, so a wide banner or floating control cannot
-     * join unrelated candle columns merely because it shares their x coordinate.
+     * Red/green components are isolated inside a scaled chart region. OHLC coordinates
+     * are converted to a 0..100 relative vertical scale, so calculations are independent
+     * of the phone's pixel resolution. These are chart-relative values, not broker prices.
      */
     fun analyze(bitmap: Bitmap): VisionAnalysis {
         val width = bitmap.width
@@ -93,12 +103,14 @@ object ChartVisionAnalyzer {
         var colorPixelCount = 0
         var componentCount = 0
 
+        fun relativeValue(y: Double): Double =
+            (100.0 - ((y - scanTop.toDouble()) / scanHeight.toDouble() * 100.0)).coerceIn(0.0, 100.0)
+
         for (start in 0 until regionArea) {
             if (visited[start]) continue
             val startX = start % scanWidth
             val startY = start / scanWidth
-            val startColor = pixels[(scanTop + startY) * width + scanLeft + startX]
-            if (candleColorKind(startColor) == 0) continue
+            if (candleColorKind(pixels[(scanTop + startY) * width + scanLeft + startX]) == 0) continue
 
             componentCount++
             var head = 0
@@ -143,8 +155,7 @@ object ChartVisionAnalyzer {
                         if (nx !in 0 until scanWidth) continue
                         val neighbor = ny * scanWidth + nx
                         if (visited[neighbor]) continue
-                        val neighborColor = pixels[(scanTop + ny) * width + scanLeft + nx]
-                        if (candleColorKind(neighborColor) != 0) {
+                        if (candleColorKind(pixels[(scanTop + ny) * width + scanLeft + nx]) != 0) {
                             visited[neighbor] = true
                             queue[tail++] = neighbor
                         }
@@ -159,10 +170,8 @@ object ChartVisionAnalyzer {
 
             val totalByColor = red + green
             if (totalByColor == 0) continue
-            val dominant = max(red, green)
-            if (dominant.toFloat() / totalByColor.toFloat() < 0.60f) continue
+            if (max(red, green).toFloat() / totalByColor.toFloat() < 0.60f) continue
 
-            // Candle bodies span several adjacent pixels; thin wicks do not.
             val bodyThreshold = max(2, ceil(componentWidth * 0.28).toInt())
             var bestTop = -1
             var bestBottom = -1
@@ -198,10 +207,10 @@ object ChartVisionAnalyzer {
             candles.add(
                 VisualCandle(
                     x = scanLeft + (minX + maxX) / 2,
-                    open = -openY,
-                    high = -(scanTop + minY).toDouble(),
-                    low = -(scanTop + maxY).toDouble(),
-                    close = -closeY,
+                    open = relativeValue(openY),
+                    high = relativeValue((scanTop + minY).toDouble()),
+                    low = relativeValue((scanTop + maxY).toDouble()),
+                    close = relativeValue(closeY),
                     bullish = bullish
                 )
             )
@@ -213,15 +222,16 @@ object ChartVisionAnalyzer {
                 acc
             }
         val closed = if (ordered.size > 1) ordered.dropLast(1) else emptyList()
-        val decision = IndicatorEngine.evaluate(closed.map { it.close })
+        val closeValues = closed.map { it.close }
+        val decision = IndicatorEngine.evaluate(closeValues)
 
         val acceptedLeft = ordered.minOfOrNull { it.x } ?: scanLeft
         val acceptedRight = ordered.maxOfOrNull { it.x } ?: scanRight
         val acceptedTop = if (ordered.isEmpty()) scanTop else {
-            candles.minOf { -it.high }.toInt()
+            scanTop + ((100.0 - (candles.maxOf { it.high })) / 100.0 * scanHeight).toInt()
         }
         val acceptedBottom = if (ordered.isEmpty()) scanBottom else {
-            candles.maxOf { -it.low }.toInt()
+            scanTop + ((100.0 - (candles.minOf { it.low })) / 100.0 * scanHeight).toInt()
         }
         val padX = max(8, (width * 0.01f).toInt())
         val padY = max(6, (height * 0.008f).toInt())
@@ -236,20 +246,13 @@ object ChartVisionAnalyzer {
             candidateColumns = activeColumns.count { it },
             candidateGroups = componentCount
         )
-
         val reason = if (ordered.isEmpty() && colorPixelCount > 0) {
-            "وصل الإطار ووجدت بكسلات ملونة، لكن لم تتشكل أجسام شموع صالحة؛ أبعد المؤشرات والأدوات عن الرسم"
+            "وصل الإطار ووجدت بكسلات ملونة، لكن لم تتشكل أجسام شموع صالحة"
         } else decision.reason
-        val finalDecision = if (ordered.isEmpty()) {
-            IndicatorEngine.waitDecision(reason, 0)
-        } else decision
-        return VisionAnalysis(ordered.size, finalDecision, diagnostics)
+        val finalDecision = if (ordered.isEmpty()) IndicatorEngine.waitDecision(reason, 0) else decision
+        return VisionAnalysis(ordered.size, finalDecision, diagnostics, closeValues)
     }
 
-    /**
-     * Channel dominance plus saturation tolerates common Quotex red/green themes.
-     * Neutral grid lines, gray text, blue price tags and yellow controls are rejected.
-     */
     internal fun candleColorKind(color: Int): Int {
         val r = (color shr 16) and 0xFF
         val g = (color shr 8) and 0xFF
@@ -257,7 +260,6 @@ object ChartVisionAnalyzer {
         val maxChannel = max(r, max(g, b))
         val minChannel = min(r, min(g, b))
         if (maxChannel < 62 || maxChannel - minChannel < 28) return 0
-
         val green = g >= 65 && g - r >= 18 && g - b >= 14 && g > r * 1.12
         val red = r >= 72 && r - g >= 22 && r - b >= 18 && r > g * 1.16
         return when {
@@ -273,50 +275,85 @@ object IndicatorEngine {
     private const val RSI_PERIOD = 14
 
     fun evaluate(closes: List<Double>): IndicatorDecision {
-        if (closes.size < MIN_CLOSED_CANDLES) {
-            return waitDecision(
-                "تم رصد " + closes.size + " شمعة مغلقة؛ يلزم 40 على الأقل لحساب المؤشرات",
-                closes.size
-            )
+        val safeCloses = closes.filter { it.isFinite() }
+        if (safeCloses.size < 8) {
+            return waitDecision("تحتاج البيانات إلى 8 شموع على الأقل لقياس الزخم الأولي", safeCloses.size)
         }
 
-        val ema9 = emaSeries(closes, 9)
-        val ema21 = emaSeries(closes, 21)
-        val ema12 = emaSeries(closes, 12)
-        val ema26 = emaSeries(closes, 26)
-        val rsi = calculateRsi(closes, RSI_PERIOD)
-        if (ema9.isEmpty() || ema21.isEmpty() || ema12.isEmpty() || ema26.isEmpty() || rsi == null) {
-            return waitDecision("بيانات غير كافية لحساب المؤشرات", closes.size)
+        val ema9 = emaSeries(safeCloses, 9)
+        val ema12 = emaSeries(safeCloses, 12)
+        val ema21 = emaSeries(safeCloses, 21)
+        val ema26 = emaSeries(safeCloses, 26)
+        val ema50 = if (safeCloses.size >= 50) emaSeries(safeCloses, 50) else emptyList()
+        val rsi = calculateRsi(safeCloses, RSI_PERIOD)
+
+        val macdSeries = ema12.indices.map { ema12[it] - ema26[it] }
+        val signalSeries = emaSeries(macdSeries, 9)
+        val macdLineNow = macdSeries.last()
+        val macdSignalNow = signalSeries.last()
+        val histogram = macdLineNow - macdSignalNow
+
+        val averageMove = averageAbsoluteMove(safeCloses.takeLast(21)).coerceAtLeast(0.015)
+        val emaSpread = ema9.last() - ema21.last()
+        val emaScore = (emaSpread / (averageMove * 2.0)).coerceIn(-1.0, 1.0)
+        val macdScore = (histogram / (averageMove * 1.25)).coerceIn(-1.0, 1.0)
+        val rsiScore = rsi?.let { ((it - 50.0) / 18.0).coerceIn(-1.0, 1.0) } ?: 0.0
+
+        val instantDelta = safeCloses.last() - safeCloses[safeCloses.lastIndex - 5]
+        val instantScore = (instantDelta / (averageMove * 5.0)).coerceIn(-1.0, 1.0)
+        val instantTrend = when {
+            instantScore >= 0.18 -> "صاعد"
+            instantScore <= -0.18 -> "هابط"
+            else -> "عرضي"
         }
 
-        val macd = ema12.indices.map { index -> ema12[index] - ema26[index] }
-        val macdAfterWarmup = macd.drop(25)
-        if (macdAfterWarmup.size < 9) {
-            return waitDecision("انتظر اكتمال بيانات MACD", closes.size)
+        val overallScore = if (ema50.isNotEmpty()) {
+            ((ema21.last() - ema50.last()) / (averageMove * 4.0)).coerceIn(-1.0, 1.0)
+        } else {
+            emaScore * 0.35
         }
-        val signalLine = emaSeries(macdAfterWarmup, 9)
-        val macdLineNow = macd.last()
-        val signalLineNow = signalLine.last()
-        val histogram = macdLineNow - signalLineNow
+        val overallTrend = when {
+            ema50.isEmpty() -> "بيانات 50 شمعة مطلوبة"
+            overallScore >= 0.10 -> "صاعد"
+            overallScore <= -0.10 -> "هابط"
+            else -> "عرضي"
+        }
+
+        // This is a rule-based directional score, not a statistically calibrated probability.
+        val weightedScore = (
+            0.20 * rsiScore +
+            0.20 * emaScore +
+            0.20 * macdScore +
+            0.20 * instantScore +
+            0.20 * overallScore
+        ).coerceIn(-1.0, 1.0)
+        val bias = when {
+            weightedScore >= 0.10 -> "صاعد"
+            weightedScore <= -0.10 -> "هابط"
+            else -> "محايد"
+        }
+        val strength = (abs(weightedScore) * 100.0).toInt().coerceIn(0, 100)
 
         val emaBullish = ema9.last() > ema21.last()
         val emaBearish = ema9.last() < ema21.last()
-        val macdBullish = macdLineNow > signalLineNow && histogram > 0.0 && macdLineNow > 0.0
-        val macdBearish = macdLineNow < signalLineNow && histogram < 0.0 && macdLineNow < 0.0
-
+        val macdBullish = macdLineNow > macdSignalNow && histogram > 0.0
+        val macdBearish = macdLineNow < macdSignalNow && histogram < 0.0
+        val enoughCandles = safeCloses.size >= MIN_CLOSED_CANDLES
         val signal = when {
-            emaBullish && macdBullish && rsi in 52.0..68.0 -> "UP"
-            emaBearish && macdBearish && rsi in 32.0..48.0 -> "DOWN"
+            enoughCandles && emaBullish && macdBullish && rsi != null &&
+                rsi in 52.0..68.0 && bias == "صاعد" && strength >= 42 &&
+                instantTrend == "صاعد" && (ema50.isNotEmpty() && overallTrend == "صاعد") -> "UP"
+            enoughCandles && emaBearish && macdBearish && rsi != null &&
+                rsi in 32.0..48.0 && bias == "هابط" && strength >= 42 &&
+                instantTrend == "هابط" && (ema50.isNotEmpty() && overallTrend == "هابط") -> "DOWN"
             else -> "WAIT"
         }
 
-        val reason = when (signal) {
-            "UP" -> "توافق صاعد: EMA9 أعلى EMA21 وMACD صاعد وRSI ضمن النطاق"
-            "DOWN" -> "توافق هابط: EMA9 أدنى EMA21 وMACD هابط وRSI ضمن النطاق"
-            else -> "لا يوجد توافق كامل: RSI " +
-                String.format(java.util.Locale.US, "%.1f", rsi) +
-                "، EMA " + (if (emaBullish) "صاعد" else if (emaBearish) "هابط" else "متقارب") +
-                "، MACD " + (if (macdBullish) "صاعد" else if (macdBearish) "هابط" else "غير مؤكد")
+        val reason = when {
+            !enoughCandles -> "قوة الاتجاه أولية؛ يلزم 40 شمعة مغلقة قبل تقييم الدخول"
+            signal == "UP" -> "توافق صاعد وفق قواعد RSI وEMA وMACD والاتجاهين"
+            signal == "DOWN" -> "توافق هابط وفق قواعد RSI وEMA وMACD والاتجاهين"
+            else -> "لا يوجد توافق دخول كامل؛ القوة الحالية مقياس اتجاه وليست احتمال نجاح"
         }
 
         return IndicatorDecision(
@@ -325,12 +362,24 @@ object IndicatorEngine {
             emaTrend = if (emaBullish) "UP" else if (emaBearish) "DOWN" else "FLAT",
             macdTrend = if (macdBullish) "UP" else if (macdBearish) "DOWN" else "FLAT",
             reason = reason,
-            closedCandles = closes.size
+            closedCandles = safeCloses.size,
+            macdLine = macdLineNow,
+            macdSignal = macdSignalNow,
+            macdHistogram = histogram,
+            directionBias = bias,
+            strengthScore = strength,
+            instantTrend = instantTrend,
+            overallTrend = overallTrend
         )
     }
 
     fun waitDecision(reason: String, count: Int): IndicatorDecision =
         IndicatorDecision("WAIT", null, "—", "—", reason, count)
+
+    private fun averageAbsoluteMove(values: List<Double>): Double {
+        if (values.size < 2) return 0.0
+        return values.zipWithNext().map { abs(it.second - it.first) }.average()
+    }
 
     private fun emaSeries(values: List<Double>, period: Int): List<Double> {
         if (values.isEmpty()) return emptyList()
@@ -355,15 +404,11 @@ object IndicatorEngine {
         }
         var averageGain = gains / period
         var averageLoss = losses / period
-
         for (index in (period + 1) until values.size) {
             val change = values[index] - values[index - 1]
-            val gain = max(0.0, change)
-            val loss = max(0.0, -change)
-            averageGain = ((averageGain * (period - 1)) + gain) / period
-            averageLoss = ((averageLoss * (period - 1)) + loss) / period
+            averageGain = ((averageGain * (period - 1)) + max(0.0, change)) / period
+            averageLoss = ((averageLoss * (period - 1)) + max(0.0, -change)) / period
         }
-
         if (averageLoss == 0.0) return 100.0
         val relativeStrength = averageGain / averageLoss
         return 100.0 - (100.0 / (1.0 + relativeStrength))

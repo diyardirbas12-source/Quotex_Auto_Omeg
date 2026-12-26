@@ -53,6 +53,7 @@ class ScreenAnalyzerService : Service() {
     private var lastAnalyzedAt = 0L
     private var captureStartedAt = 0L
     private var frameNumber = 0L
+    private var analyzedFrameNumber = 0L
     private var shuttingDown = false
 
     private var windowManager: WindowManager? = null
@@ -211,6 +212,7 @@ class ScreenAnalyzerService : Service() {
         lastFrameAt = 0L
         lastAnalyzedAt = 0L
         frameNumber = 0L
+        analyzedFrameNumber = 0L
         VisionStateStore.reset(this, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
         VisionStateStore.setStatus(this, true, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
         showOverlay()
@@ -252,6 +254,7 @@ class ScreenAnalyzerService : Service() {
             frameNumber += 1
             if (now - lastAnalyzedAt < FRAME_INTERVAL_MS) return
             lastAnalyzedAt = now
+            analyzedFrameNumber += 1
 
             val bitmap = imageToBitmap(image)
                 ?: throw IllegalStateException("وصل إطار فارغ أو غير صالح من Android")
@@ -259,9 +262,11 @@ class ScreenAnalyzerService : Service() {
                 val rawAnalysis = ChartVisionAnalyzer.analyze(bitmap)
                 val diagnostics = rawAnalysis.diagnostics.copy(
                     frameNumber = frameNumber,
-                    lastFrameAt = now
+                    lastFrameAt = now,
+                    analyzedFrameNumber = analyzedFrameNumber
                 )
                 val analysis = rawAnalysis.copy(diagnostics = diagnostics)
+                PaperSignalJournal.onAnalysis(applicationContext, analysis.decision, analysis.closedCloses, now)
                 val status = when {
                     analysis.detectedCandles == 0 ->
                         "الإطار وصل؛ لم أتعرف على شموع. بكسلات اللون: " + diagnostics.colorPixels +
@@ -358,7 +363,7 @@ class ScreenAnalyzerService : Service() {
             reasonText = TextView(this).apply {
                 textSize = 9f
                 setTextColor(android.graphics.Color.rgb(255, 202, 120))
-                maxLines = 3
+                maxLines = 5
             }
             root.addView(reasonText)
 
@@ -386,7 +391,7 @@ class ScreenAnalyzerService : Service() {
 
     private fun updateOverlay(analysis: VisionAnalysis) {
         val decision = analysis.decision
-        signalText?.text = decision.signal
+        signalText?.text = decision.signal + "  ·  " + decision.strengthScore + "/100"
         signalText?.setTextColor(
             when (decision.signal) {
                 "UP" -> android.graphics.Color.rgb(65, 220, 145)
@@ -398,13 +403,19 @@ class ScreenAnalyzerService : Service() {
         val frameTime = if (diag.lastFrameAt > 0L) {
             SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(diag.lastFrameAt))
         } else "—"
-        detailsText?.text = "Candles " + analysis.detectedCandles +
-            " (" + decision.closedCandles + " closed) • RSI " +
+        val macdLine = decision.macdLine?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
+        val macdSignal = decision.macdSignal?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
+        val histogram = decision.macdHistogram?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
+        detailsText?.text = "شموع " + analysis.detectedCandles + " (" + decision.closedCandles + " مغلقة) • RSI " +
             (decision.rsi?.let { String.format(Locale.US, "%.1f", it) } ?: "—") +
-            "\n" + decision.emaTrend + " EMA9/21 • " + decision.macdTrend + " MACD" +
-            "\nFrame " + diag.frameWidth + "×" + diag.frameHeight + " • " + frameTime
+            "\nميل " + decision.directionBias + " • لحظي " + decision.instantTrend + " • عام " + decision.overallTrend +
+            "\nMACD " + macdLine + " • Signal " + macdSignal + " • Hist " + histogram +
+            "\nFrames RX " + diag.frameNumber + " / Analyzed " + diag.analyzedFrameNumber + " • " + frameTime
+        val journal = PaperSignalJournal.readSummary(this)
+        val winRate = journal.winRatePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—"
         reasonText?.text = decision.reason +
-            "\nColor pixels " + diag.colorPixels + " • groups " + diag.candidateGroups
+            "\nقوة الاتجاه " + decision.strengthScore + "/100 (ليست احتمال ربح)" +
+            "\nسجل تجريبي: " + journal.resolved + " محسومة • نجاح " + journal.wins + " • نسبة " + winRate
         showOverlay()
     }
 

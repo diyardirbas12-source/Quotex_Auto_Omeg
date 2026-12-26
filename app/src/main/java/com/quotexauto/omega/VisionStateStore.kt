@@ -21,11 +21,22 @@ data class VisionSnapshot(
     val colorPixels: Int,
     val candidateColumns: Int,
     val candidateGroups: Int,
-    val frameNumber: Long
+    val frameNumber: Long,
+    val analyzedFrameNumber: Long,
+    val macdLine: String,
+    val macdSignal: String,
+    val macdHistogram: String,
+    val directionBias: String,
+    val strengthScore: Int,
+    val instantTrend: String,
+    val overallTrend: String
 )
 
 object VisionStateStore {
     private const val PREFS = "quotex_vision_state"
+
+    private fun number(value: Double?): String =
+        value?.let { String.format(Locale.US, "%.4f", it) } ?: "—"
 
     fun write(
         context: Context,
@@ -45,6 +56,13 @@ object VisionStateStore {
             .putString("ema", "EMA9/21: " + decision.emaTrend)
             .putString("macd", "MACD: " + decision.macdTrend)
             .putString("reason", decision.reason)
+            .putString("macdLine", number(decision.macdLine))
+            .putString("macdSignal", number(decision.macdSignal))
+            .putString("macdHistogram", number(decision.macdHistogram))
+            .putString("directionBias", decision.directionBias)
+            .putInt("strengthScore", decision.strengthScore)
+            .putString("instantTrend", decision.instantTrend)
+            .putString("overallTrend", decision.overallTrend)
             .putLong("updated", System.currentTimeMillis())
 
         if (diagnostics != null) {
@@ -56,6 +74,7 @@ object VisionStateStore {
                 .putInt("candidateColumns", diagnostics.candidateColumns)
                 .putInt("candidateGroups", diagnostics.candidateGroups)
                 .putLong("frameNumber", diagnostics.frameNumber)
+                .putLong("analyzedFrameNumber", diagnostics.analyzedFrameNumber)
         }
         editor.apply()
     }
@@ -88,7 +107,15 @@ object VisionStateStore {
             colorPixels = prefs.getInt("colorPixels", 0),
             candidateColumns = prefs.getInt("candidateColumns", 0),
             candidateGroups = prefs.getInt("candidateGroups", 0),
-            frameNumber = prefs.getLong("frameNumber", 0L)
+            frameNumber = prefs.getLong("frameNumber", 0L),
+            analyzedFrameNumber = prefs.getLong("analyzedFrameNumber", 0L),
+            macdLine = prefs.getString("macdLine", "—") ?: "—",
+            macdSignal = prefs.getString("macdSignal", "—") ?: "—",
+            macdHistogram = prefs.getString("macdHistogram", "—") ?: "—",
+            directionBias = prefs.getString("directionBias", "محايد") ?: "محايد",
+            strengthScore = prefs.getInt("strengthScore", 0),
+            instantTrend = prefs.getString("instantTrend", "غير متاح") ?: "غير متاح",
+            overallTrend = prefs.getString("overallTrend", "غير متاح") ?: "غير متاح"
         )
     }
 
