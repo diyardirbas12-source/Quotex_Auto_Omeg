@@ -24,7 +24,7 @@ data class StrategyResult(
  */
 object StrategyEngine {
     const val SIMPLE_MOMENTUM = "M1 Multi-Factor Confirmation · EMA + DMI + RSI + MACD + Price Action"
-    const val MIN_CANDLES = 3
+    const val MIN_CANDLES = 2
     const val ENTRY_SCORE_FLOOR = 25
 
     private const val RSI_PERIOD = 14
