@@ -69,7 +69,7 @@ class ScreenAnalyzerService : Service() {
     private var overlayExpanded = false
     private var overlayParams: WindowManager.LayoutParams? = null
 
-    // Publish one candidate in the final 2 seconds of each M1 wall-clock minute,
+    // Publish one candidate in the final 10 seconds of each M1 wall-clock minute,
     // then keep that decision unchanged until the next publication window.
     private val signalTimingGate = CandleCloseSignalGate()
     @Volatile private var latchedDecision: IndicatorDecision? = null
@@ -222,7 +222,7 @@ class ScreenAnalyzerService : Service() {
         captureStartedAt = System.currentTimeMillis()
         signalTimingGate.reset()
         latchedDecision = IndicatorEngine.waitDecision(
-            "انتظار توقيت الإشارة: تظهر مرة واحدة قبل نهاية شمعة الدقيقة بثانيتين تقريبًا.",
+            "انتظار توقيت الإشارة: تظهر مرة واحدة قبل نهاية شمعة الدقيقة بعشر ثوانٍ تقريبًا.",
             0
         )
         lastFrameAt = 0L
@@ -283,13 +283,13 @@ class ScreenAnalyzerService : Service() {
                 )
                 val publishSignalNow = signalTimingGate.shouldPublish(now)
                 if (publishSignalNow) {
-                    // Evaluate the candle currently forming exactly once in the final 2-second window.
+                    // Evaluate the candle currently forming exactly once in the final 10-second window.
                     val candidate = rawAnalysis.preCloseDecision ?: rawAnalysis.decision
                     latchedDecision = candidate
                 }
 
                 val stableDecision = latchedDecision ?: IndicatorEngine.waitDecision(
-                    "انتظار نافذة الإشارة قبل نهاية شمعة الدقيقة بثانيتين.",
+                    "انتظار نافذة الإشارة قبل نهاية شمعة الدقيقة بعشر ثوانٍ.",
                     0
                 )
                 val analysis = rawAnalysis.copy(
@@ -316,7 +316,7 @@ class ScreenAnalyzerService : Service() {
                     publishSignalNow ->
                         "تم تثبيت إشارة هذه الدقيقة؛ لن تتغير حتى نافذة التحديث التالية"
                     else ->
-                        "الإشارة ثابتة؛ تحديث واحد قبل نهاية كل دقيقة بثانيتين تقريبًا"
+                        "الإشارة ثابتة؛ تحديث واحد قبل نهاية كل دقيقة بعشر ثوانٍ تقريبًا"
                 }
                 VisionStateStore.write(
                     this@ScreenAnalyzerService,
@@ -534,7 +534,7 @@ class ScreenAnalyzerService : Service() {
             "\nFrames RX " + diag.frameNumber + " / Analyzed " + diag.analyzedFrameNumber + " • " + frameTime
         reasonText?.text = decision.reason +
             "\nتوافق الشروط " + decision.strengthScore + "/100 — ليس احتمال ربح." +
-            "\nالإشارة تُحدّث مرة واحدة قبل حد الدقيقة بثانيتين حسب ساعة الهاتف."
+            "\nالإشارة تُحدّث مرة واحدة قبل حد الدقيقة بعشر ثوانٍ حسب ساعة الهاتف."
         showOverlay()
     }
 
