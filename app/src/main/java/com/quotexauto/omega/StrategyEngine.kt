@@ -23,7 +23,7 @@ data class StrategyResult(
  * not win probability.
  */
 object StrategyEngine {
-    const val SIMPLE_MOMENTUM = "M1 Multi-Factor Confirmation · EMA + DMI + RSI + MACD + Price Action"
+    const val SIMPLE_MOMENTUM = "M1 Multi-Horizon Confirmation · EMA 9/21/34/50 + DMI + RSI + MACD + Price Action"
     const val MIN_CANDLES = 2
     const val ENTRY_SCORE_FLOOR = 25
 
@@ -62,6 +62,7 @@ object StrategyEngine {
         val atr = metrics.averageTrueRange.coerceAtLeast(0.0001)
         val ema9 = ema(closes, 9)
         val ema21 = ema(closes, 21)
+        val ema34 = if (closes.size >= 34) ema(closes, 34) else null
         val ema50 = if (closes.size >= 50) ema(closes, 50) else null
         val rsiValues = rsiSeries(closes, RSI_PERIOD)
         val macd = macdHistogram(closes)
@@ -71,11 +72,13 @@ object StrategyEngine {
         val previousIndex = (last - 1).coerceAtLeast(0)
         val roc3Index = (last - 3).coerceAtLeast(0)
         val roc6Index = (last - 6).coerceAtLeast(0)
+        val roc12Index = (last - 12).coerceAtLeast(0)
         val rsiPrior = rsiValues[(last - 3).coerceAtLeast(0)]
         val rsiNow = rsiValues[last]
         val emaSlope = ema21[last] - ema21[(last - 4).coerceAtLeast(0)]
         val roc3 = closes[last] - closes[roc3Index]
         val roc6 = closes[last] - closes[roc6Index]
+        val roc12 = closes[last] - closes[roc12Index]
         val macdNow = macd[last]
         val macdPrior = macd[previousIndex]
         val diDifference = metrics.plusDi - metrics.minusDi
@@ -84,30 +87,34 @@ object StrategyEngine {
         val emaTrendScore = tanh(((ema9[last] - ema21[last]) / atr) * 2.0)
         val slopeScore = tanh((emaSlope / atr) * 1.6)
         val diScore = tanh(diDifference / 28.0)
+        val mediumTrendScore = ema34?.let { tanh(((ema21[last] - it[last]) / atr) * 1.2) } ?: 0.0
         val longTrendScore = ema50?.let { tanh(((ema21[last] - it[last]) / atr) * 1.4) } ?: 0.0
         val priceSideScore = tanh(((current.close - ema21[last]) / atr) * 1.4)
 
         val trendGroup =
-            0.34 * emaTrendScore +
-            0.22 * slopeScore +
-            0.19 * diScore +
-            0.13 * longTrendScore +
+            0.31 * emaTrendScore +
+            0.20 * slopeScore +
+            0.16 * diScore +
+            0.10 * mediumTrendScore +
+            0.11 * longTrendScore +
             0.12 * priceSideScore
 
         val rsiLevelScore = ((rsiNow - 50.0) / 26.0).coerceIn(-1.0, 1.0)
         val rsiChangeScore = ((rsiNow - rsiPrior) / 18.0).coerceIn(-1.0, 1.0)
         val roc3Score = tanh((roc3 / atr) * 1.25)
         val roc6Score = tanh((roc6 / atr) * 0.75)
+        val roc12Score = tanh((roc12 / atr) * 0.48)
         val macdScore = tanh((macdNow / atr) * 5.0)
         val macdAccelerationScore = tanh(((macdNow - macdPrior) / atr) * 7.0)
 
         val momentumGroup =
-            0.29 * roc3Score +
-            0.19 * roc6Score +
-            0.22 * rsiLevelScore +
+            0.26 * roc3Score +
+            0.17 * roc6Score +
+            0.13 * roc12Score +
+            0.19 * rsiLevelScore +
             0.08 * rsiChangeScore +
-            0.16 * macdScore +
-            0.06 * macdAccelerationScore
+            0.12 * macdScore +
+            0.05 * macdAccelerationScore
 
         val candleRange = (current.high - current.low).coerceAtLeast(0.0001)
         val bodyScore = ((current.close - current.open) / candleRange).coerceIn(-1.0, 1.0)
@@ -167,6 +174,9 @@ object StrategyEngine {
 
         // Risk penalties affect strength, not the existence of the directional read.
         if (compression) score -= 13
+        if (closes.size < 20) score -= 12
+        else if (closes.size < 34) score -= 7
+        else if (closes.size < 50) score -= 4
         if (rsiExtreme) score -= 9
         if (overextended) score -= 8
         if (extensionRatio > 4.0) score -= 5
@@ -190,7 +200,9 @@ object StrategyEngine {
         if (!momentumAligned) warnings.add("الزخم غير متوافق بالكامل")
         if (!priceActionAligned) warnings.add("شمعة السعر الأخيرة لا تقدم تأكيدًا كافيًا")
         if (metrics.adx == null) warnings.add("ADX لم يكتمل بعد؛ استُخدم تقدير DI أولي")
-        if (closes.size < 20) warnings.add("العينة قصيرة؛ القوة أولية")
+        if (closes.size < 20) warnings.add("العينة قصيرة جدًا؛ خُفضت درجة التأكيد")
+        else if (closes.size < 34) warnings.add("عدد الشموع لا يكفي لتأكيد EMA34 وEMA50؛ خُفضت الدرجة")
+        else if (closes.size < 50) warnings.add("EMA50 لم يكتمل؛ خُفضت الدرجة")
         val warningText = if (warnings.isEmpty()) {
             "المجموعات الثلاث متوافقة."
         } else {
