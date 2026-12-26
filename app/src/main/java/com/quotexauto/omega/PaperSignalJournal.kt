@@ -68,7 +68,8 @@ object PaperSignalJournal {
         recordNewSignal: Boolean = true,
         targetIntervalId: Long = Long.MIN_VALUE,
         entryValue: Double? = null,
-        expiresAt: Long = now + 60_000L
+        expiresAt: Long = now + 60_000L,
+        displayNow: Long = System.currentTimeMillis()
     ) {
         if (closedCloses.size < 2) return
         val latestValue = closedCloses.last()
@@ -112,7 +113,7 @@ object PaperSignalJournal {
                         put("status", "RESOLVED")
                         put("outcome", outcome)
                         put("exit_value", latestValue)
-                        put("resolved_at", now)
+                        put("resolved_at", displayNow)
                     }
                     db.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
                     resolved.add(record to outcome)
@@ -127,7 +128,7 @@ object PaperSignalJournal {
                     put("entry_key", key)
                     put("target_interval", target)
                     put("expires_at", expiresAt)
-                    put("created_at", now)
+                    put("created_at", displayNow)
                     put("direction", decision.signal)
                     put("strength", decision.strengthScore)
                     put("strategy_name", decision.strategyName)

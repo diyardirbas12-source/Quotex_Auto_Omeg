@@ -297,6 +297,7 @@ class ScreenAnalyzerService : Service() {
 
         try {
             val now = minuteClock.now(SystemClock.elapsedRealtime())
+            val wallNow = System.currentTimeMillis()
             lastFrameAt = now
             frameNumber += 1
             if (now - lastAnalyzedAt < FRAME_INTERVAL_MS) return
@@ -318,7 +319,7 @@ class ScreenAnalyzerService : Service() {
                 val holdoutResult = cachedBacktest
                 val diagnostics = rawAnalysis.diagnostics.copy(
                     frameNumber = frameNumber,
-                    lastFrameAt = now,
+                    lastFrameAt = wallNow,
                     analyzedFrameNumber = analyzedFrameNumber
                 )
                 val intervalId = signalTimingGate.intervalId(now)
@@ -413,7 +414,8 @@ class ScreenAnalyzerService : Service() {
                         (nextIntervalId + 1L) * 60_000L
                     } else {
                         now + 60_000L
-                    }
+                    },
+                    displayNow = wallNow
                 )
 
                 val status = when {
