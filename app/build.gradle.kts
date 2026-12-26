@@ -7,11 +7,11 @@ android {
     namespace = "com.quotexauto.omega"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.quotexauto.omega"
+        applicationId = "com.quotexauto.vision"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 1
+        versionName = "1.0.0"
     }
     buildFeatures { compose = true }
     compileOptions {
