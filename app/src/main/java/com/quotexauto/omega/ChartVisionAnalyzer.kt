@@ -341,9 +341,8 @@ object IndicatorEngine {
         val emaBearish = ema9.last() < ema21.last()
         val macdBullish = macdLineNow > macdSignalNow && histogram > 0.0
         val macdBearish = macdLineNow < macdSignalNow && histogram < 0.0
-        // Signals are generated only by the two explicitly selected strategies.
-        // RSI/EMA/MACD remain diagnostics and filters inside those strategies, not
-        // independent third/fourth strategies.
+        // The single EMA Trend-Pullback engine is the only source of UP/DOWN.
+        // RSI, EMA, MACD and ADX are confirmation filters within that one setup.
         val strategy = StrategyEngine.evaluate(safeCloses, candles)
         val signal = strategy.signal
         val reason = strategy.reason
@@ -367,7 +366,10 @@ object IndicatorEngine {
     }
 
     fun waitDecision(reason: String, count: Int): IndicatorDecision =
-        IndicatorDecision("WAIT", null, "—", "—", reason, count)
+        IndicatorDecision(
+            "WAIT", null, "—", "—", reason, count,
+            strategyName = StrategyEngine.TREND_PULLBACK
+        )
 
     private fun averageAbsoluteMove(values: List<Double>): Double {
         if (values.size < 2) return 0.0
