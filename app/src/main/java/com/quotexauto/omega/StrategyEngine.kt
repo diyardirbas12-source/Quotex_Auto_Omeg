@@ -71,13 +71,30 @@ object StrategyEngine {
         // Original v1.7 rule: EMA direction is compulsory, and at least 3/4 votes align.
         val upVotes = listOf(emaUp, priceUp, rsiUp, candleUp).count { it }
         val downVotes = listOf(emaDown, priceDown, rsiDown, candleDown).count { it }
-        val upSignal = emaUp && upVotes >= 3 && upVotes > downVotes
-        val downSignal = emaDown && downVotes >= 3 && downVotes > upVotes
+        val upCore = emaUp && upVotes >= 3 && upVotes > downVotes
+        val downCore = emaDown && downVotes >= 3 && downVotes > upVotes
+
+        val emaGapRatio = emaGap / averageMove
+        val emaSlope = ema21[last] - ema21[(last - 4).coerceAtLeast(0)]
+        val slopeAlignedUp = emaSlope > 0.0
+        val slopeAlignedDown = emaSlope < 0.0
+        val emaPersistenceUp = (max(0, last - 2)..last).count { ema9[it] > ema21[it] }
+        val emaPersistenceDown = (max(0, last - 2)..last).count { ema9[it] < ema21[it] }
+
+        // Precision upgrade to the same v1.7 strategy: preserve EMA + 3-of-4,
+        // and reject weak/flat crosses unless EMA21 slope and recent EMA persistence
+        // confirm that same direction. This is a filter, not a second strategy.
+        val upSignal = upCore && slopeAlignedUp && emaGapRatio >= 0.55 && emaPersistenceUp >= 2
+        val downSignal = downCore && slopeAlignedDown && emaGapRatio >= 0.55 && emaPersistenceDown >= 2
 
         if (!upSignal && !downSignal) {
             val requiredDirection = when {
-                emaUp -> "EMA يميل للصعود لكن شروط الدخول الصاعد لم تصل إلى 3 من 4 (المتحقق $upVotes/4)."
-                emaDown -> "EMA يميل للهبوط لكن شروط الدخول الهابط لم تصل إلى 3 من 4 (المتحقق $downVotes/4)."
+                upCore && (!slopeAlignedUp || emaGapRatio < 0.55 || emaPersistenceUp < 2) ->
+                    "شروط EMA + 3/4 للصعود متحققة، لكن ميل/قوة EMA غير كافٍ لتأكيد الدخول."
+                downCore && (!slopeAlignedDown || emaGapRatio < 0.55 || emaPersistenceDown < 2) ->
+                    "شروط EMA + 3/4 للهبوط متحققة، لكن ميل/قوة EMA غير كافٍ لتأكيد الدخول."
+                emaUp -> "EMA يميل للصعود لكن شروط الدخول لم تصل إلى 3 من 4 (المتحقق $upVotes/4)."
+                emaDown -> "EMA يميل للهبوط لكن شروط الدخول لم تصل إلى 3 من 4 (المتحقق $downVotes/4)."
                 else -> "EMA9 وEMA21 متقاربان أو متساويان؛ لا يوجد اتجاه إلزامي صالح للدخول."
             }
             return wait(requiredDirection, max(upVotes, downVotes) * 15)
@@ -86,7 +103,6 @@ object StrategyEngine {
         val isUp = upSignal
         val direction = if (isUp) "UP" else "DOWN"
         val chosenVotes = if (isUp) upVotes else downVotes
-        val emaSlope = ema21[last] - ema21[(last - 4).coerceAtLeast(0)]
         val slopeAligned = if (isUp) emaSlope > 0.0 else emaSlope < 0.0
         val ema50Aligned = ema50?.let {
             if (isUp) ema21[last] > it[last] else ema21[last] < it[last]
