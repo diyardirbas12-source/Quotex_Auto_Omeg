@@ -11,6 +11,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -161,7 +162,7 @@ class MainActivity : ComponentActivity() {
                                     } else {
                                         FloatingSignalService.ACTION_SHOW
                                     }
-                                    startService(Intent(this@MainActivity, FloatingSignalService::class.java).setAction(action))
+                                    ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, FloatingSignalService::class.java).setAction(action))
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()
