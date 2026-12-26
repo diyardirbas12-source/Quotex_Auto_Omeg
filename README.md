@@ -1,19 +1,21 @@
-# Q-LENS — Quotex Vision 2.5.0
+# Q-LENS — Quotex Vision 2.6.0
 
 Android M1 visual chart-analysis prototype. It reads visible candlestick colors and geometry from a user-shared screen. It does not receive official Quotex OHLC quotes, symbol metadata, or broker timestamps.
 
-## 2.5.0 adaptive signal engine
+## 2.6.0 multi-factor confirmation
 
-- With at least 20 valid closed candles, the engine selects the strongest UP or DOWN candidate using weighted evidence from EMA 9/21/50, DMI/ADX, RSI, MACD histogram, short-term momentum, candle body/close location, and recent swing structure.
-- Sideways compression, opposing indicators, extreme RSI, and overextension reduce the displayed confluence score and add explicit warnings. These conditions no longer suppress every otherwise valid directional candidate.
-- A valid candidate is displayed continuously. The finalized one-minute signal is recorded near the end of the minute, with 2-of-3 analyzed-frame agreement. If frame capture is intermittent, the last valid candidate may be finalized with a score deduction and a visible fallback note.
-- The previous minute's finalized direction expires at the next minute boundary.
+- The engine produces UP or DOWN as soon as two valid closed candles can be read. The first reading is explicitly provisional; it does not pretend that RSI(14), EMA50, or ADX are fully warmed up.
+- The direction is composed from three separately weighted groups: multi-horizon trend (EMA9/21/50, slope, DMI and price position), momentum (ROC, MACD histogram, RSI level/change), and price action (candle body, close location, recent body sequence and swing structure).
+- Price features are normalized by estimated ATR. This makes the weighting less sensitive to chart scale than fixed raw-price thresholds.
+- RSI extremes, extension from EMA9, compression, and disagreement between evidence groups lower the confluence score and add warnings; they do not erase a valid directional reading.
+- During the final seconds of a minute, the app uses short rolling 2-of-3 frame confirmation and finalizes at most one journal entry per minute. A missing-data case is never converted into a fabricated signal.
+- A finalized direction expires at the next minute boundary.
 
 ## Signal availability and score
 
-WAIT remains only when the chart cannot be read safely: fewer than 20 valid closed candles, malformed/inconsistent candle geometry, or missing OHLC components required for DMI/ATR. Removing WAIT under those conditions would mean inventing a direction from unusable data.
+WAIT is retained only when fewer than two closed candles are available or the detected OHLC geometry is missing, invalid, or internally inconsistent. With two valid closed candles the app can show a preliminary direction, but its strength is reduced by the short sample and incomplete indicator warm-up.
 
-The displayed score is a technical-confluence index, not a win probability, measured forecast accuracy, or guarantee of profit. More frequent UP/DOWN output does not imply better predictive accuracy; weak and choppy conditions are deliberately labeled with lower strength and warnings.
+The displayed score is an indicator-confluence index, not a win probability, measured forecast accuracy, or guarantee of profit. More frequent UP/DOWN output does not imply better predictive accuracy. The app has not been validated against a sufficiently large, timestamp-aligned Quotex OHLC dataset.
 
 ## Screen-data limitations
 
