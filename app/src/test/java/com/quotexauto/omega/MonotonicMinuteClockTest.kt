@@ -18,6 +18,17 @@ class MonotonicMinuteClockTest {
     }
 
     @Test
+    fun reportsSignedWallClockOffsetAgainstMonotonicSessionAnchor() {
+        val clock = MonotonicMinuteClock()
+        clock.start(wallEpochMillis = 1_700_000_000_000L, elapsedRealtimeMillis = 10_000L)
+
+        // Five seconds elapsed monotonically, but Android wall time advanced by seven.
+        assertEquals(2_000L, clock.wallClockOffsetMillis(1_700_000_007_000L, 15_000L))
+        assertTrue(clock.detectWallClockChange(1_700_000_007_000L, 15_000L))
+        assertTrue(clock.hasWallClockChanged())
+    }
+
+    @Test
     fun smallWallClockDifferenceDoesNotTriggerWarning() {
         val clock = MonotonicMinuteClock()
         clock.start(1_700_000_000_000L, 500L)
