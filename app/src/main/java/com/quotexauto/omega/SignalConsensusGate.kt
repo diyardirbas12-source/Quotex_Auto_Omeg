@@ -1,13 +1,13 @@
 package com.quotexauto.omega
 
 /**
- * Rejects one-frame spikes. A direction must appear in 3 of the last 5 analyzed frames.
- * Each accepted frame must already pass the strategy's minimum confluence score.
+ * Rejects one-frame spikes. A direction must appear in 3 of the last 5
+ * analyzed frames; each accepted frame must meet the unified strategy floor.
  */
 class SignalConsensusGate(
     private val windowSize: Int = 5,
     private val requiredMatches: Int = 3,
-    private val minimumScore: Int = 78
+    private val minimumScore: Int = StrategyEngine.ENTRY_SCORE_FLOOR
 ) {
     private val history = mutableListOf<IndicatorDecision?>()
 
@@ -32,7 +32,7 @@ class SignalConsensusGate(
         val matching = history.filterNotNull().filter { it.signal == direction }
         val best = matching.maxByOrNull { it.strengthScore } ?: return null
         return best.copy(
-            reason = best.reason + " • ثبات زمني: $direction في ${matching.size}/${windowSize} إطارات."
+            reason = best.reason + " • ثبات زمني: $direction في ${matching.size}/$windowSize إطارات."
         )
     }
 
