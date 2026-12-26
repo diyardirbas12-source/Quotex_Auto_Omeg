@@ -58,7 +58,7 @@ data class VisionAnalysis(
     val diagnostics: FrameDiagnostics,
     val closedCloses: List<Double> = emptyList(),
     val closedCandles: List<VisualCandle> = emptyList(),
-    // Evaluated from the currently forming candle, used only inside the scheduled final 10-second window.
+    // Preview from the currently forming candle; shown once enough candles are visible and finalized in the scheduled final 10-second window.
     val preCloseDecision: IndicatorDecision? = null
 )
 
