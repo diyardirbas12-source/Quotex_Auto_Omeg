@@ -102,7 +102,7 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
                         Text("Q-LENS  |  QUOTEX VISION", color = accent, fontSize = 23.sp)
-                        Text("LIVE INDICATORS • PAPER JOURNAL • NO AUTO ORDERS", color = Color.LightGray, fontSize = 10.sp)
+                        Text("LIVE INDICATORS • 5-SECOND SIGNAL LOCK • NO AUTO ORDERS", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
                             Column(
