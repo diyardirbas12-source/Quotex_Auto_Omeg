@@ -48,6 +48,9 @@ object StrategyEngine {
         val current = bars[last]
         val currentRsi = rsi[last]
         val histogram = macd[last]
+        val averageMove = values.zipWithNext().takeLast(20)
+            .map { abs(it.second - it.first) }.average().coerceAtLeast(0.01)
+        val emaGap = abs(ema9[last] - ema21[last])
 
         val upTrend = ema9[last] > ema21[last] && current.close > ema9[last]
         val downTrend = ema9[last] < ema21[last] && current.close < ema9[last]
