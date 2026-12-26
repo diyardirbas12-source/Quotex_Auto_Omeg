@@ -22,14 +22,17 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 class ScreenAnalyzerService : Service() {
     companion object {
@@ -61,6 +64,9 @@ class ScreenAnalyzerService : Service() {
     private var signalText: TextView? = null
     private var detailsText: TextView? = null
     private var reasonText: TextView? = null
+    private var overlayBody: LinearLayout? = null
+    private var overlayToggle: TextView? = null
+    private var overlayExpanded = false
     private var overlayParams: WindowManager.LayoutParams? = null
 
     private val watchdog = object : Runnable {
@@ -271,9 +277,9 @@ class ScreenAnalyzerService : Service() {
                     analysis.detectedCandles == 0 ->
                         "الإطار وصل؛ لم أتعرف على شموع. بكسلات اللون: " + diagnostics.colorPixels +
                             "، مجموعات مرشحة: " + diagnostics.candidateGroups
-                    analysis.decision.closedCandles < 40 ->
+                    analysis.decision.closedCandles < 30 ->
                         "اكتُشفت " + analysis.detectedCandles + " شمعة، لكن المغلقة " +
-                            analysis.decision.closedCandles + "؛ يلزم 40"
+                            analysis.decision.closedCandles + "؛ يلزم 30"
                     else -> "تحليل مباشر؛ الإطار رقم " + frameNumber
                 }
                 VisionStateStore.write(
@@ -313,17 +319,34 @@ class ScreenAnalyzerService : Service() {
         return cropped
     }
 
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun setOverlayExpanded(expanded: Boolean) {
+        overlayExpanded = expanded
+        overlayBody?.visibility = if (expanded) View.VISIBLE else View.GONE
+        overlayToggle?.text = if (expanded) "−" else "+"
+        overlayParams?.width = dp(if (expanded) 292 else 182)
+        val current = overlay
+        val params = overlayParams
+        if (current != null && params != null && current.parent != null) {
+            try {
+                windowManager?.updateViewLayout(current, params)
+            } catch (_: Exception) { }
+        }
+    }
+
     private fun showOverlay() {
         if (!Settings.canDrawOverlays(this)) return
         if (overlay == null) {
             windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
             val root = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(12, 9, 12, 9)
+                setPadding(dp(8), dp(5), dp(8), dp(5))
                 background = GradientDrawable().apply {
                     setColor(android.graphics.Color.rgb(12, 20, 32))
-                    cornerRadius = 16f
-                    setStroke(2, android.graphics.Color.rgb(46, 190, 170))
+                    cornerRadius = dp(13).toFloat()
+                    setStroke(dp(1), android.graphics.Color.rgb(46, 190, 170))
                 }
             }
 
@@ -331,61 +354,123 @@ class ScreenAnalyzerService : Service() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
+            val dragHandle = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = true
+            }
             val title = TextView(this).apply {
-                text = "Q-LENS  •  LIVE"
-                textSize = 10f
+                text = "Q-LENS"
+                textSize = 9f
                 setTextColor(android.graphics.Color.rgb(46, 220, 190))
             }
-            val close = Button(this).apply {
-                text = "×"
+            signalText = TextView(this).apply {
+                text = "WAIT · 0"
                 textSize = 13f
-                setTextColor(android.graphics.Color.WHITE)
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                setOnClickListener { hideOverlay() }
+                setPadding(dp(7), 0, dp(4), 0)
+                setTextColor(android.graphics.Color.rgb(255, 200, 105))
             }
-            header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-            header.addView(close, LinearLayout.LayoutParams(34, 30))
+            dragHandle.addView(title, LinearLayout.LayoutParams(-2, -2))
+            dragHandle.addView(signalText, LinearLayout.LayoutParams(0, -2, 1f))
+            header.addView(dragHandle, LinearLayout.LayoutParams(0, dp(38), 1f))
+
+            overlayToggle = TextView(this).apply {
+                text = "+"
+                textSize = 20f
+                gravity = Gravity.CENTER
+                setTextColor(android.graphics.Color.WHITE)
+                setPadding(dp(8), 0, dp(8), 0)
+                isClickable = true
+                setOnClickListener { setOverlayExpanded(!overlayExpanded) }
+            }
+            header.addView(overlayToggle, LinearLayout.LayoutParams(dp(34), dp(38)))
             root.addView(header)
 
-            signalText = TextView(this).apply {
-                text = "WAIT"
-                textSize = 21f
-                setTextColor(android.graphics.Color.WHITE)
+            val body = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(4), 0, dp(2))
+                visibility = View.GONE
             }
-            root.addView(signalText)
-
             detailsText = TextView(this).apply {
                 textSize = 10f
                 setTextColor(android.graphics.Color.LTGRAY)
+                maxLines = 4
             }
-            root.addView(detailsText)
+            body.addView(detailsText)
 
             reasonText = TextView(this).apply {
                 textSize = 9f
                 setTextColor(android.graphics.Color.rgb(255, 202, 120))
-                maxLines = 5
+                maxLines = 3
+                setPadding(0, dp(3), 0, 0)
             }
-            root.addView(reasonText)
+            body.addView(reasonText)
+            root.addView(body)
+
+            // Drag the compact chip out of the way. A tap on the same handle
+            // expands it; the + button also expands without moving the chip.
+            var downRawX = 0f
+            var downRawY = 0f
+            var startX = 0
+            var startY = 0
+            var dragged = false
+            val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+            dragHandle.setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        startX = overlayParams?.x ?: 0
+                        startY = overlayParams?.y ?: 0
+                        dragged = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val deltaX = (event.rawX - downRawX).toInt()
+                        val deltaY = (event.rawY - downRawY).toInt()
+                        if (abs(deltaX) > touchSlop || abs(deltaY) > touchSlop) dragged = true
+                        if (dragged) {
+                            overlayParams?.let { params ->
+                                // Gravity is TOP|END: x grows to the left, y grows down.
+                                params.x = (startX - deltaX).coerceAtLeast(0)
+                                params.y = (startY + deltaY).coerceAtLeast(0)
+                                try {
+                                    windowManager?.updateViewLayout(root, params)
+                                } catch (_: Exception) { }
+                            }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!dragged) setOverlayExpanded(!overlayExpanded)
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> true
+                    else -> false
+                }
+            }
 
             overlay = root
+            overlayBody = body
+            overlayExpanded = false
             overlayParams = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
+                dp(182),
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT
             ).apply {
-                gravity = Gravity.BOTTOM or Gravity.END
-                x = 14
-                y = 210
+                gravity = Gravity.TOP or Gravity.END
+                x = dp(10)
+                y = dp(225)
             }
         }
 
         try {
             if (overlay?.parent == null) windowManager?.addView(overlay, overlayParams)
         } catch (error: Exception) {
-            VisionStateStore.setStatus(this, projection != null, "تعذر عرض النافذة العائمة: " + (error.message ?: "خطأ"))
+            VisionStateStore.setStatus(this, projection != null, "تعذر عرض النافذة المصغرة: " + (error.message ?: "خطأ"))
         }
     }
 
@@ -408,14 +493,11 @@ class ScreenAnalyzerService : Service() {
         val histogram = decision.macdHistogram?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
         detailsText?.text = "شموع " + analysis.detectedCandles + " (" + decision.closedCandles + " مغلقة) • RSI " +
             (decision.rsi?.let { String.format(Locale.US, "%.1f", it) } ?: "—") +
-            "\nميل " + decision.directionBias + " • لحظي " + decision.instantTrend + " • عام " + decision.overallTrend +
+            "\nالاتجاه اللحظي: " + decision.instantTrend + " • الاتجاه العام: " + decision.overallTrend +
             "\nMACD " + macdLine + " • Signal " + macdSignal + " • Hist " + histogram +
             "\nFrames RX " + diag.frameNumber + " / Analyzed " + diag.analyzedFrameNumber + " • " + frameTime
-        val journal = PaperSignalJournal.readSummary(this)
-        val winRate = journal.winRatePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—"
         reasonText?.text = decision.reason +
-            "\nقوة الاتجاه " + decision.strengthScore + "/100 (ليست احتمال ربح)" +
-            "\nسجل تجريبي: " + journal.resolved + " محسومة • نجاح " + journal.wins + " • نسبة " + winRate
+            "\nتوافق الشروط " + decision.strengthScore + "/100 — ليس احتمال ربح."
         showOverlay()
     }
 
@@ -427,6 +509,9 @@ class ScreenAnalyzerService : Service() {
         signalText = null
         detailsText = null
         reasonText = null
+        overlayBody = null
+        overlayToggle = null
+        overlayExpanded = false
     }
 
     private fun stopSession(removeNotification: Boolean) {
