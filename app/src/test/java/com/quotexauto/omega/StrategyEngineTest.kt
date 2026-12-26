@@ -9,59 +9,62 @@ import kotlin.math.sin
 
 class StrategyEngineTest {
     @Test
-    fun onlyOneStrictEmaAdxThreeOfFourStrategyIsActive() {
-        assertEquals("Adaptive EMA 9/21 · 3-of-4 · ADX/DI · Structure M1", StrategyEngine.SIMPLE_MOMENTUM)
+    fun onlyOneUnifiedTrendPullbackStrategyIsActive() {
+        assertEquals(
+            "M1 Trend-Pullback Continuation · EMA 9/21 + DMI + Momentum",
+            StrategyEngine.SIMPLE_MOMENTUM
+        )
     }
 
     @Test
-    fun requiresThirtyClosedCandlesNotFifty() {
-        val closes = (0 until 29).map { 100.0 + it * 0.1 }
+    fun requiresTwentyFourValidCandles() {
+        val closes = (0 until 23).map { 100.0 + it * 0.1 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("WAIT", result.signal)
-        assertTrue(result.reason.contains("30"))
+        assertTrue(result.reason.contains("24"))
     }
 
     @Test
-    fun clearBullishTrendCanSignalWithThirtyClosedCandles() {
-        val closes = bullishSeries(30)
+    fun clearBullishTrendSignalsWithTwentyFourCandles() {
+        val closes = bullishSeries(24)
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("UP", result.signal)
-        assertTrue(result.strengthScore >= 80)
+        assertTrue(result.strengthScore >= StrategyEngine.ENTRY_SCORE_FLOOR)
         assertTrue(result.reason.contains("ADX="))
-        assertTrue(result.reason.contains("التأكيدات"))
+        assertTrue(result.reason.contains("أدلة الاتجاه"))
     }
 
     @Test
-    fun clearBearishTrendCanSignalWithThirtyClosedCandles() {
-        val closes = bullishSeries(30).map { 250.0 - it }
+    fun clearBearishTrendSignalsWithTwentyFourCandles() {
+        val closes = bullishSeries(24).map { 250.0 - it }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("DOWN", result.signal)
-        assertTrue(result.strengthScore >= 80)
+        assertTrue(result.strengthScore >= StrategyEngine.ENTRY_SCORE_FLOOR)
     }
 
     @Test
-    fun longerBullishTrendStillPassesStrictCoreFilters() {
+    fun longerBullishTrendStillSignals() {
         val closes = bullishSeries(60)
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("UP", result.signal)
-        assertTrue(result.strengthScore >= 80)
+        assertTrue(result.strengthScore >= 82)
     }
 
     @Test
-    fun longerBearishTrendStillPassesStrictCoreFilters() {
+    fun longerBearishTrendStillSignals() {
         val closes = bullishSeries(60).map { 250.0 - it }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("DOWN", result.signal)
-        assertTrue(result.strengthScore >= 80)
+        assertTrue(result.strengthScore >= 82)
     }
 
     @Test
-    fun threeAlignedVotesCanStillPassWithOneOppositeCandleVote() {
+    fun oneOppositeColorCandleDoesNotAutomaticallyCancelTheTrend() {
         val closes = bullishSeries(60)
         val bars = candles(closes).toMutableList()
         val last = bars.last()
@@ -78,80 +81,30 @@ class StrategyEngineTest {
     }
 
     @Test
-    fun bearishEmaDirectionRemainsMandatoryWithBullishLastCandle() {
-        val closes = bullishSeries(60).map { 250.0 - it }
-        val bars = candles(closes).toMutableList()
-        val last = bars.last()
-        bars[bars.lastIndex] = last.copy(
-            open = last.close - 0.25,
-            high = last.close + 0.10,
-            low = last.close - 0.35,
-            bullish = true
-        )
-
-        val result = StrategyEngine.evaluate(closes, bars)
-
-        assertEquals("DOWN", result.signal)
-    }
-
-    @Test
-    fun emaDirectionCannotBeBypassedByOtherBullishVotes() {
-        val closes = (0 until 59).map { index -> 110.0 - index * 0.1 } + 105.7
-        val bars = candles(closes).toMutableList()
-        val last = bars.last()
-        bars[bars.lastIndex] = last.copy(
-            open = last.close - 0.8,
-            high = last.close + 0.1,
-            low = last.close - 0.9,
-            bullish = true
-        )
-
-        val result = StrategyEngine.evaluate(closes, bars)
-
-        assertTrue(result.signal != "UP")
-    }
-
-    @Test
-    fun twoOfFourVotesNeverCreateAnEntry() {
-        val closes = (0 until 59).map { index -> 100.0 + index * 0.1 } + 105.0
-        val bars = candles(closes).toMutableList()
-        val last = bars.last()
-        bars[bars.lastIndex] = last.copy(
-            open = last.close + 0.8,
-            high = last.close + 0.9,
-            low = last.close - 0.1,
-            bullish = false
-        )
-
-        val result = StrategyEngine.evaluate(closes, bars)
-
-        assertEquals("WAIT", result.signal)
-    }
-
-    @Test
-    fun sidewaysMarketFailsMandatoryTrendStrengthFilters() {
+    fun strongSidewaysCompressionRemainsWait() {
         val closes = (0 until 60).map { 100.0 + sin(it * 0.9) * 0.08 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("WAIT", result.signal)
-        assertTrue(result.reason.contains("ADX") || result.reason.contains("3/4"))
+        assertTrue(result.reason.contains("عرضي") || result.reason.contains("تأكيد"))
     }
 
     @Test
-    fun noisyMixedMarketDoesNotForceAnEntry() {
+    fun noisyMixedMarketDoesNotForceADirection() {
         val closes = (0 until 60).map { 100.0 + it * 0.015 + sin(it * 0.8) * 0.55 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("WAIT", result.signal)
+        assertTrue(result.reason.contains("الزخم") || result.reason.contains("تأكيد"))
     }
 
     @Test
-    fun overextendedTrendIsRejectedInsteadOfChasing() {
+    fun exhaustedMomentumIsRejectedInsteadOfChased() {
         val closes = (0 until 60).map { 100.0 + it * 0.18 + sin(it * 0.4) * 0.12 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("WAIT", result.signal)
-        assertTrue(result.reason.contains("التأكيدات") || result.reason.contains("RSI") || result.reason.contains("ممتد"))
+        assertTrue(result.reason.contains("RSI") || result.reason.contains("متأخر"))
     }
 
     @Test
