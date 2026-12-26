@@ -81,30 +81,30 @@ class StrategyEngineTest {
     }
 
     @Test
-    fun strongSidewaysCompressionRemainsWait() {
+    fun validSidewaysCompressionStillReturnsTheStrongestDirection() {
         val closes = (0 until 60).map { 100.0 + sin(it * 0.9) * 0.08 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
-        assertEquals("WAIT", result.signal)
-        assertTrue(result.reason.contains("عرضي") || result.reason.contains("تأكيد"))
+        assertTrue(result.signal == "UP" || result.signal == "DOWN")
+        assertTrue(result.reason.contains("توافق فني"))
     }
 
     @Test
-    fun noisyMixedMarketDoesNotForceADirection() {
+    fun noisyMixedMarketReturnsDirectionWithConfluenceScore() {
         val closes = (0 until 60).map { 100.0 + it * 0.015 + sin(it * 0.8) * 0.55 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
-        assertEquals("WAIT", result.signal)
-        assertTrue(result.reason.contains("الزخم") || result.reason.contains("تأكيد"))
+        assertTrue(result.signal == "UP" || result.signal == "DOWN")
+        assertTrue(result.strengthScore in 35..96)
     }
 
     @Test
-    fun exhaustedMomentumIsRejectedInsteadOfChased() {
+    fun exhaustedMomentumRemainsDirectionalButReceivesRiskPenalty() {
         val closes = (0 until 60).map { 100.0 + it * 0.18 + sin(it * 0.4) * 0.12 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
-        assertEquals("WAIT", result.signal)
-        assertTrue(result.reason.contains("RSI") || result.reason.contains("متأخر"))
+        assertEquals("UP", result.signal)
+        assertTrue(result.reason.contains("RSI متطرف") || result.reason.contains("ممتد"))
     }
 
     @Test
