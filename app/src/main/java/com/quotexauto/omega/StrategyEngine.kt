@@ -87,12 +87,24 @@ object StrategyEngine {
             else -> "لم تتطابق إشارات EMA وRSI والشمعة."
         }
 
-        val partialScore = when {
-            upTrend -> (currentRsi - 50.0).coerceIn(0.0, 24.0).toInt()
-            downTrend -> (50.0 - currentRsi).coerceIn(0.0, 24.0).toInt()
-            else -> 0
-        }
-        return wait(reason, partialScore)
+        // A confluence meter (not a probability): 25 EMA direction, 20 price location,
+        // 20 RSI zone, 15 candle agreement and 5 optional MACD support.
+        // The meter is capped below 70 while no entry signal is present.
+        val upConfluence =
+            (if (ema9[last] > ema21[last]) 25 else 0) +
+            (if (current.close > ema9[last]) 20 else 0) +
+            (if (currentRsi in 50.0..75.0) 20 else 0) +
+            (if (current.bullish) 15 else 0) +
+            (if (histogram > 0.0) 5 else 0)
+
+        val downConfluence =
+            (if (ema9[last] < ema21[last]) 25 else 0) +
+            (if (current.close < ema9[last]) 20 else 0) +
+            (if (currentRsi in 25.0..50.0) 20 else 0) +
+            (if (!current.bullish) 15 else 0) +
+            (if (histogram < 0.0) 5 else 0)
+
+        return wait(reason, max(upConfluence, downConfluence).coerceAtMost(69))
     }
 
     private fun signalStrength(
