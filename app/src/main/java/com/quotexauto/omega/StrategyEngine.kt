@@ -64,6 +64,10 @@ object StrategyEngine {
         val recentMomentum = closes[last] - closes[last - 3]
         val histogram = macd[last]
         val currentRsi = rsi[last]
+        val averageMove = closes.zipWithNext().takeLast(20)
+            .map { abs(it.second - it.first) }.average().coerceAtLeast(0.01)
+        val emaGapRatio = abs(emaSpread) / averageMove
+        val emaSlopeRatio = abs(emaSlope) / averageMove
 
         val emaUp = emaSpread > EPSILON
         val emaDown = emaSpread < -EPSILON
@@ -81,8 +85,8 @@ object StrategyEngine {
         val strictDown = emaDown && downVotes >= 3 && downVotes > upVotes
 
         // Secondary confirmations strengthen (but never block) the strict core.
-        val ema50Up = ema50?.let { ema21[last] > it[last] } ?: (emaSlope > EPSILON)
-        val ema50Down = ema50?.let { ema21[last] < it[last] } ?: (emaSlope < -EPSILON)
+        val ema50Up = ema50?.let { ema21[last] > it[last] } ?: false
+        val ema50Down = ema50?.let { ema21[last] < it[last] } ?: false
         val slopeUp = emaSlope > EPSILON
         val slopeDown = emaSlope < -EPSILON
         val macdUp = histogram > EPSILON
@@ -115,25 +119,34 @@ object StrategyEngine {
             listOf(ema50Down, slopeDown, macdDown, momentumDown).count { it }
         }
         val fourthVote = chosenVotes == 4
+        val strongEmaStructure = emaGapRatio >= 0.45 && emaSlopeRatio >= 0.45
+        val highQualityEntry = strictCore && strongEmaStructure && secondaryVotes >= 2
 
-        // Scores above 80 are reserved for the original EMA-required 3-of-4 setup.
-        // Secondary checks raise confidence; a fallback bias is visibly below 80.
-        val score = if (strictCore) {
-            (81 + (if (fourthVote) 3 else 0) + secondaryVotes * 3 +
+        // Scores above 80 require the EMA-mandatory 3-of-4 rule plus a meaningful
+        // EMA spread/slope and at least two independent secondary confirmations.
+        // Valid but weaker conditions still produce a directional bias below 80.
+        val score = if (highQualityEntry) {
+            (81 + (if (fourthVote) 3 else 0) + secondaryVotes * 2 +
                 (abs(currentRsi - 50.0) / 10.0).toInt().coerceIn(0, 2))
                 .coerceIn(81, 95)
         } else {
-            (55 + chosenVotes * 5 + secondaryVotes * 2).coerceIn(50, 79)
+            (55 + chosenVotes * 5 + secondaryVotes * 2 +
+                (if (strictCore && strongEmaStructure) 3 else 0))
+                .coerceIn(50, 79)
         }
 
         val direction = if (directionUp) "UP" else "DOWN"
         val arabicDirection = if (directionUp) "صعود" else "هبوط"
         val voteText = "$chosenVotes/4"
         val quality = when {
-            strictCore && secondaryVotes >= 3 ->
-                "شروط الدخول الأساسية متحققة مع تأكيدات إضافية قوية"
+            highQualityEntry && secondaryVotes >= 3 ->
+                "EMA متباعد ومائل بقوة؛ شرط 3 من 4 وتأكيدات إضافية متحققة"
+            highQualityEntry ->
+                "شرط 3 من 4 واتجاه EMA متحققان مع تأكيدين إضافيين"
+            strictCore && !strongEmaStructure ->
+                "شرط 3 من 4 متحقق لكن قوة اتجاه EMA غير كافية لدرجة 80+"
             strictCore ->
-                "شروط الدخول الأساسية متحققة؛ التأكيدات الإضافية متوسطة"
+                "شرط 3 من 4 متحقق لكن التأكيدات الإضافية غير كافية لدرجة 80+"
             emaUp || emaDown ->
                 "ميل EMA موجود لكن شرط 3 من 4 غير مكتمل؛ هذه قراءة اتجاهية وليست دخولًا عالي الجودة"
             else ->
