@@ -17,12 +17,20 @@ class StrategyEngineTest {
     }
 
     @Test
-    fun requiresTwentyFourValidCandles() {
-        val closes = (0 until 23).map { 100.0 + it * 0.1 }
+    fun requiresTwentyValidCandles() {
+        val closes = (0 until 19).map { 100.0 + it * 0.1 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("WAIT", result.signal)
-        assertTrue(result.reason.contains("24"))
+        assertTrue(result.reason.contains("20"))
+    }
+
+    @Test
+    fun twentyValidCandlesAreEnoughForAnInitialDirection() {
+        val closes = bullishSeries(20)
+        val result = StrategyEngine.evaluate(closes, candles(closes))
+
+        assertTrue(result.signal == "UP" || result.signal == "DOWN")
     }
 
     @Test
