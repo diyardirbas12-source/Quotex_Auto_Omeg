@@ -11,117 +11,135 @@ data class StrategyResult(
 )
 
 /**
- * Hybrid precision model:
- * 1) Preserve the previous v1.7 EMA9/21 + 3-of-4 confirmation as the preferred setup.
- * 2) When that strict setup is absent but at least 30 valid candles exist, provide the
- *    stronger directional bias from a multi-factor vote instead of remaining in WAIT.
- * 3) Report indicator confluence separately from measured win rate.
+ * Precision-first M1 strategy.
  *
- * Inputs are reconstructed from chart pixels, not official broker OHLC quotes.
+ * The entry condition preserves v1.7 exactly:
+ * - EMA9/EMA21 direction is mandatory.
+ * - At least 3 of 4 votes must align: EMA direction, close vs EMA9, RSI(14) vs 50,
+ *   and the latest candle body.
+ *
+ * EMA50, EMA21 slope, MACD and 3-candle momentum strengthen the confluence score;
+ * they do not veto a valid 3-of-4 entry. If valid candle data exists but the strict
+ * 3-of-4 setup is absent, the engine still reports the EMA-led directional bias
+ * with a score below 80 instead of remaining in WAIT.
+ *
+ * Scores are technical-condition confluence, never win probability or accuracy.
  */
 object StrategyEngine {
-    const val SIMPLE_MOMENTUM = "EMA 9/21 precision + multi-factor fallback M1"
+    const val SIMPLE_MOMENTUM = "EMA 9/21 · 3/4 + EMA50/RSI/MACD M1"
 
     private const val MIN_CANDLES = 30
     private const val RSI_PERIOD = 14
+    private const val EPSILON = 1e-9
 
     fun evaluate(closes: List<Double>, candles: List<VisualCandle>): StrategyResult {
         if (closes.size < MIN_CANDLES) {
             return wait("يلزم 30 شمعة صالحة على الأقل؛ المتوفر ${closes.size}.", 0)
         }
+
+        val bars = candles.takeLast(closes.size)
         if (closes.any { !it.isFinite() } ||
-            candles.size < closes.size ||
-            candles.takeLast(closes.size).any {
+            bars.size != closes.size ||
+            bars.any {
                 !it.open.isFinite() || !it.high.isFinite() ||
                     !it.low.isFinite() || !it.close.isFinite() ||
-                    it.high < it.low
+                    it.high < it.low ||
+                    it.high + EPSILON < max(it.open, it.close) ||
+                    it.low - EPSILON > minOf(it.open, it.close)
             }
         ) {
-            return wait("بيانات الشموع المرئية غير مكتملة أو غير صالحة؛ تعذّر تحديد الاتجاه.", 0)
+            return wait("بيانات الشموع المرئية غير مكتملة أو غير صالحة؛ تعذّر الحساب.", 0)
         }
 
-        val values = closes
-        val bars = candles.takeLast(values.size)
-        val ema9 = ema(values, 9)
-        val ema21 = ema(values, 21)
-        val ema50 = if (values.size >= 50) ema(values, 50) else null
-        val rsi = rsiSeries(values, RSI_PERIOD)
-        val macd = macdHistogram(values)
+        val ema9 = ema(closes, 9)
+        val ema21 = ema(closes, 21)
+        val ema50 = if (closes.size >= 50) ema(closes, 50) else null
+        val rsi = rsiSeries(closes, RSI_PERIOD)
+        val macd = macdHistogram(closes)
 
-        val last = values.lastIndex
+        val last = closes.lastIndex
         val current = bars[last]
-        val currentRsi = rsi[last]
+        val emaSpread = ema9[last] - ema21[last]
+        val emaSlope = ema21[last] - ema21[(last - 4).coerceAtLeast(0)]
+        val recentMomentum = closes[last] - closes[last - 3]
         val histogram = macd[last]
-        val emaBullish = ema9[last] > ema21[last]
-        val emaBearish = ema9[last] < ema21[last]
-        val priceAboveFast = current.close > ema9[last]
-        val priceBelowFast = current.close < ema9[last]
-        val rsiBullish = currentRsi >= 50.0
-        val rsiBearish = currentRsi < 50.0
-        val macdBullish = histogram > 0.0
-        val macdBearish = histogram < 0.0
-        val momentum = values[last] - values[last - 3]
-        val slope = ema21[last] - ema21[(last - 4).coerceAtLeast(0)]
-        val mediumBullish = ema50?.let { ema21[last] > it[last] } ?: (slope > 0.0)
-        val mediumBearish = ema50?.let { ema21[last] < it[last] } ?: (slope < 0.0)
+        val currentRsi = rsi[last]
 
-        // Preferred setup from v1.7: a clear EMA9/21 trend plus three of four checks.
-        val upCoreVotes = listOf(emaBullish, priceAboveFast, rsiBullish, current.bullish).count { it }
-        val downCoreVotes = listOf(emaBearish, priceBelowFast, rsiBearish, !current.bullish).count { it }
-        val strictUp = emaBullish && upCoreVotes >= 3 && upCoreVotes > downCoreVotes
-        val strictDown = emaBearish && downCoreVotes >= 3 && downCoreVotes > upCoreVotes
+        val emaUp = emaSpread > EPSILON
+        val emaDown = emaSpread < -EPSILON
+        val priceUp = current.close > ema9[last]
+        val priceDown = current.close < ema9[last]
+        val rsiUp = currentRsi >= 50.0
+        val rsiDown = currentRsi < 50.0
+        val candleUp = current.bullish && current.close > current.open
+        val candleDown = !current.bullish && current.close < current.open
 
-        // Wider vote set is used only to select a direction when the strict setup is absent.
-        // EMA9/21 and the medium trend have extra weight to avoid following one noisy candle.
-        val upPoints =
-            (if (emaBullish) 2 else 0) +
-            (if (mediumBullish) 2 else 0) +
-            (if (slope > 0.0) 1 else 0) +
-            (if (priceAboveFast) 1 else 0) +
-            (if (rsiBullish) 1 else 0) +
-            (if (macdBullish) 1 else 0) +
-            (if (momentum > 0.0) 1 else 0) +
-            (if (current.bullish) 1 else 0)
+        // Original v1.7 four-condition vote. EMA side is mandatory, not a weighted hint.
+        val upVotes = listOf(emaUp, priceUp, rsiUp, candleUp).count { it }
+        val downVotes = listOf(emaDown, priceDown, rsiDown, candleDown).count { it }
+        val strictUp = emaUp && upVotes >= 3 && upVotes > downVotes
+        val strictDown = emaDown && downVotes >= 3 && downVotes > upVotes
 
-        val downPoints =
-            (if (emaBearish) 2 else 0) +
-            (if (mediumBearish) 2 else 0) +
-            (if (slope < 0.0) 1 else 0) +
-            (if (priceBelowFast) 1 else 0) +
-            (if (rsiBearish) 1 else 0) +
-            (if (macdBearish) 1 else 0) +
-            (if (momentum < 0.0) 1 else 0) +
-            (if (!current.bullish) 1 else 0)
+        // Secondary confirmations strengthen (but never block) the strict core.
+        val ema50Up = ema50?.let { ema21[last] > it[last] } ?: (emaSlope > EPSILON)
+        val ema50Down = ema50?.let { ema21[last] < it[last] } ?: (emaSlope < -EPSILON)
+        val slopeUp = emaSlope > EPSILON
+        val slopeDown = emaSlope < -EPSILON
+        val macdUp = histogram > EPSILON
+        val macdDown = histogram < -EPSILON
+        val momentumUp = recentMomentum > EPSILON
+        val momentumDown = recentMomentum < -EPSILON
 
-        val isUp = when {
+        // No WAIT for valid data: retain EMA9/21 direction. Only a genuinely flat
+        // EMA cross uses EMA21 slope, then EMA50, then recent price movement as a tie-break.
+        val directionUp = when {
             strictUp -> true
             strictDown -> false
-            upPoints != downPoints -> upPoints > downPoints
-            slope != 0.0 -> slope > 0.0
-            momentum != 0.0 -> momentum > 0.0
-            else -> current.close >= current.open
+            emaUp -> true
+            emaDown -> false
+            slopeUp -> true
+            slopeDown -> false
+            ema50Up && !ema50Down -> true
+            ema50Down && !ema50Up -> false
+            recentMomentum > EPSILON -> true
+            recentMomentum < -EPSILON -> false
+            closes[last] >= closes[last - 1] -> true
+            else -> false
         }
 
-        val chosenPoints = if (isUp) upPoints else downPoints
-        val opposingPoints = if (isUp) downPoints else upPoints
-        val score = (50 + chosenPoints * 5 - opposingPoints * 2)
-            .coerceIn(50, 95)
+        val chosenVotes = if (directionUp) upVotes else downVotes
+        val strictCore = if (directionUp) strictUp else strictDown
+        val secondaryVotes = if (directionUp) {
+            listOf(ema50Up, slopeUp, macdUp, momentumUp).count { it }
+        } else {
+            listOf(ema50Down, slopeDown, macdDown, momentumDown).count { it }
+        }
+        val fourthVote = chosenVotes == 4
 
-        val strictCore = if (isUp) strictUp else strictDown
-        val trendAligned = if (isUp) mediumBullish && slope > 0.0 else mediumBearish && slope < 0.0
-        val momentumAligned = if (isUp) macdBullish && momentum > 0.0 else macdBearish && momentum < 0.0
+        // Scores above 80 are reserved for the original EMA-required 3-of-4 setup.
+        // Secondary checks raise confidence; a fallback bias is visibly below 80.
+        val score = if (strictCore) {
+            (81 + (if (fourthVote) 3 else 0) + secondaryVotes * 3 +
+                (abs(currentRsi - 50.0) / 10.0).toInt().coerceIn(0, 2))
+                .coerceIn(81, 95)
+        } else {
+            (55 + chosenVotes * 5 + secondaryVotes * 2).coerceIn(50, 79)
+        }
+
+        val direction = if (directionUp) "UP" else "DOWN"
+        val arabicDirection = if (directionUp) "صعود" else "هبوط"
+        val voteText = "$chosenVotes/4"
         val quality = when {
-            strictCore && trendAligned && momentumAligned && score >= 80 ->
-                "نموذج الدخول الأساسي مكتمل وتوافق المؤشرات ${score}/100"
-            strictCore && score >= 80 ->
-                "نموذج EMA/RSI مكتمل؛ تأكيد الاتجاه المتوسط أو الزخم غير كامل، التوافق ${score}/100"
-            strictCore -> "شروط EMA/RSI مكتملة لكن قوة التوافق ${score}/100"
-            score >= 80 -> "الاتجاه المرجح مدعوم بتوافق مرتفع نسبيًا ${score}/100"
-            else -> "الاتجاه المرجح أضعف من مستوى التوافق 80/100؛ لا تعتبره إشارة عالية الجودة"
+            strictCore && secondaryVotes >= 3 ->
+                "شروط الدخول الأساسية متحققة مع تأكيدات إضافية قوية"
+            strictCore ->
+                "شروط الدخول الأساسية متحققة؛ التأكيدات الإضافية متوسطة"
+            emaUp || emaDown ->
+                "ميل EMA موجود لكن شرط 3 من 4 غير مكتمل؛ هذه قراءة اتجاهية وليست دخولًا عالي الجودة"
+            else ->
+                "اتجاه EMA متعادل؛ استُخدم ميل EMA21/الاتجاه السعري ككاسر تعادل، والإشارة ضعيفة"
         }
-        val direction = if (isUp) "UP" else "DOWN"
-        val arabicDirection = if (isUp) "صعود" else "هبوط"
-        val reason = "$direction: ميل $arabicDirection من EMA9/21 والاتجاه المتوسط وRSI وMACD وزخم 3 شموع. $quality. الرقم توافق مؤشرات وليس نسبة نجاح."
+        val reason = "$direction: اتجاه EMA ${if (emaUp) "صاعد" else if (emaDown) "هابط" else "متعادل"}، توافق الشروط $voteText. $quality. التوافق $score/100 وليس نسبة نجاح."
 
         return StrategyResult(direction, SIMPLE_MOMENTUM, reason, score)
     }
