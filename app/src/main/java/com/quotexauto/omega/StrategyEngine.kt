@@ -18,7 +18,7 @@ data class StrategyResult(
  *
  * It emits UP or DOWN whenever at least three valid closed candles are available.
  * A short-history mode estimates volatility and directional pressure without
- * pretending that ADX/RSI are fully warmed up. WAIT is reserved for unreadable
+ * pretending that ADX/RSI are fully warmed up. SCAN is reserved for unreadable
  * or internally inconsistent chart data. Scores measure indicator agreement,
  * not win probability.
  */
@@ -208,7 +208,7 @@ object StrategyEngine {
     }
 
     private fun wait(reason: String, strength: Int) =
-        StrategyResult("WAIT", SIMPLE_MOMENTUM, reason, strength.coerceIn(0, ENTRY_SCORE_FLOOR - 1))
+        StrategyResult("SCAN", SIMPLE_MOMENTUM, reason, strength.coerceIn(0, ENTRY_SCORE_FLOOR - 1))
 
     private fun recentBodySequence(bars: List<VisualCandle>): Double {
         val recent = bars.takeLast(4)
