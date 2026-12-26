@@ -111,7 +111,7 @@ class FloatingSignalService : Service() {
         entryEpochMillis = signal.entryEpochMillis
         if (panel == null) createPanel()
 
-        detailText?.text = "${signal.pair}   ·   ${signal.timeframe}\n${signal.direction}   ·   ENTRY ${signal.entryTime}"
+        detailText?.text = "${signal.pair}   ·   ${signal.timeframe}\n${signal.direction}   ·   ENTRY ${signal.entryTime}" + (signal.payout?.let { "\nPAYOUT $it" } ?: "")
         updateCountdown()
         if (panel?.parent == null) {
             try {
