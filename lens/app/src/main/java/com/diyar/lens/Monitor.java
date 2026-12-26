@@ -203,13 +203,13 @@ public class Monitor extends Service {
 
             android.content.SharedPreferences p=getSharedPreferences("bounds",0);
             // Safety migration for old installations if Main has not migrated settings yet.
-            if(p.getInt("crop_profile_version",0)<2) {
+            if(p.getInt("crop_profile_version",0)<3) {
                 boolean portrait=image.getHeight()>=image.getWidth();
-                p.edit().putInt("l",portrait?8:5).putInt("t",portrait?25:10)
-                    .putInt("r",portrait?92:95).putInt("b",portrait?69:90)
-                    .putInt("crop_profile_version",2).apply();
+                p.edit().putInt("l",portrait?11:5).putInt("t",portrait?14:10)
+                    .putInt("r",portrait?87:95).putInt("b",portrait?67:90)
+                    .putInt("crop_profile_version",3).apply();
             }
-            int l=p.getInt("l",8),t=p.getInt("t",25),r=p.getInt("r",92),b=p.getInt("b",69);
+            int l=p.getInt("l",11),t=p.getInt("t",14),r=p.getInt("r",87),b=p.getInt("b",67);
             int x0=image.getWidth()*l/100;
             int y0=image.getHeight()*t/100;
             int x1=image.getWidth()*r/100;
