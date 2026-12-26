@@ -46,6 +46,28 @@ class SignalConsensusGateTest {
         assertEquals(true, confirmed?.reason?.contains("متوسط القوة 84/100"))
     }
 
+    @Test
+    fun fiveFrameGateRequiresThreeStrongMatchingReads() {
+        val gate = SignalConsensusGate(windowSize = 5, requiredMatches = 3, minimumScore = 55)
+        assertNull(gate.observe(decision("UP", 72)))
+        assertNull(gate.observe(decision("UP", 75)))
+        assertNotNull(gate.observe(decision("UP", 77)))
+    }
+
+    @Test
+    fun deadlineFallbackChoosesTheMajorityAndPenalizesSparseEvidence() {
+        val gate = SignalConsensusGate(windowSize = 5, requiredMatches = 3, minimumScore = 55)
+        gate.observe(decision("UP", 80))
+        gate.observe(decision("DOWN", 78))
+        gate.observe(decision("UP", 76))
+        val fallback = gate.bestAvailable()
+
+        assertNotNull(fallback)
+        assertEquals("UP", fallback?.signal)
+        assertTrue(fallback!!.strengthScore < 80)
+        assertTrue(fallback.reason.contains("أغلبية UP"))
+    }
+
     private fun decision(signal: String, score: Int) = IndicatorDecision(
         signal = signal,
         rsi = 60.0,
