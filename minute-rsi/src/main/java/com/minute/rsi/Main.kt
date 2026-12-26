@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -21,21 +22,16 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.TreeMap
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 class Main : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
-    private val streamWorker = Executors.newSingleThreadExecutor()
-    private val streamRunning = AtomicBoolean(false)
-    @Volatile private var streamClient: OtcStreamClient? = null
+
+    @Volatile private var dailyQuotaText = "الحصة اليومية: لم يتم جلب بيانات بعد"
 
     private lateinit var apiKey: EditText
     private lateinit var symbol: EditText
     private lateinit var fetchButton: Button
-    private lateinit var startStreamButton: Button
-    private lateinit var stopStreamButton: Button
     private lateinit var backtestButton: Button
     private lateinit var status: TextView
     private lateinit var signal: TextView
@@ -44,17 +40,18 @@ class Main : Activity() {
     private lateinit var levels: TextView
     private lateinit var feedInfo: TextView
     private lateinit var liveInfo: TextView
+    private lateinit var quotaInfo: TextView
     private lateinit var backtestInfo: TextView
 
-    private val page = Color.rgb(8, 14, 27)
-    private val panel = Color.rgb(16, 26, 45)
-    private val border = Color.rgb(36, 53, 78)
-    private val white = Color.rgb(236, 243, 252)
-    private val muted = Color.rgb(147, 164, 187)
-    private val blue = Color.rgb(52, 177, 238)
-    private val green = Color.rgb(40, 190, 130)
-    private val red = Color.rgb(238, 92, 105)
-    private val amber = Color.rgb(236, 176, 73)
+    private val page = Color.rgb(7, 13, 24)
+    private val panel = Color.rgb(16, 27, 44)
+    private val border = Color.rgb(39, 58, 82)
+    private val white = Color.rgb(237, 244, 252)
+    private val muted = Color.rgb(151, 169, 193)
+    private val blue = Color.rgb(74, 173, 255)
+    private val green = Color.rgb(48, 211, 160)
+    private val red = Color.rgb(255, 105, 119)
+    private val amber = Color.rgb(255, 195, 92)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,117 +60,157 @@ class Main : Activity() {
 
     private fun buildScreen() {
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(page)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(11, 25, 42), page, Color.rgb(5, 10, 19))
+            )
             isFillViewport = true
+            clipToPadding = false
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(18), dp(22), dp(18), dp(28))
+            setPadding(dp(18), dp(22), dp(18), dp(30))
         }
         scroll.addView(root)
         setContentView(scroll)
 
-        val heading = TextView(this).apply {
-            text = "QUOTEX  •  M1 ANALYZER  1.2"
-            textSize = 21f
-            setTextColor(white)
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        root.addView(heading)
-        addText(root, "محلل شموع الدقيقة — بث حي واختبار تاريخي", 14f, muted, false, 5)
-        addText(root, "قراءة أسعار فقط؛ لا يتصل بحساب Quotex ولا ينفذ صفقات.", 12f, amber, false, 14)
+        val titleBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        addText(titleBlock, "MINUTE RSI", 24f, white, true, 2)
+        addText(titleBlock, "محلل شموع Quotex — إطار الدقيقة", 13f, muted, false, 0)
+        header.addView(titleBlock, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-        val connection = card("مصدر البيانات")
+        val freeBadge = TextView(this).apply {
+            text = "مجاني"
+            textSize = 12f
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setTextColor(green)
+            gravity = Gravity.CENTER
+            background = rounded(Color.rgb(15, 56, 47), Color.rgb(35, 112, 91), 30)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        header.addView(freeBadge)
+        root.addView(header)
+        addGap(root, 9)
+        addText(root, "تحليل محلي بعد إغلاق الشمعة، دون تنفيذ صفقات أو الاتصال بحساب الوسيط.", 12f, amber, false, 15)
+
+        val connection = card("مصدر بيانات مجاني")
         root.addView(connection)
-        addText(connection, "OTCharts مصدر مستقل غير رسمي. لا تدخل كلمة مرور Quotex أو بيانات جلسة الوسيط.", 13f, muted, false, 8)
+        addText(
+            connection,
+            "المصدر: OTCFeed المستقل. لا يوجد API رسمي عام من Quotex. لا تدخل كلمة مرور Quotex أو بيانات الجلسة.",
+            12f, muted, false, 9
+        )
 
         apiKey = EditText(this).apply {
-            hint = "مفتاح OTCharts (Bearer API key)"
+            hint = "مفتاح OTCFeed المجاني (يبدأ بـ otcf_)"
             setHintTextColor(muted)
             setTextColor(white)
             textSize = 14f
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             isSingleLine = true
             isSaveEnabled = false
-            background = rounded(Color.rgb(10, 18, 32), border, 12)
-            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = rounded(Color.rgb(9, 18, 31), border, 15)
+            setPadding(dp(15), dp(13), dp(15), dp(13))
         }
         connection.addView(apiKey, matchWrap())
-        addGap(connection, 9)
+        addGap(connection, 8)
+
+        val keyButton = actionButton("إنشاء مفتاح مجاني — دون بطاقة", blue)
+        connection.addView(keyButton, matchWrap())
+        keyButton.setOnClickListener {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://otcfeed.com/signup")))
+        }
+        addGap(connection, 10)
 
         symbol = EditText(this).apply {
             setText("EURUSD_otc")
-            hint = "رمز الزوج كما يظهر في فهرس Quotex"
+            hint = "رمز زوج Quotex مثل EURUSD_otc"
             setHintTextColor(muted)
             setTextColor(white)
             textSize = 15f
             isSingleLine = true
-            background = rounded(Color.rgb(10, 18, 32), border, 12)
-            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = rounded(Color.rgb(9, 18, 31), border, 15)
+            setPadding(dp(15), dp(13), dp(15), dp(13))
         }
         connection.addView(symbol, matchWrap())
         addGap(connection, 10)
 
-        fetchButton = actionButton("جلب 120 شمعة مغلقة وتحليلها", blue)
+        fetchButton = actionButton("تحديث الشموع وتحليل آخر إغلاق", green)
         connection.addView(fetchButton, matchWrap())
         fetchButton.setOnClickListener { fetchAndAnalyze() }
-        addGap(connection, 8)
-
-        startStreamButton = actionButton("بدء البث اللحظي", green)
-        connection.addView(startStreamButton, matchWrap())
-        startStreamButton.setOnClickListener { startLiveStream() }
-        addGap(connection, 6)
-
-        stopStreamButton = actionButton("إيقاف البث", red)
-        stopStreamButton.isEnabled = false
-        connection.addView(stopStreamButton, matchWrap())
-        stopStreamButton.setOnClickListener { stopLiveStream() }
 
         addText(
             connection,
-            "البث عبر SSE ويتطلب خطة OTCharts مدفوعة. المفتاح المجاني لا يتيح البث. أبقِ التطبيق مفتوحًا أثناء البث؛ إغلاقه يوقف الاتصال.",
-            11f, muted, false, 0
+            "حدود الخطة المجانية: 5 أزواج مختلفة يومياً، 50 طلباً يومياً، وسجل حتى 3 أيام. لا يوجد بث لحظي مستمر في الخطة المجانية؛ التحديث يتم عند الضغط فقط.",
+            11f, amber, false, 0
         )
 
         val signalCard = card("قرار التحليل")
         root.addView(signalCard)
-        signal = addText(signalCard, "WAIT  |  انتظار البيانات", 26f, amber, true, 4)
-        reason = addText(signalCard, "يتم إصدار الاتجاه بعد إغلاق الشمعة فقط، وليس أثناء تكوّنها.", 13f, muted, false, 10)
+        signal = addText(signalCard, "WAIT  |  بانتظار البيانات", 27f, amber, true, 5)
+        reason = addText(
+            signalCard,
+            "لا يصدر الاتجاه إلا بعد إغلاق شمعة الدقيقة واجتياز فحوص جودة البيانات.",
+            13f, muted, false, 0
+        )
 
         val metricsCard = card("المؤشرات الفنية")
         root.addView(metricsCard)
-        metrics = addText(metricsCard, "RSI 14: —\nEMA 9: —\nEMA 21: —\nMACD Histogram: —\nATR 14: —", 14f, white, false, 0)
+        metrics = addText(
+            metricsCard,
+            "RSI 14: —\nEMA 9: —\nEMA 21: —\nMACD Histogram: —\nATR 14: —",
+            14f, white, false, 0
+        )
 
         val levelsCard = card("مستويات السوق")
         root.addView(levelsCard)
-        levels = addText(levelsCard, "الدعم: —\nالمقاومة: —\nآخر إغلاق: —", 14f, white, false, 0)
+        levels = addText(
+            levelsCard,
+            "الدعم: —\nالمقاومة: —\nآخر إغلاق: —",
+            14f, white, false, 0
+        )
 
-        val feedCard = card("حالة البث وسلامة البيانات")
+        val feedCard = card("حداثة البيانات والحصة المجانية")
         root.addView(feedCard)
-        status = addText(feedCard, "الحالة: لم يتم الاتصال بعد.", 13f, muted, false, 4)
-        liveInfo = addText(feedCard, "السعر اللحظي: —\nالشمعة الحالية: —", 12f, muted, false, 4)
-        feedInfo = addText(feedCard, "الشموع المغلقة: —\nآخر إغلاق شمعة: —", 12f, muted, false, 0)
+        status = addText(feedCard, "الحالة: لم يتم الاتصال بعد.", 13f, muted, false, 5)
+        liveInfo = addText(feedCard, "حداثة آخر شمعة مغلقة: —", 12f, muted, false, 5)
+        feedInfo = addText(feedCard, "الشموع المغلقة المستخدمة: —", 12f, muted, false, 5)
+        quotaInfo = addText(feedCard, dailyQuotaText, 12f, blue, true, 0)
 
         val backtestCard = card("الاختبار التاريخي — 650 فرصة")
         root.addView(backtestCard)
-        backtestButton = actionButton("تحميل التاريخ واختبار 650 فرصة", blue)
+        addText(
+            backtestCard,
+            "يستخدم سجل الثلاثة أيام المتاح مجاناً. يلزم 710 شموع دقيقة متصلة: 60 للتهيئة و650 فرصة للاختبار.",
+            12f, muted, false, 9
+        )
+        backtestButton = actionButton("تشغيل اختبار 650 فرصة", blue)
         backtestCard.addView(backtestButton, matchWrap())
         backtestButton.setOnClickListener { runHistoricalBacktest() }
         addGap(backtestCard, 8)
-        backtestInfo = addText(
-            backtestCard,
-            "لم يُجرَ الاختبار بعد. يتطلب 710 شموع دقيقة متصلة: 60 شمعة تهيئة + 650 فرصة مستقبلية.",
-            12f, muted, false, 0
-        )
+        backtestInfo = addText(backtestCard, "لم يُجرَ الاختبار بعد.", 12f, muted, false, 0)
 
-        val note = card("حدود ودقة الاختبار")
+        val note = card("ملاحظات مهمة")
         root.addView(note)
         addText(
             note,
-            "الاختبار يحاكي اتجاه إغلاق الشمعة التالية بعد إغلاق الحالية؛ لا يحاكي سعر تنفيذ الصفقة أو السبريد أو تغيّر العائد الفعلي. عائد 80% المستخدم افتراض حسابي فقط. الاختبار ليس تدريبًا آليًا ولا يضمن نتائج مستقبلية. بيانات Quotex المجانية لا تتجاوز آخر 360 شمعة ولا تتيح التاريخ الأقدم؛ يلزم اشتراك يدعم الأرشيف لإتمام 650 فرصة.",
+            "الخطة المجانية لا تسمح بالبث المستمر؛ لذلك لا يعرض هذا الإصدار إشارات متصلة كل دقيقة. الاختبار يقيس إغلاق الشمعة التالية تاريخياً، ولا يحاكي سعر التنفيذ أو السبريد أو العائد المتغير. نسبة 80% افتراض حسابي فقط. النتائج السابقة لا تضمن الربح مستقبلاً.",
             12f, muted, false, 0
         )
+        addText(
+            root,
+            "MINUTE RSI  •  FREE DATA MODE  •  READ ONLY",
+            10f, muted, false, 0
+        ).gravity = Gravity.CENTER
     }
 
     private fun fetchAndAnalyze() {
@@ -191,7 +228,7 @@ class Main : Activity() {
 
         worker.execute {
             try {
-                val payload = requestCandles(key, pair, 120, null)
+                val payload = requestCandles(key, pair, 120)
                 val bars = closedCandles(payload)
                 requireNoGaps(payload)
                 require(bars.size >= 60) { "البيانات تحتوي على أقل من 60 شمعة مغلقة." }
@@ -215,213 +252,6 @@ class Main : Activity() {
                 }
             }
         }
-    }
-
-    private fun startLiveStream() {
-        val key = apiKey.text.toString().trim()
-        val pair = readSymbol() ?: return
-        if (key.isBlank()) {
-            showStreamStatus("أدخل مفتاح OTCharts قبل بدء البث.", red)
-            return
-        }
-        if (!streamRunning.compareAndSet(false, true)) return
-
-        startStreamButton.isEnabled = false
-        stopStreamButton.isEnabled = true
-        status.text = "الحالة: يجري تحميل شموع التهيئة ثم فتح البث."
-        status.setTextColor(blue)
-        signal.text = "WAIT  •  تهيئة البث"
-        signal.setTextColor(amber)
-        reason.text = "لا توجد إشارة حتى وصول بيانات البث والتحقق من اتصال الشموع."
-
-        streamWorker.execute {
-            try {
-                val seedPayload = requestCandles(key, pair, 120, null)
-                requireNoGaps(seedPayload)
-                val history = closedCandles(seedPayload).toMutableList()
-                require(history.size >= 60) { "لا توجد 60 شمعة مغلقة كافية لتهيئة البث." }
-                require(history.zipWithNext().all { (a, b) -> b.time - a.time == 60L }) {
-                    "شموع التهيئة متقطعة. أصلح مصدر البيانات ثم أعد المحاولة."
-                }
-
-                var currentStart: Long? = null
-                var currentOpen = 0.0
-                var currentHigh = 0.0
-                var currentLow = 0.0
-                var currentClose = 0.0
-                var gapDetected = false
-                var marketClosed = false
-
-                val client = OtcStreamClient(
-                    apiKey = key,
-                    symbol = pair,
-                    onEvent = { event, json ->
-                        when (event) {
-                            "connected" -> {
-                                val subscribed = json?.optJSONArray("symbols")
-                                val accepted = subscribed != null &&
-                                    (0 until subscribed.length()).any { subscribed.optString(it) == pair }
-                                runOnUiThread {
-                                    if (!isFinishing && !isDestroyed) {
-                                        if (accepted) showStreamStatus("البث متصل — $pair", green)
-                                        else showStreamStatus("تم فتح البث لكن الزوج غير موجود ضمن الاشتراك.", red)
-                                    }
-                                }
-                            }
-                            "closed" -> {
-                                marketClosed = true
-                                runOnUiThread {
-                                    if (!isFinishing && !isDestroyed) {
-                                        signal.text = "WAIT  •  الزوج مغلق"
-                                        signal.setTextColor(amber)
-                                        reason.text = "أبلغ مصدر البيانات أن هذا الزوج مغلق للتداول."
-                                        showStreamStatus("الزوج مغلق بحسب OTCharts.", amber)
-                                    }
-                                }
-                            }
-                            "dropped" -> {
-                                gapDetected = true
-                                runOnUiThread {
-                                    if (!isFinishing && !isDestroyed) {
-                                        signal.text = "WAIT  •  انقطاع بيانات"
-                                        signal.setTextColor(amber)
-                                        reason.text = "انقطع تدفق الزوج. أوقف البث وأعد تشغيله لتحديث شموع التهيئة."
-                                        showStreamStatus("المصدر أبلغ عن إسقاط/إعادة تشغيل تغذية الزوج.", amber)
-                                    }
-                                }
-                            }
-                            "unavailable" -> runOnUiThread {
-                                if (!isFinishing && !isDestroyed) showStreamStatus("خدمة المؤشر غير متاحة مؤقتًا؛ البث قد يستأنف.", amber)
-                            }
-                            "replaced" -> {
-                                gapDetected = true
-                                runOnUiThread {
-                                    if (!isFinishing && !isDestroyed) showStreamStatus("استُبدل اتصال البث باتصال أحدث على الحساب نفسه.", red)
-                                }
-                            }
-                            "invalid_tick" -> runOnUiThread {
-                                if (!isFinishing && !isDestroyed) showStreamStatus("وصلت قراءة سعر غير صالحة؛ تم تجاهلها.", amber)
-                            }
-                        }
-                    },
-                    onTick = tickHandler@{ tick ->
-                        if (tick.symbol != pair || marketClosed) return@tickHandler
-                        val bucket = (tick.time / 60L) * 60L
-                        val start = currentStart
-
-                        if (start == null) {
-                            val expected = history.last().time + 60L
-                            if (bucket != expected) gapDetected = true
-                            currentStart = bucket
-                            currentOpen = tick.price
-                            currentHigh = tick.price
-                            currentLow = tick.price
-                            currentClose = tick.price
-                        } else if (bucket == start) {
-                            currentHigh = maxOf(currentHigh, tick.price)
-                            currentLow = minOf(currentLow, tick.price)
-                            currentClose = tick.price
-                        } else if (bucket > start) {
-                            val completed = Candle(start, currentOpen, currentHigh, currentLow, currentClose)
-                            val expectedStart = history.last().time + 60L
-                            if (start == expectedStart && bucket - start == 60L && !gapDetected) {
-                                history.add(completed)
-                                while (history.size > 180) history.removeAt(0)
-                                try {
-                                    val decision = MarketAnalyzer.analyze(history.takeLast(120), tick.time, !marketClosed)
-                                    runOnUiThread {
-                                        if (!isFinishing && !isDestroyed) {
-                                            renderResult(pair, history.size, true, decision)
-                                            status.text = "الحالة: بث مباشر؛ أُغلقت شمعة جديدة واجتازت فحوص البيانات."
-                                            status.setTextColor(green)
-                                        }
-                                    }
-                                } catch (e: Exception) {
-                                    runOnUiThread {
-                                        if (!isFinishing && !isDestroyed) {
-                                            signal.text = "WAIT  •  انتظار شموع سليمة"
-                                            signal.setTextColor(amber)
-                                            reason.text = e.message ?: "تعذر تحليل الشمعة المغلقة."
-                                        }
-                                    }
-                                }
-                            } else {
-                                gapDetected = true
-                                runOnUiThread {
-                                    if (!isFinishing && !isDestroyed) {
-                                        signal.text = "WAIT  •  فجوة زمنية"
-                                        signal.setTextColor(amber)
-                                        reason.text = "اكتُشفت دقيقة مفقودة أو توقيت غير متصل. لن تصدر إشارة حتى إعادة تهيئة البث."
-                                    }
-                                }
-                            }
-                            currentStart = bucket
-                            currentOpen = tick.price
-                            currentHigh = tick.price
-                            currentLow = tick.price
-                            currentClose = tick.price
-                        } else {
-                            return@tickHandler
-                        }
-
-                        val candleText = String.format(
-                            Locale.US,
-                            "O %.6f  H %.6f  L %.6f  C %.6f",
-                            currentOpen, currentHigh, currentLow, currentClose
-                        )
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed) {
-                                liveInfo.text = String.format(
-                                    Locale.US,
-                                    "السعر اللحظي: %.6f  |  %s\nالشمعة الحالية: %s",
-                                    tick.price, pair, candleText
-                                )
-                                if (gapDetected) showStreamStatus("البث قائم لكن هناك فجوة؛ الإشارات متوقفة حتى إعادة التهيئة.", amber)
-                            }
-                        }
-                    },
-                    onFailure = { message ->
-                        runOnUiThread {
-                            if (!isFinishing && !isDestroyed) {
-                                showStreamStatus(message, red)
-                                signal.text = "WAIT  •  البث متوقف"
-                                signal.setTextColor(amber)
-                                reason.text = "لم يصدر تحليل جديد بعد توقف الاتصال."
-                            }
-                        }
-                    }
-                )
-                streamClient = client
-                client.listen()
-            } catch (e: Exception) {
-                val message = e.message ?: "تعذر بدء البث."
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        showStreamStatus(message, red)
-                        signal.text = "WAIT  •  لا يوجد بث"
-                        signal.setTextColor(amber)
-                        reason.text = message
-                    }
-                }
-            } finally {
-                streamClient = null
-                streamRunning.set(false)
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        startStreamButton.isEnabled = true
-                        stopStreamButton.isEnabled = false
-                    }
-                }
-            }
-        }
-    }
-
-    private fun stopLiveStream() {
-        streamClient?.stop()
-        streamRunning.set(false)
-        stopStreamButton.isEnabled = false
-        startStreamButton.isEnabled = true
-        showStreamStatus("تم طلب إيقاف البث.", muted)
     }
 
     private fun runHistoricalBacktest() {
@@ -464,75 +294,61 @@ class Main : Activity() {
     }
 
     private fun fetchHistoryForBacktest(key: String, pair: String): List<Candle> {
-        val all = TreeMap<Long, Candle>()
-        var before: Long? = null
-        var pages = 0
-        while (all.size < Backtester.MIN_OPPORTUNITIES + 60 && pages < 4) {
-            val payload = try {
-                requestCandles(key, pair, 500, before)
-            } catch (e: IOException) {
-                if (before != null && e.message.orEmpty().contains("403")) {
-                    throw IOException(
-                        "مفتاحك لا يتيح الأرشيف التاريخي. الخطة المجانية توفر آخر 360 شمعة فقط ولا تدعم before=. يتطلب اختبار 650 فرصة 710 شموع متصلة وخطة تسمح بالتاريخ الأقدم."
-                    )
-                }
-                throw e
-            }
-            requireNoGaps(payload)
-            val page = closedCandles(payload)
-            if (page.isEmpty()) break
-            page.zipWithNext().forEach { (a, b) ->
-                require(b.time - a.time == 60L) { "تحتوي إحدى صفحات التاريخ على فجوة زمنية؛ أوقف الاختبار." }
-            }
-            page.forEach { all[it.time] = it }
-            pages++
-            val oldest = page.minOf { it.time }
-            if (before != null && oldest >= before!!) break
-            before = oldest
-            if (payload.optBoolean("exhausted", false)) break
-        }
-
-        val bars = all.values.toList()
+        // One request downloads the free plan's available M1 window (up to 3 days).
+        val payload = requestCandles(key, pair, 5000)
+        requireNoGaps(payload)
+        val bars = closedCandles(payload)
         require(bars.size >= Backtester.MIN_OPPORTUNITIES + 60) {
-            "وصلت ${bars.size} شمعة فقط. يلزم 710 شموع متصلة لاختبار 650 فرصة مستقلة. قد تكون الخطة أو أرشيف هذا الزوج محدودًا."
+            "وصلت ${bars.size} شمعة مغلقة فقط. يلزم 710 شموع متصلة لاختبار 650 فرصة. قد يكون الزوج حديثاً أو يحتوي فترات إغلاق/فجوات."
         }
         require(bars.zipWithNext().all { (a, b) -> b.time - a.time == 60L }) {
-            "التاريخ المسترجع يحتوي فجوات بين الصفحات؛ لم يُحسب أي معدل نجاح."
+            "السجل يحتوي فجوات زمنية؛ لم تُحسب أي نسبة نجاح."
         }
         return bars
     }
 
-    private fun requestCandles(key: String, pair: String, limit: Int, before: Long?): JSONObject {
+    private fun requestCandles(key: String, pair: String, limit: Int): JSONObject {
+        require(limit in 1..5000) { "عدد الشموع المطلوب غير صالح." }
         val encoded = URLEncoder.encode(pair, "UTF-8")
-        val query = StringBuilder(
-            "https://otcharts.com/v1/candles?venue=quotex&symbol=" + encoded + "&tf=60&limit=" + limit
+        val url = URL(
+            "https://otcfeed.com/v1/candles?symbol=" + encoded +
+                "&broker=quotex&tf=1m&limit=" + limit
         )
-        if (before != null) query.append("&before=").append(before)
-        val connection = (URL(query.toString()).openConnection() as HttpURLConnection).apply {
+        val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 12000
             readTimeout = 20000
             setRequestProperty("Authorization", "Bearer " + key)
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "MinuteRSI-Android/1.2")
+            setRequestProperty("User-Agent", "MinuteRSI-Android/1.3")
         }
         try {
             val code = connection.responseCode
+            connection.getHeaderField("X-RateLimit-Remaining-Day")?.let { remaining ->
+                dailyQuotaText = "الطلبات المتبقية اليوم: $remaining من 50"
+            }
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
             if (code != 200) {
-                val detail = try { JSONObject(body).optString("error", body) } catch (_: Exception) { body }
+                val detail = try {
+                    JSONObject(body).optString("error", body)
+                } catch (_: Exception) {
+                    body
+                }
                 val prefix = when (code) {
-                    401 -> "مفتاح API غير صحيح أو غير مفعّل. "
-                    402 -> "الخطة غير متاحة لهذا الحساب حاليًا. "
-                    403 -> "الخطة لا تتيح هذا السوق أو الوصول المطلوب. "
-                    404 -> "رمز الزوج غير موجود في فهرس Quotex. "
-                    429 -> "تم استنفاد حد الطلبات؛ أوقف المحاولات المتكررة. "
-                    else -> "رفض مصدر البيانات (HTTP " + code + "). "
+                    400 -> "رمز الزوج أو معامل الطلب غير صالح. "
+                    401 -> "مفتاح OTCFeed غير صحيح أو غير مفعّل. "
+                    403 -> "هذا الزوج خارج حد 5 أزواج المجاني اليوم أو أن البيانات المطلوبة خارج نافذة 3 أيام. "
+                    429 -> "انتهت حصة الطلبات المجانية اليوم (50 طلباً). تتجدد عند 00:00 UTC. "
+                    else -> "رفض مصدر البيانات (HTTP $code). "
                 }
                 throw IOException(prefix + detail)
             }
-            return JSONObject(body)
+            val payload = JSONObject(body)
+            if (!payload.optBoolean("ok", false)) {
+                throw IOException(payload.optString("error", "أعاد مصدر البيانات استجابة غير صالحة."))
+            }
+            return payload
         } finally {
             connection.disconnect()
         }
@@ -541,22 +357,36 @@ class Main : Activity() {
     private fun closedCandles(payload: JSONObject): List<Candle> {
         val array = payload.getJSONArray("candles")
         val now = System.currentTimeMillis() / 1000L
-        return (0 until array.length()).map { i ->
+        return (0 until array.length()).mapNotNull { i ->
             val c = array.getJSONObject(i)
-            Candle(c.getLong("time"), c.getDouble("open"), c.getDouble("high"), c.getDouble("low"), c.getDouble("close"))
-        }.filter { it.time + 60L <= now }.sortedBy { it.time }
+            val time = c.optLong("time", 0L)
+            if (!c.optBoolean("complete", false) || time <= 0L || time + 60L > now) {
+                null
+            } else {
+                Candle(
+                    time,
+                    c.getDouble("open"),
+                    c.getDouble("high"),
+                    c.getDouble("low"),
+                    c.getDouble("close")
+                )
+            }
+        }.sortedBy { it.time }
     }
 
     private fun requireNoGaps(payload: JSONObject) {
-        val gaps = payload.optJSONObject("gaps")
-            ?: throw IOException("لم يرسل المصدر بيان فجوات الشموع؛ لا يمكن اعتماد البيانات.")
-        if (gaps.optInt("missingBars", -1) != 0 || gaps.optInt("runs", -1) != 0) {
-            throw IOException("المصدر أبلغ عن فجوات في سجل الشموع. لن أصدر إشارة أو نتيجة اختبار.")
+        val closed = closedCandles(payload)
+        require(closed.size >= 60) { "البيانات تحتوي على أقل من 60 شمعة مكتملة." }
+        require(closed.zipWithNext().all { (a, b) -> b.time - a.time == 60L }) {
+            "توجد فجوات أو شموع غير مكتملة في سجل الدقيقة؛ لن تُصدر إشارة أو نتيجة اختبار."
         }
     }
 
-    private fun marketOpen(payload: JSONObject): Boolean? =
-        if (payload.has("open") && !payload.isNull("open")) payload.getBoolean("open") else null
+    private fun marketOpen(payload: JSONObject): Boolean? {
+        val payout = payload.optJSONObject("payout") ?: return null
+        return if (payout.has("active") && !payout.isNull("active")) payout.optBoolean("active") else null
+    }
+
 
     private fun showBacktestReport(pair: String, report: BacktestReport) {
         val rate = report.winRate?.let { String.format(Locale.US, "%.2f%%", it * 100.0) } ?: "غير متاح"
@@ -612,6 +442,9 @@ class Main : Activity() {
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
             .format(Date((result.lastTime + 60L) * 1000L))
         feedInfo.text = "الشموع المغلقة المستخدمة: $count\nوقت إغلاق آخر شمعة: $time"
+        val ageSeconds = maxOf(0L, System.currentTimeMillis() / 1000L - (result.lastTime + 60L))
+        liveInfo.text = "عمر آخر شمعة مغلقة: $ageSeconds ثانية — تحديث يدوي"
+        quotaInfo.text = dailyQuotaText
     }
 
     private fun showError(message: String) {
@@ -624,7 +457,7 @@ class Main : Activity() {
     }
 
     private fun showStreamStatus(message: String, color: Int) {
-        status.text = "البث: $message"
+        status.text = "الحالة: $message"
         status.setTextColor(color)
     }
 
@@ -706,9 +539,6 @@ class Main : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
     override fun onDestroy() {
-        streamClient?.stop()
-        streamRunning.set(false)
-        streamWorker.shutdownNow()
         worker.shutdownNow()
         super.onDestroy()
     }
