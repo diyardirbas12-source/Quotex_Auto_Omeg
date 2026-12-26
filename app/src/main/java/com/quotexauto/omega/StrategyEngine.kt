@@ -143,7 +143,7 @@ object StrategyEngine {
         val isUp = direction == "UP"
         val dominantVotes = max(up, down)
         val totalVotes = (up + down).coerceAtLeast(1)
-        val totalPossibleWeight = 76.0
+        val totalPossibleWeight = 73.0
         val directionalAdvantage = abs(up - down).toDouble() / totalVotes
         val evidenceCoverage = dominantVotes / totalPossibleWeight
         var score = (43.0 + directionalAdvantage * 29.0 + evidenceCoverage * 28.0)
@@ -184,7 +184,7 @@ object StrategyEngine {
             candleQuality
         ).count { it }
 
-        val compression = dmi.adx < 14.0 && efficiency < 0.17 && gapRatio < 0.12
+        val compression = dmi.adx < 18.0 && efficiency < 0.12
         val hardConflict = !diAligned && abs(diDifference) >= 12.0 &&
             !macdAligned && !momentumAligned
         val rsiExtreme = if (isUp) rsiNow >= 84.0 else rsiNow <= 16.0
