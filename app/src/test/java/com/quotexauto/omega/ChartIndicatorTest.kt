@@ -19,16 +19,16 @@ class ChartIndicatorTest {
     }
 
     @Test
-    fun waitsUntilAtLeastFortyClosedCandlesAreAvailable() {
-        val result = IndicatorEngine.evaluate((0 until 39).map { -500.0 + it })
+    fun waitsUntilAtLeastFiftyClosedCandlesAreAvailable() {
+        val result = IndicatorEngine.evaluate((0 until 49).map { -500.0 + it })
         assertEquals("WAIT", result.signal)
-        assertEquals(39, result.closedCandles)
-        assertTrue(result.reason.contains("40"))
+        assertEquals(49, result.closedCandles)
+        assertTrue(result.reason.contains("50"))
     }
 
     @Test
-    fun calculatesIndicatorsWhenFortyClosedCandlesAreAvailable() {
-        val closes = (0 until 48).map { index ->
+    fun calculatesIndicatorsWhenFiftyClosedCandlesAreAvailable() {
+        val closes = (0 until 50).map { index ->
             -500.0 + index * 0.7 + kotlin.math.sin(index.toDouble() * 0.8) * 5.0
         }
         val result = IndicatorEngine.evaluate(closes)
