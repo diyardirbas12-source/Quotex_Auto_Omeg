@@ -81,6 +81,11 @@ final class CandleAnalyzer {
     private CandleAnalyzer() {}
 
     static Result analyze(Image image, int left, int top, int right, int bottom) {
+        return analyze(image,left,top,right,bottom,null);
+    }
+
+    /** Analyses the chart area while masking the Lens floating window. */
+    static Result analyze(Image image,int left,int top,int right,int bottom,Rect exclusion) {
         List<Candle> empty = new ArrayList<>();
         if (image == null) return result(empty, null, 0, top, bottom, "No frame");
         int width=image.getWidth(), height=image.getHeight();
@@ -105,6 +110,7 @@ final class CandleAnalyzer {
             int red=0, green=0, redMin=bottom, redMax=top, greenMin=bottom, greenMax=top;
             double redContrast=0, greenContrast=0;
             for (int y=top; y<bottom; y+=yStep) {
+                if(exclusion!=null && !exclusion.isEmpty() && exclusion.contains(x,y)) continue;
                 int index=base+y*rowStride+x*pixelStride;
                 if (index<base || index+2>=buffer.limit()) continue;
                 int r=buffer.get(index)&255;
@@ -156,7 +162,7 @@ final class CandleAnalyzer {
         if (current!=null) addCluster(candles,current,right-left);
 
         if (candles.size()<4) {
-            String detail="Found "+candles.size()+" candle-like groups; need at least 4. Check chart colours and crop.";
+            String detail="Detected "+candles.size()+" candle groups. At least 4 are required for chart context; 6 are required before a signal can be considered.";
             return result(candles,null,0,top,bottom,detail);
         }
 
@@ -180,10 +186,23 @@ final class CandleAnalyzer {
         return new Result(candles,features,quality,-1,-1,detail);
     }
 
+    /**
+     * Mobile Quotex candles can occupy 6–15% of the chart width. The former
+     * width/25 cap rejected real candle bodies on portrait screens.
+     */
+    static int maximumCandleWidth(int regionWidth) {
+        return Math.max(28,Math.min(160,Math.max(1,regionWidth)/6));
+    }
+
+    static boolean isValidCandleCluster(int width,int height,int pixelCount,int regionWidth) {
+        return width>=1 && width<=maximumCandleWidth(regionWidth) &&
+            height>=4 && pixelCount>=3;
+    }
+
     private static void addCluster(List<Candle> list,Cluster cluster,int regionWidth) {
         int width=cluster.lastX-cluster.firstX+1;
-        int maximumWidth=Math.max(24,regionWidth/25);
-        if(width<=maximumWidth && cluster.count>=3 && cluster.maxY>=cluster.minY) {
+        int height=cluster.maxY-cluster.minY+1;
+        if(isValidCandleCluster(width,height,cluster.count,regionWidth)) {
             list.add(cluster.finish());
         }
     }
