@@ -228,7 +228,7 @@ class ScreenAnalyzerService : Service() {
         activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
         publishedIntervalId = Long.MIN_VALUE
         latchedDecision = IndicatorEngine.waitDecision(
-            "تحليل الشموع المكتملة؛ ستظهر نتيجة الدقيقة الحالية في نافذة آخر 10 ثوانٍ.",
+            "تُجمع القراءات خلال آخر 10 ثوانٍ، وتُثبت الإشارة قبل الدقيقة التالية بخمس ثوانٍ.",
             0
         )
         lastFrameAt = 0L
@@ -299,12 +299,17 @@ class ScreenAnalyzerService : Service() {
                     )
                 }
 
-                // Show the current directional candidate as soon as enough valid closed
-                // candles exist. The one-minute journal signal is still finalized near
-                // the candle boundary, so the preview is not repeatedly logged as entries.
-                val liveCandidate = rawAnalysis.decision
-                var publishSignalNow = false
+                // During the ten-second lead window, use the currently forming candle
+                // as a near-close preview. Earlier in the minute, retain the last fully
+                // closed-candle reading. Multiple screen frames are confirmed before the
+                // one-shot signal is finalized five seconds before the next device minute.
                 val inSignalWindow = signalTimingGate.isInPublishWindow(now)
+                val liveCandidate = if (inSignalWindow) {
+                    rawAnalysis.preCloseDecision ?: rawAnalysis.decision
+                } else {
+                    rawAnalysis.decision
+                }
+                var publishSignalNow = false
                 val hasDirection = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
                 val hasEnoughCandles = rawAnalysis.closedCandles.size >= StrategyEngine.MIN_CANDLES
 
@@ -327,7 +332,7 @@ class ScreenAnalyzerService : Service() {
                         signalTimingGate.isFinalizationTime(now) -> {
                             // Prefer 2-of-3 frame consensus. If the screen stream is
                             // intermittent, publish the latest valid directional read
-                            // with a reduced score and an explicit fallback note.
+                            // with a reduced score and a clear fallback note.
                             val finalCandidate = confirmedCandidate
                                 ?: if (hasEnoughCandles && hasDirection) {
                                     liveCandidate.copy(
@@ -392,11 +397,11 @@ class ScreenAnalyzerService : Service() {
                         "اكتُشفت " + analysis.detectedCandles + " شمعة مرئية؛ يلزم " +
                             (StrategyEngine.MIN_CANDLES + 1) + " شموع على الأقل (2 مغلقتان وواحدة جارية)"
                     publishSignalNow ->
-                        "تم تثبيت نتيجة الدقيقة الحالية؛ ستنتهي صلاحية الاتجاه عند بداية الدقيقة التالية"
+                        "ثُبّتت الإشارة قبل بداية الدقيقة التالية بنحو 5 ثوانٍ وفق ساعة الهاتف؛ تنتهي صلاحيتها عند الدقيقة الجديدة"
                     inSignalWindow && publishedIntervalId != intervalId ->
-                        "نافذة الإشارة مفتوحة؛ يجري جمع التأكيدات قبل تثبيت النتيجة"
+                        "تُجمع قراءات التأكيد خلال آخر 10 ثوانٍ؛ موعد التثبيت عند بقاء 5 ثوانٍ"
                     else ->
-                        "الميل الاتجاهي مباشر؛ التثبيت النهائي يتم قرب نهاية الدقيقة التالية"
+                        "الميل الاتجاهي مباشر؛ التثبيت النهائي قبل بداية الدقيقة التالية بخمس ثوانٍ"
                 }
                 VisionStateStore.write(
                     this@ScreenAnalyzerService,
@@ -614,7 +619,7 @@ class ScreenAnalyzerService : Service() {
             "\nFrames RX " + diag.frameNumber + " / Analyzed " + diag.analyzedFrameNumber + " • " + frameTime
         reasonText?.text = decision.reason +
             "\nتوافق الشروط " + decision.strengthScore + "/100 — ليس احتمال ربح." +
-            "\nالقرار يستخدم الشموع المكتملة ويجمع التأكيدات خلال آخر 10 ثوانٍ من دقيقة الهاتف؛ قد يختلف التوقيت عن ساعة Quotex."
+            "\nخلال آخر 10 ثوانٍ تُحلل الشمعة الجارية أيضًا؛ تُثبت الإشارة عند بقاء 5 ثوانٍ بحسب ساعة الهاتف، وقد يختلف ذلك عن ساعة خادم Quotex."
         showOverlay()
     }
 
