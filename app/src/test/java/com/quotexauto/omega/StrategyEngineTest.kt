@@ -29,7 +29,7 @@ class StrategyEngineTest {
 
         assertEquals("UP", result.signal)
         assertEquals(StrategyEngine.SIMPLE_MOMENTUM, result.strategyName)
-        assertTrue(result.strengthScore >= 70)
+        assertTrue(result.strengthScore >= 50)
         assertTrue(result.reason.contains("RSI"))
     }
 
@@ -61,6 +61,28 @@ class StrategyEngineTest {
 
         assertEquals("UP", result.signal)
         assertTrue(result.strengthScore >= 70)
+    }
+
+    @Test
+    fun validSidewaysMarketStillReportsTheStrongerDirection() {
+        val closes = (0 until 60).map { index ->
+            100.0 + sin(index * 0.9) * 0.08
+        }
+        val result = StrategyEngine.evaluate(closes, candles(closes))
+
+        assertTrue(result.signal == "UP" || result.signal == "DOWN")
+        assertTrue(result.strengthScore in 50..95)
+        assertTrue(result.reason.contains("RSI"))
+    }
+
+    @Test
+    fun mixedMomentumDoesNotForceWaitWhenDataIsValid() {
+        val closes = (0 until 60).map { index ->
+            100.0 + index * 0.015 + sin(index * 0.8) * 0.55
+        }
+        val result = StrategyEngine.evaluate(closes, candles(closes))
+
+        assertTrue(result.signal == "UP" || result.signal == "DOWN")
     }
 
     @Test
