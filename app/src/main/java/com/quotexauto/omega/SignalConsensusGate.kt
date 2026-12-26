@@ -20,8 +20,8 @@ class SignalConsensusGate(
     @Synchronized
     fun observe(candidate: IndicatorDecision): IndicatorDecision? {
         val accepted = candidate.takeIf {
-            it.signal == "UP" || (it.signal == "DOWN" && it.strengthScore >= minimumScore)
-        }?.takeIf { it.strengthScore >= minimumScore }
+            it.signal in setOf("UP", "DOWN") && it.strengthScore >= minimumScore
+        }
         history.add(accepted)
         while (history.size > windowSize) history.removeAt(0)
 
