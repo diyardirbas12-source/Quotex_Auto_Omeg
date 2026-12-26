@@ -29,8 +29,8 @@ class CandleCloseSignalGateTest {
     @Test
     fun identifiesDeadlineOnlyAtTheEndOfTheWindow() {
         val gate = CandleCloseSignalGate()
-        assertFalse(gate.isFinalizationTime(58_499L))
-        assertTrue(gate.isFinalizationTime(58_500L))
+        assertFalse(gate.isFinalizationTime(57_499L))
+        assertTrue(gate.isFinalizationTime(57_500L))
         assertTrue(gate.isFinalizationTime(59_999L))
         assertFalse(gate.isFinalizationTime(60_000L))
     }
