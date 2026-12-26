@@ -311,7 +311,10 @@ object PaperSignalJournal {
                 db.execSQL("ALTER TABLE $TABLE ADD COLUMN price_feature REAL NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE $TABLE ADD COLUMN secondary_feature REAL NOT NULL DEFAULT 0")
                 db.execSQL("UPDATE $TABLE SET entry_key=source_key WHERE entry_key=''")
-                db.execSQL("UPDATE $TABLE SET expires_at=created_at+120000 WHERE expires_at=0 AND status='PENDING'")
+                // Old 2.x timestamps used wall-clock epoch milliseconds, while
+                // 3.x expiry is based on a monotonic session clock. They cannot be
+                // compared safely, so old pending rows are excluded from metrics/training.
+                db.execSQL("UPDATE $TABLE SET status='STALE' WHERE status='PENDING' AND expires_at=0")
                 db.execSQL("CREATE INDEX IF NOT EXISTS idx_paper_interval ON $TABLE(target_interval)")
             }
         }
