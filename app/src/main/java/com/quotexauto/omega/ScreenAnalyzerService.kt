@@ -69,10 +69,17 @@ class ScreenAnalyzerService : Service() {
     private var overlayExpanded = false
     private var overlayParams: WindowManager.LayoutParams? = null
 
-    // Signal lifetime is one device-clock minute. A previous minute's direction
-    // is cleared immediately when the interval changes.
-    private val signalTimingGate = CandleCloseSignalGate()
-    private val consensusGate = SignalConsensusGate()
+    // A direction is published once, 10 seconds before the next M1 boundary,
+    // and remains unchanged throughout the following minute.
+    private val signalTimingGate = CandleCloseSignalGate(
+        leadMillis = 15_000L,
+        finalizationMillis = 10_000L
+    )
+    private val consensusGate = SignalConsensusGate(
+        windowSize = 5,
+        requiredMatches = 3,
+        minimumScore = 55
+    )
     private var activeIntervalId = Long.MIN_VALUE
     private var publishedIntervalId = Long.MIN_VALUE
     @Volatile private var latchedDecision: IndicatorDecision? = null
@@ -228,7 +235,7 @@ class ScreenAnalyzerService : Service() {
         activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
         publishedIntervalId = Long.MIN_VALUE
         latchedDecision = IndicatorEngine.waitDecision(
-            "تُجمع القراءات خلال آخر 10 ثوانٍ، وتُثبت الإشارة قبل الدقيقة التالية بخمس ثوانٍ.",
+            "تُجمع القراءات في نافذة ما قبل الإغلاق، وتُثبت إشارة الصفقة التالية قبل الحد الزمني بعشر ثوانٍ.",
             0
         )
         lastFrameAt = 0L
@@ -289,20 +296,23 @@ class ScreenAnalyzerService : Service() {
                 )
                 val intervalId = signalTimingGate.intervalId(now)
                 if (intervalId != activeIntervalId) {
-                    // Expire the previous direction at the start of the new minute.
                     activeIntervalId = intervalId
-                    publishedIntervalId = Long.MIN_VALUE
                     consensusGate.reset()
-                    latchedDecision = IndicatorEngine.waitDecision(
-                        "انتهت صلاحية إشارة الدقيقة السابقة؛ يجري تحليل دقيقة جديدة.",
-                        0
-                    )
+                    // Keep the signal already prepared for this minute. If no fresh
+                    // signal was locked for this interval, fail visibly instead of
+                    // carrying an expired direction forward.
+                    if (publishedIntervalId != intervalId) {
+                        latchedDecision = IndicatorEngine.waitDecision(
+                            "لم تُثبت قراءة صالحة للصفقة الحالية قبل بداية الدقيقة؛ يلزم انتظار قرار جديد.",
+                            0
+                        )
+                    }
                 }
 
-                // During the ten-second lead window, use the currently forming candle
-                // as a near-close preview. Earlier in the minute, retain the last fully
-                // closed-candle reading. Multiple screen frames are confirmed before the
-                // one-shot signal is finalized five seconds before the next device minute.
+                // Internal analysis may update every frame, but the displayed decision
+                // is never replaced until the next one-shot lock. In the last 15 seconds
+                // the forming candle is used to gather independent reads; publication
+                // occurs once when 10 seconds remain before the next minute boundary.
                 val inSignalWindow = signalTimingGate.isInPublishWindow(now)
                 val liveCandidate = if (inSignalWindow) {
                     rawAnalysis.preCloseDecision ?: rawAnalysis.decision
@@ -312,69 +322,44 @@ class ScreenAnalyzerService : Service() {
                 var publishSignalNow = false
                 val hasDirection = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
                 val hasEnoughCandles = rawAnalysis.closedCandles.size >= StrategyEngine.MIN_CANDLES
+                val nextIntervalId = intervalId + 1L
 
-                if (publishedIntervalId != intervalId) {
-                    if (hasDirection && hasEnoughCandles) {
-                        latchedDecision = liveCandidate
-                    } else {
-                        latchedDecision = liveCandidate
-                    }
-                }
-
-                if (inSignalWindow && publishedIntervalId != intervalId) {
-                    val confirmedCandidate = if (hasEnoughCandles) {
+                if (inSignalWindow && publishedIntervalId != nextIntervalId) {
+                    val confirmedCandidate = if (hasEnoughCandles && hasDirection) {
                         consensusGate.observe(liveCandidate)
                     } else {
+                        // An invalid frame occupies a slot in the rolling window but
+                        // cannot become a directional vote.
+                        consensusGate.observe(liveCandidate)
                         null
                     }
 
-                    when {
-                        signalTimingGate.isFinalizationTime(now) -> {
-                            // Prefer 2-of-3 frame consensus. If the screen stream is
-                            // intermittent, publish the latest valid directional read
-                            // with a reduced score and a clear fallback note.
-                            val finalCandidate = confirmedCandidate
-                                ?: if (hasEnoughCandles && hasDirection) {
-                                    liveCandidate.copy(
-                                        strengthScore = (liveCandidate.strengthScore - 8).coerceAtLeast(StrategyEngine.ENTRY_SCORE_FLOOR),
-                                        reason = liveCandidate.reason +
-                                            " • تثبيت احتياطي: آخر قراءة اتجاهية صالحة بسبب نقص توافق الإطارات."
-                                    )
-                                } else {
-                                    null
-                                }
+                    if (signalTimingGate.isFinalizationTime(now)) {
+                        val majorityFallback = if (hasEnoughCandles && hasDirection) {
+                            consensusGate.bestAvailable()
+                        } else {
+                            null
+                        }
+                        val finalCandidate = confirmedCandidate ?: majorityFallback
 
-                            if (finalCandidate != null) {
-                                latchedDecision = finalCandidate
-                                publishSignalNow = true
-                                // Lock the minute only after a real directional result exists.
-                                publishedIntervalId = intervalId
-                                consensusGate.reset()
-                            } else {
-                                // Keep retrying during the remaining pre-entry seconds.
-                                // A transient bad screen frame must not consume the whole minute.
-                                latchedDecision = IndicatorEngine.waitDecision(
-                                    "قراءة الشموع غير كافية بعد؛ تستمر المحاولة حتى بداية الدقيقة الجديدة.",
-                                    liveCandidate.strengthScore
-                                )
-                            }
+                        if (finalCandidate != null) {
+                            latchedDecision = finalCandidate.copy(
+                                reason = finalCandidate.reason +
+                                    " • قفل نهائي لموعد الدقيقة التالية: يبقى الاتجاه نفسه ثابتًا طوال الصفقة ولا تتغير الإشارة مع تحديث الإطارات."
+                            )
+                            publishSignalNow = true
+                            // The decision is for the NEXT minute, not the minute
+                            // in which the final ten-second confirmation is collected.
+                            publishedIntervalId = nextIntervalId
+                            consensusGate.reset()
                         }
-                        confirmedCandidate != null -> {
-                            // Direction is visible immediately; final publication remains
-                            // synchronized to the final seconds of the minute.
-                            latchedDecision = confirmedCandidate
-                        }
-                        hasDirection && hasEnoughCandles -> {
-                            latchedDecision = liveCandidate
-                        }
-                        else -> {
-                            latchedDecision = liveCandidate
-                        }
+                        // With unreadable data no new direction is invented. The current
+                        // locked signal remains displayed until its interval expires.
                     }
                 }
 
                 val stableDecision = latchedDecision ?: IndicatorEngine.waitDecision(
-                    "بانتظار اكتمال قراءة الشموع المرئية.",
+                    "بانتظار اكتمال قراءات كافية لتثبيت أول إشارة.",
                     0
                 )
                 val analysis = rawAnalysis.copy(
@@ -382,14 +367,15 @@ class ScreenAnalyzerService : Service() {
                     decision = stableDecision
                 )
 
-                // Resolve existing paper records continuously, but create a new record only
-                // for the one-shot signal publication event.
+                // Journal a new paper signal only once at the lock event, never on
+                // every changing internal frame.
                 PaperSignalJournal.onAnalysis(
                     applicationContext,
                     stableDecision,
                     rawAnalysis.closedCloses,
                     now,
-                    recordNewSignal = publishSignalNow && stableDecision.strengthScore >= StrategyEngine.ENTRY_SCORE_FLOOR
+                    recordNewSignal = publishSignalNow &&
+                        (stableDecision.signal == "UP" || stableDecision.signal == "DOWN")
                 )
 
                 val status = when {
@@ -400,11 +386,13 @@ class ScreenAnalyzerService : Service() {
                         "اكتُشفت " + analysis.detectedCandles + " شمعة مرئية؛ يلزم " +
                             (StrategyEngine.MIN_CANDLES + 1) + " شموع على الأقل (2 مغلقتان وواحدة جارية)"
                     publishSignalNow ->
-                        "ثُبّتت الإشارة قبل بداية الدقيقة التالية بنحو 5 ثوانٍ وفق ساعة الهاتف؛ تنتهي صلاحيتها عند الدقيقة الجديدة"
-                    inSignalWindow && publishedIntervalId != intervalId ->
-                        "تُجمع قراءات التأكيد خلال آخر 10 ثوانٍ؛ موعد التثبيت عند بقاء 5 ثوانٍ"
+                        "ثُبّت قرار الصفقة التالية قبل بداية الدقيقة بنحو 10 ثوانٍ؛ لن يتغير المؤشر أثناء الصفقة"
+                    inSignalWindow && publishedIntervalId != intervalId + 1L ->
+                        "تُجمع قراءات التأكيد في آخر 15 ثانية؛ يُقفل قرار واحد عند بقاء 10 ثوانٍ"
+                    stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
+                        "الإشارة مقفلة وثابتة للصفقة الحالية؛ التحليل الداخلي يجمع تأكيدات القرار القادم"
                     else ->
-                        "الميل الاتجاهي مباشر؛ التثبيت النهائي قبل بداية الدقيقة التالية بخمس ثوانٍ"
+                        "لم تكتمل بيانات صالحة لقفل أول إشارة؛ لا يتم اختراع اتجاه"
                 }
                 VisionStateStore.write(
                     this@ScreenAnalyzerService,
@@ -622,7 +610,7 @@ class ScreenAnalyzerService : Service() {
             "\nFrames RX " + diag.frameNumber + " / Analyzed " + diag.analyzedFrameNumber + " • " + frameTime
         reasonText?.text = decision.reason +
             "\nتوافق الشروط " + decision.strengthScore + "/100 — ليس احتمال ربح." +
-            "\nخلال آخر 10 ثوانٍ تُحلل الشمعة الجارية أيضًا؛ تُثبت الإشارة عند بقاء 5 ثوانٍ بحسب ساعة الهاتف، وقد يختلف ذلك عن ساعة خادم Quotex."
+            "\nهذا القرار ثابت طوال الصفقة؛ يُحدّث مرة واحدة فقط قبل بداية الدقيقة التالية بعشر ثوانٍ وفق ساعة الهاتف، وقد يختلف ذلك عن ساعة خادم Quotex."
         showOverlay()
     }
 
