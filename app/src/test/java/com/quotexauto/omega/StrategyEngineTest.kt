@@ -45,7 +45,7 @@ class StrategyEngineTest {
     }
 
     @Test
-    fun nearCompleteSetupCanShowConfluenceAboveFiftyWhileWaiting() {
+    fun threeAlignedVotesCanSignalDespiteOppositeCandle() {
         val closes = bullishSeries()
         val bars = candles(closes).toMutableList()
         val lastIndex = bars.lastIndex
@@ -59,8 +59,8 @@ class StrategyEngineTest {
 
         val result = StrategyEngine.evaluate(closes, bars)
 
-        assertEquals("WAIT", result.signal)
-        assertTrue(result.strengthScore in 50..69)
+        assertEquals("UP", result.signal)
+        assertTrue(result.strengthScore >= 70)
     }
 
     @Test
