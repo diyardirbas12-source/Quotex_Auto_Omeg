@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity() {
                                     Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 26.sp)
                                 }
                                 Text("الميل المرجح: " + snapshot.directionBias, color = Color.White, fontSize = 15.sp)
+                                Text("الاستراتيجية: " + snapshot.strategyName, color = accent, fontSize = 13.sp)
                                 Text("مقياس اتجاه إرشادي، وليس احتمال نجاح أو توصية تداول.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                                 Text(
                                     "الشموع: " + snapshot.detectedCandles +
