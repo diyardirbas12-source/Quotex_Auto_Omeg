@@ -1,35 +1,46 @@
 # Q-LENS — Quotex Vision
 
-An Android screen-based chart reader that calculates RSI, EMA and MACD locally and shows a floating status panel.
+Q-LENS is an Android screen-based chart reader. It processes user-approved screen frames locally and estimates RSI(14), EMA(9/21) and MACD(12/26/9) from visually detected candle positions.
 
-## What it does
-- Requests Android screen-capture consent for each analysis session.
-- Runs screen capture in a foreground MediaProjection service.
-- Displays a floating UP / DOWN / WAIT panel over other apps.
-- Detects red and green candle-shaped pixel groups in the central chart region.
-- Calculates RSI(14), EMA(9/21) and MACD(12/26/9) without model training.
-- Requires at least 40 closed candles and agreement from all three indicators before showing UP or DOWN.
-- Processes frames on-device. The app does not need an account login, external API, cloud model, or Internet permission.
-- Does not place trades or interact with Quotex buttons.
+## This version
+
+- More tolerant red/green pixel classification based on channel dominance and saturation rather than a single exact RGB shade.
+- Scaled chart search area with an adaptive vertical region estimated from the distribution of candle-colored pixels.
+- Excludes the top banner and lower trade-control/overlay area from the candle scan.
+- Filters candidates by candle-like width, vertical extent, body continuity and dominant candle color.
+- Shows detected candles, closed candles, active columns, candidate groups, colored-pixel count, captured resolution, analysis region and last received frame time.
+- A watchdog reports when Android stops delivering frames instead of leaving an old state looking live.
+- Screen resize and ImageReader re-creation use the same frame-processing path.
+- RSI, EMA and MACD update on each analyzed frame once enough closed candles are detected.
 
 ## Build
-Open this branch in Android Studio or use the GitHub Actions workflow named Q-Lens Android APK. The debug APK is uploaded as a workflow artifact.
 
-Branch: quotex-vision-indicators
+Open this branch in Android Studio or use the GitHub Actions workflow named **Q-Lens Android APK**. The debug APK is uploaded as a workflow artifact.
 
-## Setup on Android
-1. Install the APK and open Q-LENS.
-2. Grant its floating-window permission.
-3. Open Quotex and display the 1-minute chart.
-4. Return to Q-LENS and start live analysis.
-5. Approve the Android screen-capture prompt. When the system offers app-only capture, select the Quotex window.
-6. Keep the chart visible and zoom out until at least 41 candles are visible.
+Branch: `quotex-vision-indicators`
 
-Android may stop a capture session if the user revokes permission or the source app ends sharing. Start a new session to resume.
+## Setup
 
-## Important accuracy limits
-This is a visual prototype, not a direct Quotex market-data integration. It reads candle colors and pixel positions from the screen; it does not receive Quotex's original OHLC values, exact prices, asset symbol, or exchange timestamps. RSI, EMA and MACD are therefore estimates derived from screen coordinates, not verified platform indicator values. The last visible candle is excluded because it is usually still forming.
+1. Install Q-LENS and grant its floating-window permission.
+2. Open Quotex and display the 1-minute chart.
+3. Return to Q-LENS and start live analysis.
+4. Approve Android's screen-capture prompt. Choose the Quotex app window if Android offers that option.
+5. Keep the chart visible. Zoom out enough to show at least 41 clearly rendered candles.
+6. Read **LIVE CAPTURE DIAGNOSTICS**. The frame time should keep changing. If color pixels and groups remain zero, restart screen sharing and check that the captured source is the Quotex chart.
 
-The current detector scans a fixed central portion of the screen and relies on red/green candle colors. It can miss candles when the chart layout, zoom, colors, theme, orientation, or overlays differ. It must show WAIT when too few candles are detected. Do not treat any UP/DOWN output as a guarantee or as evidence of a profitable strategy. Test it in a demo environment and compare its readings with the platform before considering any real-money use.
+## What the diagnostics mean
 
-Q-LENS does not provide a verified predictive edge. Past chart patterns and technical indicators cannot guarantee the direction of the next one-minute candle.
+- **Last frame received**: time of the most recent frame successfully delivered by Android.
+- **Frames received**: count of frames delivered during the current session.
+- **Color pixels**: number of pixels classified as red or green within the scan region.
+- **Candidate groups**: horizontal colored-pixel groups considered as possible candles before shape filtering.
+- **Detected candles**: candle-shaped groups accepted by the detector.
+- **Closed candles**: detected candles used for indicator calculations; the rightmost candle is omitted because it is usually still forming.
+
+The scan area is derived from the captured frame dimensions and the vertical distribution of colored pixels. The top banner and lower trade-control area are outside the search region. This is a visual heuristic, not semantic recognition of Quotex interface elements. Different themes, chart layouts, drawing tools, zoom levels, or screen-capture modes can still cause misses.
+
+## Accuracy and safety limits
+
+This is not a direct Quotex market-data integration. The app does not receive original OHLC values, exact asset prices, symbol metadata, or broker timestamps. Candle prices are approximated from screen coordinates, so calculated RSI, EMA and MACD are estimates and may differ materially from Quotex's own values.
+
+The app never logs in to Quotex, never clicks Buy/Sell, and never places orders. UP/DOWN only means the coded indicator conditions agree; it does not establish a predictive edge or guarantee the next candle direction. Verify behavior on a demo account and do not rely on it for real-money decisions.

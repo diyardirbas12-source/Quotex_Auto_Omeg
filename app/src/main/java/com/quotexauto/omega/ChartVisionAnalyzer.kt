@@ -1,6 +1,7 @@
 package com.quotexauto.omega
 
 import android.graphics.Bitmap
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -22,46 +23,117 @@ data class IndicatorDecision(
     val closedCandles: Int
 )
 
+data class FrameDiagnostics(
+    val frameWidth: Int = 0,
+    val frameHeight: Int = 0,
+    val roiLeft: Int = 0,
+    val roiTop: Int = 0,
+    val roiRight: Int = 0,
+    val roiBottom: Int = 0,
+    val colorPixels: Int = 0,
+    val candidateColumns: Int = 0,
+    val candidateGroups: Int = 0,
+    val frameNumber: Long = 0L,
+    val lastFrameAt: Long = 0L
+) {
+    fun regionLabel(): String {
+        if (frameWidth <= 0 || frameHeight <= 0) return "غير متاح"
+        return "x " + roiLeft + "–" + roiRight + " / y " + roiTop + "–" + roiBottom
+    }
+}
+
 data class VisionAnalysis(
     val detectedCandles: Int,
-    val decision: IndicatorDecision
+    val decision: IndicatorDecision,
+    val diagnostics: FrameDiagnostics
 )
 
 object ChartVisionAnalyzer {
+    /**
+     * Finds red/green candle-shaped components inside a conservative chart zone.
+     * The zone is scaled to the captured frame, then tightened from the distribution
+     * of colored pixels. The floating panel and the trade-control strip are below it.
+     */
     fun analyze(bitmap: Bitmap): VisionAnalysis {
         val width = bitmap.width
         val height = bitmap.height
-        if (width < 200 || height < 300) {
-            return VisionAnalysis(0, IndicatorEngine.waitDecision("حجم الشاشة غير كافٍ", 0))
+        val baseLeft = (width * 0.015f).toInt().coerceAtLeast(0)
+        val baseRight = (width * 0.94f).toInt().coerceAtMost(width)
+        val baseTop = (height * 0.105f).toInt().coerceAtLeast(0)
+        val baseBottom = (height * 0.69f).toInt().coerceAtMost(height)
+
+        fun empty(reason: String, pixels: Int = 0, columns: Int = 0, groups: Int = 0): VisionAnalysis {
+            val diagnostics = FrameDiagnostics(
+                frameWidth = width,
+                frameHeight = height,
+                roiLeft = baseLeft,
+                roiTop = baseTop,
+                roiRight = baseRight,
+                roiBottom = baseBottom,
+                colorPixels = pixels,
+                candidateColumns = columns,
+                candidateGroups = groups
+            )
+            return VisionAnalysis(0, IndicatorEngine.waitDecision(reason, 0), diagnostics)
         }
 
-        // Scan the chart's central area. Side panels, navigation and trade controls are excluded.
-        val left = (width * 0.045f).toInt().coerceAtLeast(0)
-        val right = (width * 0.91f).toInt().coerceAtMost(width)
-        val top = (height * 0.17f).toInt().coerceAtLeast(0)
-        val bottom = (height * 0.76f).toInt().coerceAtMost(height)
-        val scanWidth = right - left
-        val scanHeight = bottom - top
-        if (scanWidth < 100 || scanHeight < 100) {
-            return VisionAnalysis(0, IndicatorEngine.waitDecision("منطقة الرسم غير واضحة", 0))
+        if (width < 240 || height < 360 || baseRight - baseLeft < 120 || baseBottom - baseTop < 120) {
+            return empty("أبعاد الإطار أصغر من الحد المطلوب للتحليل")
         }
 
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        val activeColumns = BooleanArray(scanWidth)
 
-        for (x in 0 until scanWidth) {
-            var colored = 0
-            val absoluteX = left + x
-            var y = top
-            while (y < bottom) {
-                if (isCandleColor(pixels[y * width + absoluteX])) colored++
-                y++
+        val scanHeight = baseBottom - baseTop
+        val rowHistogram = IntArray(scanHeight)
+        var colorPixelCount = 0
+        for (y in baseTop until baseBottom) {
+            val rowOffset = y * width
+            for (x in baseLeft until baseRight) {
+                if (candleColorKind(pixels[rowOffset + x]) != 0) {
+                    rowHistogram[y - baseTop]++
+                    colorPixelCount++
+                }
             }
-            activeColumns[x] = colored >= 2
         }
 
-        val groups = mutableListOf<IntRange>()
+        if (colorPixelCount < 18) {
+            return empty(
+                "لم تظهر ألوان شموع كافية داخل منطقة الرسم؛ تحقق من اختيار نافذة Quotex في إذن المشاركة",
+                colorPixelCount
+            )
+        }
+
+        // Quantiles reject a few stray colored pixels from labels or controls.
+        val qTop = weightedPercentile(rowHistogram, 0.02f)
+        val qBottom = weightedPercentile(rowHistogram, 0.98f)
+        val verticalPadding = max(5, (height * 0.006f).toInt())
+        var roiTop = (baseTop + qTop - verticalPadding).coerceAtLeast(baseTop)
+        var roiBottom = (baseTop + qBottom + verticalPadding + 1).coerceAtMost(baseBottom)
+        if (roiBottom - roiTop < max(28, (height * 0.025f).toInt())) {
+            roiTop = baseTop
+            roiBottom = baseBottom
+        }
+
+        val roiHeight = roiBottom - roiTop
+        val columnCounts = IntArray(baseRight - baseLeft)
+        val columnRed = IntArray(baseRight - baseLeft)
+        val columnGreen = IntArray(baseRight - baseLeft)
+
+        for (x in baseLeft until baseRight) {
+            val relativeX = x - baseLeft
+            for (y in roiTop until roiBottom) {
+                val kind = candleColorKind(pixels[y * width + x])
+                if (kind != 0) {
+                    columnCounts[relativeX]++
+                    if (kind > 0) columnGreen[relativeX]++ else columnRed[relativeX]++
+                }
+            }
+        }
+
+        val activeColumns = BooleanArray(columnCounts.size) { columnCounts[it] >= 2 }
+        val activeColumnCount = activeColumns.count { it }
+        val rawGroups = mutableListOf<IntRange>()
         var groupStart = -1
         var lastActive = -1
         for (x in activeColumns.indices) {
@@ -69,30 +141,29 @@ object ChartVisionAnalyzer {
                 if (groupStart < 0) {
                     groupStart = x
                 } else if (x - lastActive > 3) {
-                    if (lastActive >= groupStart) groups.add(groupStart..lastActive)
+                    if (lastActive >= groupStart) rawGroups.add(groupStart..lastActive)
                     groupStart = x
                 }
                 lastActive = x
             }
         }
-        if (groupStart >= 0 && lastActive >= groupStart) groups.add(groupStart..lastActive)
+        if (groupStart >= 0 && lastActive >= groupStart) rawGroups.add(groupStart..lastActive)
 
         val candles = mutableListOf<VisualCandle>()
-        for (group in groups) {
-            val candleWidth = group.last - group.first + 1
-            if (candleWidth !in 2..24) continue
+        for (group in rawGroups) {
+            val groupWidth = group.last - group.first + 1
+            if (groupWidth !in 2..18) continue
 
-            val rowCounts = IntArray(scanHeight)
             var green = 0
             var red = 0
-            var minY = scanHeight
+            var minY = roiHeight
             var maxY = -1
+            val rowCounts = IntArray(roiHeight)
 
             for (relativeX in group) {
-                val absoluteX = left + relativeX
-                for (relativeY in 0 until scanHeight) {
-                    val color = pixels[(top + relativeY) * width + absoluteX]
-                    val kind = candleColorKind(color)
+                val absoluteX = baseLeft + relativeX
+                for (relativeY in 0 until roiHeight) {
+                    val kind = candleColorKind(pixels[(roiTop + relativeY) * width + absoluteX])
                     if (kind != 0) {
                         rowCounts[relativeY]++
                         if (kind > 0) green++ else red++
@@ -102,36 +173,51 @@ object ChartVisionAnalyzer {
                 }
             }
 
-            if (green + red < 5 || maxY <= minY) continue
-            val rowThreshold = max(2, (candleWidth * 0.30f).toInt())
-            var bodyTop = -1
-            var bodyBottom = -1
+            val total = green + red
+            if (total < 5 || maxY <= minY) continue
+            if (maxY - minY > roiHeight * 0.48f) continue
+            val dominant = max(green, red)
+            if (dominant.toFloat() / total.toFloat() < 0.60f) continue
+
+            // Candle bodies span multiple adjacent columns; single-pixel wicks do not.
+            val threshold = max(2, ceil(groupWidth * 0.30).toInt())
+            var bestTop = -1
+            var bestBottom = -1
+            var runTop = -1
             for (y in rowCounts.indices) {
-                if (rowCounts[y] >= rowThreshold) {
-                    if (bodyTop < 0) bodyTop = y
-                    bodyBottom = y
+                if (rowCounts[y] >= threshold) {
+                    if (runTop < 0) runTop = y
+                } else if (runTop >= 0) {
+                    if (bestTop < 0 || y - runTop > bestBottom - bestTop + 1) {
+                        bestTop = runTop
+                        bestBottom = y - 1
+                    }
+                    runTop = -1
                 }
             }
-            if (bodyTop < 0 || bodyBottom <= bodyTop) continue
-            if (maxY - minY > scanHeight * 0.55f) continue
+            if (runTop >= 0 && (bestTop < 0 || rowCounts.size - runTop > bestBottom - bestTop + 1)) {
+                bestTop = runTop
+                bestBottom = rowCounts.lastIndex
+            }
+            if (bestTop < 0 || bestBottom - bestTop < 1) continue
 
-            val bullish = green >= red
+            val bullish = green > red
             val openY: Double
             val closeY: Double
             if (bullish) {
-                openY = (top + bodyBottom).toDouble()
-                closeY = (top + bodyTop).toDouble()
+                openY = (roiTop + bestBottom).toDouble()
+                closeY = (roiTop + bestTop).toDouble()
             } else {
-                openY = (top + bodyTop).toDouble()
-                closeY = (top + bodyBottom).toDouble()
+                openY = (roiTop + bestTop).toDouble()
+                closeY = (roiTop + bestBottom).toDouble()
             }
 
             candles.add(
                 VisualCandle(
-                    x = left + (group.first + group.last) / 2,
+                    x = baseLeft + (group.first + group.last) / 2,
                     open = -openY,
-                    high = -(top + minY).toDouble(),
-                    low = -(top + maxY).toDouble(),
+                    high = -(roiTop + minY).toDouble(),
+                    low = -(roiTop + maxY).toDouble(),
                     close = -closeY,
                     bullish = bullish
                 )
@@ -144,21 +230,48 @@ object ChartVisionAnalyzer {
                 acc
             }
 
-        // The rightmost candle is normally still forming on a live chart; exclude it.
         val closed = if (ordered.size > 1) ordered.dropLast(1) else emptyList()
         val decision = IndicatorEngine.evaluate(closed.map { it.close })
-        return VisionAnalysis(ordered.size, decision)
+        val diagnostics = FrameDiagnostics(
+            frameWidth = width,
+            frameHeight = height,
+            roiLeft = baseLeft,
+            roiTop = roiTop,
+            roiRight = baseRight,
+            roiBottom = roiBottom,
+            colorPixels = colorPixelCount,
+            candidateColumns = activeColumnCount,
+            candidateGroups = rawGroups.size
+        )
+        return VisionAnalysis(ordered.size, decision, diagnostics)
     }
 
-    private fun isCandleColor(color: Int): Boolean = candleColorKind(color) != 0
+    private fun weightedPercentile(histogram: IntArray, percentile: Float): Int {
+        val total = histogram.sum()
+        if (total <= 0) return 0
+        val target = (total * percentile).toInt().coerceAtLeast(1)
+        var cumulative = 0
+        for (index in histogram.indices) {
+            cumulative += histogram[index]
+            if (cumulative >= target) return index
+        }
+        return histogram.lastIndex
+    }
 
-    // Quotex commonly uses green/red candles. Thresholds tolerate anti-aliasing and dark themes.
-    private fun candleColorKind(color: Int): Int {
+    /**
+     * Quotex themes vary. Use channel dominance and saturation rather than one exact RGB.
+     * Neutral grid lines, gray text, blue price tags and yellow controls are rejected.
+     */
+    internal fun candleColorKind(color: Int): Int {
         val r = (color shr 16) and 0xFF
         val g = (color shr 8) and 0xFF
         val b = color and 0xFF
-        val green = g > 75 && g > r * 1.22 && g > b * 1.08
-        val red = r > 90 && r > g * 1.25 && r > b * 1.12
+        val maxChannel = max(r, max(g, b))
+        val minChannel = min(r, min(g, b))
+        if (maxChannel < 62 || maxChannel - minChannel < 28) return 0
+
+        val green = g >= 65 && g - r >= 18 && g - b >= 14 && g > r * 1.12
+        val red = r >= 72 && r - g >= 22 && r - b >= 18 && r > g * 1.16
         return when {
             green -> 1
             red -> -1
@@ -174,7 +287,7 @@ object IndicatorEngine {
     fun evaluate(closes: List<Double>): IndicatorDecision {
         if (closes.size < MIN_CLOSED_CANDLES) {
             return waitDecision(
-                "تحتاج إلى 40 شمعة مغلقة على الأقل؛ غيّر التكبير لإظهار شموع أكثر",
+                "تم رصد " + closes.size + " شمعة مغلقة؛ يلزم 40 على الأقل لحساب المؤشرات",
                 closes.size
             )
         }
@@ -212,15 +325,10 @@ object IndicatorEngine {
         val reason = when (signal) {
             "UP" -> "توافق صاعد: EMA9 أعلى EMA21 وMACD صاعد وRSI ضمن النطاق"
             "DOWN" -> "توافق هابط: EMA9 أدنى EMA21 وMACD هابط وRSI ضمن النطاق"
-            else -> buildString {
-                append("لا يوجد توافق كامل بين المؤشرات: ")
-                append("RSI ")
-                append(String.format(java.util.Locale.US, "%.1f", rsi))
-                append("، EMA ")
-                append(if (emaBullish) "صاعد" else if (emaBearish) "هابط" else "متقارب")
-                append("، MACD ")
-                append(if (macdBullish) "صاعد" else if (macdBearish) "هابط" else "غير مؤكد")
-            }
+            else -> "لا يوجد توافق كامل: RSI " +
+                String.format(java.util.Locale.US, "%.1f", rsi) +
+                "، EMA " + (if (emaBullish) "صاعد" else if (emaBearish) "هابط" else "متقارب") +
+                "، MACD " + (if (macdBullish) "صاعد" else if (macdBearish) "هابط" else "غير مؤكد")
         }
 
         return IndicatorDecision(

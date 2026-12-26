@@ -40,6 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private val captureLauncher =
@@ -73,7 +76,7 @@ class MainActivity : ComponentActivity() {
                 while (true) {
                     snapshot = VisionStateStore.read(this@MainActivity)
                     overlayAllowed = Settings.canDrawOverlays(this@MainActivity)
-                    delay(900L)
+                    delay(700L)
                 }
             }
 
@@ -85,6 +88,9 @@ class MainActivity : ComponentActivity() {
                 "DOWN" -> Color(0xFFFF727A)
                 else -> Color(0xFFFFC56B)
             }
+            val frameTime = if (snapshot.lastFrameAt > 0L) {
+                SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(snapshot.lastFrameAt))
+            } else "لم يصل إطار بعد"
 
             MaterialTheme(colorScheme = darkColorScheme(primary = accent, background = background, surface = panel)) {
                 Surface(Modifier.fillMaxSize(), color = background) {
@@ -104,8 +110,8 @@ class MainActivity : ComponentActivity() {
                                 Text(snapshot.signal, color = signalColor, fontSize = 36.sp)
                                 Text(snapshot.reason, color = Color.White, fontSize = 13.sp)
                                 Text(
-                                    "الشموع المكتشفة بصرياً: " + snapshot.detectedCandles +
-                                        "    |    الشموع المغلقة المستخدمة: " + snapshot.closedCandles,
+                                    "الشموع المكتشفة: " + snapshot.detectedCandles +
+                                        " | المغلقة المستخدمة: " + snapshot.closedCandles,
                                     color = Color.LightGray,
                                     fontSize = 12.sp
                                 )
@@ -118,11 +124,39 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
+                                Text("LIVE CAPTURE DIAGNOSTICS", color = accent, fontSize = 11.sp)
+                                Text("آخر إطار مستلم: " + frameTime, color = Color.White, fontSize = 14.sp)
+                                Text(
+                                    "الإطارات المستلمة: " + snapshot.frameNumber +
+                                        " | الدقة: " + snapshot.frameWidth + "×" + snapshot.frameHeight,
+                                    color = Color.LightGray,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    "المنطقة المكتشفة: " + snapshot.roi,
+                                    color = Color.LightGray,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    "بكسلات الأحمر/الأخضر: " + snapshot.colorPixels +
+                                        " | أعمدة نشطة: " + snapshot.candidateColumns +
+                                        " | مجموعات مرشحة: " + snapshot.candidateGroups,
+                                    color = Color.LightGray,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
                                 Text("INDICATORS — AUTOMATIC", color = accent, fontSize = 11.sp)
                                 Text("RSI(14): " + snapshot.rsi, color = Color.White, fontSize = 15.sp)
                                 Text(snapshot.ema, color = Color.White, fontSize = 15.sp)
                                 Text(snapshot.macd, color = Color.White, fontSize = 15.sp)
-                                Text("Signal rule: all three indicators must agree; otherwise WAIT.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("لا تظهر UP أو DOWN إلا عند توفر 40 شمعة مغلقة وتوافق الشروط الثلاثة.", color = Color.LightGray, fontSize = 10.sp)
                             }
                         }
 
@@ -136,7 +170,7 @@ class MainActivity : ComponentActivity() {
                                     "Floating window: " + if (overlayAllowed) "ENABLED" else "NOT ENABLED",
                                     color = if (overlayAllowed) accent else Color(0xFFFFC56B)
                                 )
-                                Text("Screen capture: requested at the start of every session", color = Color.LightGray, fontSize = 11.sp)
+                                Text("يجب السماح بمشاركة الشاشة في كل جلسة جديدة.", color = Color.LightGray, fontSize = 11.sp)
                             }
                         }
 
@@ -159,16 +193,19 @@ class MainActivity : ComponentActivity() {
                         }
 
                         OutlinedButton(
-                            onClick = { stopService(Intent(this@MainActivity, ScreenAnalyzerService::class.java)) },
+                            onClick = {
+                                val stopIntent = Intent(this@MainActivity, ScreenAnalyzerService::class.java).apply {
+                                    action = ScreenAnalyzerService.ACTION_STOP
+                                }
+                                startService(stopIntent)
+                            },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("STOP ANALYSIS")
                         }
 
                         OutlinedButton(
-                            onClick = {
-                                snapshot = VisionStateStore.read(this@MainActivity)
-                            },
+                            onClick = { snapshot = VisionStateStore.read(this@MainActivity) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("REFRESH STATUS")
@@ -176,17 +213,12 @@ class MainActivity : ComponentActivity() {
 
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            "Setup: open Quotex, choose the 1-minute chart, zoom out until at least 41 candles are visible, then start capture. In the Android capture chooser, select the Quotex app window if offered.",
+                            "الإعداد: افتح Quotex على مخطط الدقيقة، ثم ابدأ الالتقاط. عند ظهور اختيار Android، اختر نافذة Quotex فقط إن كان هذا الخيار متاحاً. سيحاول المحلل تحديد مساحة الرسم تلقائياً واستبعاد شريط التداول.",
                             color = Color(0xFFFFC56B),
                             fontSize = 11.sp
                         )
                         Text(
-                            "Local processing only. No account login, no trading API, no cloud AI, no training and no automatic orders. Screen reading requires your approval each time.",
-                            color = Color.LightGray,
-                            fontSize = 10.sp
-                        )
-                        Text(
-                            "Important limitation: the indicators are calculated from candle pixels, not Quotex's original OHLC feed. If the chart is blocked, resized, recolored or too small, the app must show WAIT.",
+                            "المعالجة محلية. لا يحتاج التطبيق إلى تسجيل دخول أو API، ولا ينفذ صفقات. المؤشرات تقديرية لأنها تُحسب من مواضع البكسلات وليس من بيانات OHLC الأصلية.",
                             color = Color.LightGray,
                             fontSize = 10.sp
                         )

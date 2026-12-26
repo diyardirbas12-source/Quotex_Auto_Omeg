@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -26,7 +27,9 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
-import android.content.pm.ServiceInfo
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class ScreenAnalyzerService : Service() {
     companion object {
@@ -36,6 +39,8 @@ class ScreenAnalyzerService : Service() {
         const val EXTRA_DATA = "projection_result_data"
         private const val NOTIFICATION_ID = 9421
         private const val CHANNEL_ID = "quotex_vision_capture"
+        private const val FRAME_INTERVAL_MS = 850L
+        private const val FRAME_STALE_MS = 5500L
     }
 
     private var projection: MediaProjection? = null
@@ -45,6 +50,9 @@ class ScreenAnalyzerService : Service() {
     private var workerHandler: Handler? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastFrameAt = 0L
+    private var lastAnalyzedAt = 0L
+    private var captureStartedAt = 0L
+    private var frameNumber = 0L
     private var shuttingDown = false
 
     private var windowManager: WindowManager? = null
@@ -54,16 +62,37 @@ class ScreenAnalyzerService : Service() {
     private var reasonText: TextView? = null
     private var overlayParams: WindowManager.LayoutParams? = null
 
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (projection == null || shuttingDown) return
+            val now = System.currentTimeMillis()
+            val message = when {
+                lastFrameAt == 0L && now - captureStartedAt > FRAME_STALE_MS ->
+                    "لم يصل أي إطار من Android؛ أوقف المشاركة وابدأها مجدداً واختر نافذة Quotex"
+                lastFrameAt > 0L && now - lastFrameAt > FRAME_STALE_MS ->
+                    "توقف تدفق إطارات الشاشة منذ أكثر من 5 ثوانٍ؛ تحقق من إذن المشاركة"
+                else -> null
+            }
+            if (message != null) {
+                VisionStateStore.setStatus(this@ScreenAnalyzerService, true, message)
+                mainHandler.post { reasonText?.text = message }
+            }
+            mainHandler.postDelayed(this, 2200L)
+        }
+    }
+
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
             mainHandler.post {
-                VisionStateStore.reset(this@ScreenAnalyzerService, "أوقف النظام مشاركة الشاشة")
-                stopSession(removeNotification = true)
+                if (!shuttingDown) {
+                    VisionStateStore.reset(this@ScreenAnalyzerService, "أوقف Android مشاركة الشاشة أو سُحب الإذن")
+                    stopSession(removeNotification = true)
+                    stopSelf()
+                }
             }
         }
 
         override fun onCapturedContentResize(width: Int, height: Int) {
-            // The user may rotate the phone or switch the captured app window.
             mainHandler.post { recreateVirtualDisplay(width, height) }
         }
     }
@@ -71,7 +100,7 @@ class ScreenAnalyzerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                VisionStateStore.reset(this, "تم إيقاف التحليل")
+                VisionStateStore.reset(this, "تم إيقاف التحليل بطلب المستخدم")
                 stopSession(removeNotification = true)
                 stopSelf()
                 return START_NOT_STICKY
@@ -80,15 +109,17 @@ class ScreenAnalyzerService : Service() {
                 val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
                 val data = readProjectionIntent(intent)
                 if (data == null) {
-                    VisionStateStore.reset(this, "لم يصل إذن التقاط الشاشة")
+                    VisionStateStore.reset(this, "لم يصل إذن التقاط الشاشة من Android")
                     stopSelf()
                     return START_NOT_STICKY
                 }
                 try {
+                    if (projection != null) stopSession(removeNotification = false)
                     startCaptureForeground()
                     beginCapture(resultCode, data)
                 } catch (error: Exception) {
-                    VisionStateStore.reset(this, "تعذر بدء الالتقاط: " + (error.message ?: "خطأ غير معروف"))
+                    val message = "تعذر بدء الالتقاط: " + (error.message ?: "خطأ غير معروف")
+                    VisionStateStore.reset(this, message)
                     stopSession(removeNotification = true)
                     stopSelf()
                 }
@@ -143,13 +174,14 @@ class ScreenAnalyzerService : Service() {
 
     private fun beginCapture(resultCode: Int, data: Intent) {
         if (!Settings.canDrawOverlays(this)) {
-            throw IllegalStateException("امنح إذن النافذة العائمة أولاً")
+            throw IllegalStateException("امنح إذن الظهور فوق التطبيقات أولاً")
         }
 
         val metrics = resources.displayMetrics
         val width = metrics.widthPixels
         val height = metrics.heightPixels
         val density = metrics.densityDpi
+        if (width <= 0 || height <= 0) throw IllegalStateException("تعذر تحديد أبعاد الشاشة")
 
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val newProjection = manager.getMediaProjection(resultCode, data)
@@ -161,43 +193,8 @@ class ScreenAnalyzerService : Service() {
         workerThread = HandlerThread("QuotexVisionFrames").also { it.start() }
         workerHandler = Handler(workerThread!!.looper)
 
-        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-        imageReader?.setOnImageAvailableListener({ reader ->
-            val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
-            try {
-                val now = System.currentTimeMillis()
-                if (now - lastFrameAt < 850L) return@setOnImageAvailableListener
-                lastFrameAt = now
-
-                val bitmap = imageToBitmap(image) ?: return@setOnImageAvailableListener
-                try {
-                    val analysis = ChartVisionAnalyzer.analyze(bitmap)
-                    val status = when {
-                        analysis.detectedCandles == 0 -> "لم أكتشف شموعاً ملونة داخل منطقة الرسم"
-                        analysis.detectedCandles < 41 -> "تم اكتشاف " + analysis.detectedCandles + " شمعة؛ أظهر 41 شمعة أو أكثر"
-                        else -> "تحليل بصري مباشر؛ آخر تحديث " +
-                            java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
-                    }
-                    VisionStateStore.write(
-                        this@ScreenAnalyzerService,
-                        true,
-                        status,
-                        analysis.detectedCandles,
-                        analysis.decision
-                    )
-                    mainHandler.post { updateOverlay(analysis) }
-                } finally {
-                    bitmap.recycle()
-                }
-            } catch (error: Exception) {
-                VisionStateStore.reset(
-                    this@ScreenAnalyzerService,
-                    "تعذر تحليل الإطار: " + (error.message ?: "خطأ بصري")
-                )
-            } finally {
-                image.close()
-            }
-        }, workerHandler)
+        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+        imageReader?.setOnImageAvailableListener({ reader -> processLatestImage(reader) }, workerHandler)
 
         virtualDisplay = newProjection.createVirtualDisplay(
             "Q-Lens-Quotex",
@@ -208,50 +205,88 @@ class ScreenAnalyzerService : Service() {
             imageReader!!.surface,
             null,
             workerHandler
-        )
+        ) ?: throw IllegalStateException("تعذر إنشاء شاشة الالتقاط الافتراضية")
 
-        VisionStateStore.write(
-            this,
-            true,
-            "مشاركة الشاشة بدأت؛ افتح Quotex وأبقِ الرسم البياني ظاهراً",
-            0,
-            IndicatorEngine.waitDecision("بانتظار إطار شاشة صالح", 0)
-        )
+        captureStartedAt = System.currentTimeMillis()
+        lastFrameAt = 0L
+        lastAnalyzedAt = 0L
+        frameNumber = 0L
+        VisionStateStore.reset(this, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
+        VisionStateStore.setStatus(this, true, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
         showOverlay()
+        mainHandler.removeCallbacks(watchdog)
+        mainHandler.postDelayed(watchdog, 2500L)
     }
 
     private fun recreateVirtualDisplay(width: Int, height: Int) {
-        if (width <= 0 || height <= 0 || projection == null) return
-        val metrics = resources.displayMetrics
-        val density = metrics.densityDpi
-        virtualDisplay?.resize(width, height, density)
-        imageReader?.close()
-        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-        imageReader?.setOnImageAvailableListener({ reader ->
-            processLatestImage(reader)
-        }, workerHandler)
-        virtualDisplay?.setSurface(imageReader?.surface)
+        if (width <= 0 || height <= 0 || projection == null || workerHandler == null) return
+        try {
+            val density = resources.displayMetrics.densityDpi
+            val oldReader = imageReader
+            imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+            imageReader?.setOnImageAvailableListener({ reader -> processLatestImage(reader) }, workerHandler)
+            virtualDisplay?.resize(width, height, density)
+            virtualDisplay?.setSurface(imageReader?.surface)
+            oldReader?.close()
+            VisionStateStore.setStatus(this, true, "تغيرت أبعاد الالتقاط إلى " + width + "×" + height + "؛ أعيد ضبط محلل الرسم")
+        } catch (error: Exception) {
+            val message = "فشل ضبط أبعاد التقاط الشاشة: " + (error.message ?: "خطأ")
+            VisionStateStore.setStatus(this, true, message)
+            mainHandler.post { reasonText?.text = message }
+        }
     }
 
     private fun processLatestImage(reader: ImageReader) {
-        val image = reader.acquireLatestImage() ?: return
+        val image: Image = try {
+            reader.acquireLatestImage() ?: return
+        } catch (error: Exception) {
+            val message = "تعذر استلام إطار الشاشة: " + (error.message ?: "خطأ")
+            VisionStateStore.setStatus(this, projection != null, message)
+            mainHandler.post { reasonText?.text = message }
+            return
+        }
+
         try {
             val now = System.currentTimeMillis()
-            if (now - lastFrameAt < 850L) return
             lastFrameAt = now
-            val bitmap = imageToBitmap(image) ?: return
+            frameNumber += 1
+            if (now - lastAnalyzedAt < FRAME_INTERVAL_MS) return
+            lastAnalyzedAt = now
+
+            val bitmap = imageToBitmap(image)
+                ?: throw IllegalStateException("وصل إطار فارغ أو غير صالح من Android")
             try {
-                val analysis = ChartVisionAnalyzer.analyze(bitmap)
-                val status = if (analysis.detectedCandles < 41) {
-                    "الشموع المكتشفة: " + analysis.detectedCandles + "؛ وسّع الرسم لإظهار 41 شمعة"
-                } else {
-                    "تحليل بصري مباشر"
+                val rawAnalysis = ChartVisionAnalyzer.analyze(bitmap)
+                val diagnostics = rawAnalysis.diagnostics.copy(
+                    frameNumber = frameNumber,
+                    lastFrameAt = now
+                )
+                val analysis = rawAnalysis.copy(diagnostics = diagnostics)
+                val status = when {
+                    analysis.detectedCandles == 0 ->
+                        "الإطار وصل؛ لم أتعرف على شموع. بكسلات اللون: " + diagnostics.colorPixels +
+                            "، مجموعات مرشحة: " + diagnostics.candidateGroups
+                    analysis.decision.closedCandles < 40 ->
+                        "اكتُشفت " + analysis.detectedCandles + " شمعة، لكن المغلقة " +
+                            analysis.decision.closedCandles + "؛ يلزم 40"
+                    else -> "تحليل مباشر؛ الإطار رقم " + frameNumber
                 }
-                VisionStateStore.write(this, true, status, analysis.detectedCandles, analysis.decision)
+                VisionStateStore.write(
+                    this@ScreenAnalyzerService,
+                    true,
+                    status,
+                    analysis.detectedCandles,
+                    analysis.decision,
+                    diagnostics
+                )
                 mainHandler.post { updateOverlay(analysis) }
             } finally {
                 bitmap.recycle()
             }
+        } catch (error: Exception) {
+            val message = "خطأ أثناء تحليل الإطار: " + (error.message ?: error.javaClass.simpleName)
+            VisionStateStore.setStatus(this, projection != null, message)
+            mainHandler.post { reasonText?.text = message }
         } finally {
             image.close()
         }
@@ -323,7 +358,7 @@ class ScreenAnalyzerService : Service() {
             reasonText = TextView(this).apply {
                 textSize = 9f
                 setTextColor(android.graphics.Color.rgb(255, 202, 120))
-                maxLines = 2
+                maxLines = 3
             }
             root.addView(reasonText)
 
@@ -343,27 +378,33 @@ class ScreenAnalyzerService : Service() {
         }
 
         try {
-            if (overlay?.parent == null) {
-                windowManager?.addView(overlay, overlayParams)
-            }
-        } catch (_: Exception) { }
+            if (overlay?.parent == null) windowManager?.addView(overlay, overlayParams)
+        } catch (error: Exception) {
+            VisionStateStore.setStatus(this, projection != null, "تعذر عرض النافذة العائمة: " + (error.message ?: "خطأ"))
+        }
     }
 
     private fun updateOverlay(analysis: VisionAnalysis) {
         val decision = analysis.decision
-        val currentSignal = decision.signal
-        signalText?.text = currentSignal
+        signalText?.text = decision.signal
         signalText?.setTextColor(
-            when (currentSignal) {
+            when (decision.signal) {
                 "UP" -> android.graphics.Color.rgb(65, 220, 145)
                 "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
                 else -> android.graphics.Color.rgb(255, 200, 105)
             }
         )
+        val diag = analysis.diagnostics
+        val frameTime = if (diag.lastFrameAt > 0L) {
+            SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(diag.lastFrameAt))
+        } else "—"
         detailsText?.text = "Candles " + analysis.detectedCandles +
-            "  •  RSI " + (decision.rsi?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "—") +
-            "\n" + decision.emaTrend + " EMA9/21  •  " + decision.macdTrend + " MACD"
-        reasonText?.text = decision.reason
+            " (" + decision.closedCandles + " closed) • RSI " +
+            (decision.rsi?.let { String.format(Locale.US, "%.1f", it) } ?: "—") +
+            "\n" + decision.emaTrend + " EMA9/21 • " + decision.macdTrend + " MACD" +
+            "\nFrame " + diag.frameWidth + "×" + diag.frameHeight + " • " + frameTime
+        reasonText?.text = decision.reason +
+            "\nColor pixels " + diag.colorPixels + " • groups " + diag.candidateGroups
         showOverlay()
     }
 
@@ -380,9 +421,11 @@ class ScreenAnalyzerService : Service() {
     private fun stopSession(removeNotification: Boolean) {
         if (shuttingDown) return
         shuttingDown = true
+        mainHandler.removeCallbacks(watchdog)
 
         try { virtualDisplay?.release() } catch (_: Exception) { }
         virtualDisplay = null
+        try { imageReader?.setOnImageAvailableListener(null, null) } catch (_: Exception) { }
         try { imageReader?.close() } catch (_: Exception) { }
         imageReader = null
 
@@ -410,6 +453,7 @@ class ScreenAnalyzerService : Service() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(watchdog)
         VisionStateStore.reset(this, "تم إيقاف خدمة تحليل الشاشة")
         stopSession(removeNotification = true)
         super.onDestroy()
