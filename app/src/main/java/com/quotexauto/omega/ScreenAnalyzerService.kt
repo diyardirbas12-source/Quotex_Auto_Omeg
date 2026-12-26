@@ -363,8 +363,9 @@ class ScreenAnalyzerService : Service() {
                     analysis.detectedCandles == 0 ->
                         "الإطار وصل؛ لم أتعرف على شموع. بكسلات اللون: " + diagnostics.colorPixels +
                             "، مجموعات مرشحة: " + diagnostics.candidateGroups
-                    analysis.detectedCandles < StrategyEngine.MIN_CANDLES ->
-                        "اكتُشفت " + analysis.detectedCandles + " شمعة؛ يلزم " + StrategyEngine.MIN_CANDLES + " شمعة للتحليل"
+                    analysis.detectedCandles <= StrategyEngine.MIN_CANDLES ->
+                        "اكتُشفت " + analysis.detectedCandles + " شمعة مرئية؛ يلزم " +
+                            (StrategyEngine.MIN_CANDLES + 1) + " شمعة (24 مكتملة وواحدة جارية)"
                     publishSignalNow ->
                         "تم تثبيت نتيجة الدقيقة الحالية؛ ستنتهي صلاحية الاتجاه عند بداية الدقيقة التالية"
                     inSignalWindow && publishedIntervalId != intervalId ->
