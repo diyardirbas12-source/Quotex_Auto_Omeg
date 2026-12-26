@@ -347,14 +347,17 @@ class ScreenAnalyzerService : Service() {
                             if (finalCandidate != null) {
                                 latchedDecision = finalCandidate
                                 publishSignalNow = true
+                                // Lock the minute only after a real directional result exists.
+                                publishedIntervalId = intervalId
+                                consensusGate.reset()
                             } else {
+                                // Keep retrying during the remaining pre-entry seconds.
+                                // A transient bad screen frame must not consume the whole minute.
                                 latchedDecision = IndicatorEngine.waitDecision(
-                                    "لا يمكن إصدار اتجاه موثوق: لم تُقرأ شموع مكتملة صالحة في نافذة التثبيت.",
+                                    "قراءة الشموع غير كافية بعد؛ تستمر المحاولة حتى بداية الدقيقة الجديدة.",
                                     liveCandidate.strengthScore
                                 )
                             }
-                            publishedIntervalId = intervalId
-                            consensusGate.reset()
                         }
                         confirmedCandidate != null -> {
                             // Direction is visible immediately; final publication remains
