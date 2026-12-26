@@ -1,43 +1,35 @@
-# QUOTEX AUTO Ω — Telegram Bot Signal Monitor
+# Q-LENS — Quotex Vision
 
-Android notification reader and floating signal reminder for Quotex. The configured source is **@EyadTraderBot** only.
+An Android screen-based chart reader that calculates RSI, EMA and MACD locally and shows a floating status panel.
 
-## Included in version 1.1.0
-
-- Reads Telegram notification previews after Android Notification Access is enabled.
-- Accepts notifications whose Telegram source metadata contains the exact bot name **EyadTraderBot**; notifications from other chats/channels are ignored.
-- Parses supported forex pairs, OTC suffixes, timeframe (M1–M5), CALL/PUT (also UP/DOWN), and the entry time.
-- Stores the latest accepted signal and local counters for accepted, ignored, and duplicate notifications.
-- Shows a floating panel over other apps with pair, timeframe, direction, entry time, and live countdown.
-- Uses an Android foreground service while the floating panel is enabled.
-- Schedules a local sound/vibration reminder **5 seconds before entry**.
-- Does not log in to Quotex, access account credentials, or place trades.
-
-## Important limits
-
-This app reads **Android Telegram notifications**, not Telegram's private bot API. It can only process messages that Telegram actually exposes in a notification preview. In Telegram, open the direct chat with @EyadTraderBot, enable message notifications, and allow full message previews. If notifications are disabled, grouped, or truncated, a message may not be parsed.
-
-The source filter relies on the notification title/chat metadata shown by your Telegram client. Verify the app's Accepted/Ignored counters with a test signal before relying on it. If Telegram labels the chat differently on your device, the bot may be ignored until that metadata is available.
-
-Entry times are interpreted in the Android device's current time zone. The dashboard displays that time-zone ID. Set the phone clock/time zone to the same basis as the bot and Quotex before testing. A mismatch can produce an incorrect reminder time. Exact-alarm permission improves timing; without it Android may deliver a reminder late.
-
-The parser validates common 3-letter currency/asset codes, M1–M5 timeframe, direction, and HH:mm or HH:mm:ss entry time. Unsupported message formats are counted as ignored, not guessed. The app does not calculate an independent market forecast or guarantee signal accuracy.
-
-## Install and configure
-
-1. Install the APK and allow notification permission.
-2. Tap **Enable Telegram notification access** and enable QUOTEX AUTO Ω in Android's Notification Access settings.
-3. In Telegram, open the direct bot chat **@EyadTraderBot**, enable notifications, and set message previews to show the full text.
-4. Return to the app and grant **floating window permission**.
-5. Tap **Show floating panel over Quotex**. Keep the foreground-service notification active while using the overlay.
-6. Grant **Exact alarm** access when Android offers it.
-7. Send or wait for a test bot signal and confirm the pair, direction, entry time, source status, and countdown before using it with a live account.
+## What it does
+- Requests Android screen-capture consent for each analysis session.
+- Runs screen capture in a foreground MediaProjection service.
+- Displays a floating UP / DOWN / WAIT panel over other apps.
+- Detects red and green candle-shaped pixel groups in the central chart region.
+- Calculates RSI(14), EMA(9/21) and MACD(12/26/9) without model training.
+- Requires at least 40 closed candles and agreement from all three indicators before showing UP or DOWN.
+- Processes frames on-device. The app does not need an account login, external API, cloud model, or Internet permission.
+- Does not place trades or interact with Quotex buttons.
 
 ## Build
+Open this branch in Android Studio or use the GitHub Actions workflow named Q-Lens Android APK. The debug APK is uploaded as a workflow artifact.
 
-Open the project in Android Studio and run gradle --no-daemon :app:assembleDebug.
+Branch: quotex-vision-indicators
 
-GitHub Actions also builds a debug APK on pushes to main and uploads it as an artifact named QUOTEX-AUTO-Omega-debug-apk.
+## Setup on Android
+1. Install the APK and open Q-LENS.
+2. Grant its floating-window permission.
+3. Open Quotex and display the 1-minute chart.
+4. Return to Q-LENS and start live analysis.
+5. Approve the Android screen-capture prompt. When the system offers app-only capture, select the Quotex window.
+6. Keep the chart visible and zoom out until at least 41 candles are visible.
 
-Package: com.quotexauto.omega  
-Version: 1.1.0 (versionCode 2)
+Android may stop a capture session if the user revokes permission or the source app ends sharing. Start a new session to resume.
+
+## Important accuracy limits
+This is a visual prototype, not a direct Quotex market-data integration. It reads candle colors and pixel positions from the screen; it does not receive Quotex's original OHLC values, exact prices, asset symbol, or exchange timestamps. RSI, EMA and MACD are therefore estimates derived from screen coordinates, not verified platform indicator values. The last visible candle is excluded because it is usually still forming.
+
+The current detector scans a fixed central portion of the screen and relies on red/green candle colors. It can miss candles when the chart layout, zoom, colors, theme, orientation, or overlays differ. It must show WAIT when too few candles are detected. Do not treat any UP/DOWN output as a guarantee or as evidence of a profitable strategy. Test it in a demo environment and compare its readings with the platform before considering any real-money use.
+
+Q-LENS does not provide a verified predictive edge. Past chart patterns and technical indicators cannot guarantee the direction of the next one-minute candle.
