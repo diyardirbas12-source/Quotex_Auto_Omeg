@@ -25,7 +25,8 @@ object SignalStore {
             .putString("entryTime", signal.entryTime)
             .putString("direction", signal.direction)
             .putString("raw", signal.rawText)
-            .putString("source", signal.source)\n            .putString("payout", signal.payout)
+            .putString("source", signal.source)
+            .putString("payout", signal.payout)
             .putLong("entryEpoch", signal.entryEpochMillis)
             .putLong("receivedAt", signal.receivedAtMillis)
             .putString("signalId", signal.id)
@@ -46,7 +47,8 @@ object SignalStore {
             rawText = p.getString("raw", "") ?: "",
             entryEpochMillis = p.getLong("entryEpoch", 0L),
             receivedAtMillis = p.getLong("receivedAt", 0L),
-            source = p.getString("source", "@EyadTraderBot") ?: "@EyadTraderBot"
+            source = p.getString("source", "@EyadTraderBot") ?: "@EyadTraderBot",
+            payout = p.getString("payout", null)
         )
     }
 
@@ -71,5 +73,6 @@ object SignalStore {
     fun setOverlayEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("overlayEnabled", enabled).apply()
     }
+
     fun isOverlayEnabled(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("overlayEnabled", false)
 }
