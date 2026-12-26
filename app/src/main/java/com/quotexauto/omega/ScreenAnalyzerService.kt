@@ -72,13 +72,13 @@ class ScreenAnalyzerService : Service() {
     // A direction is published once, 10 seconds before the next M1 boundary,
     // and remains unchanged throughout the following minute.
     private val signalTimingGate = CandleCloseSignalGate(
-        leadMillis = 15_000L,
+        leadMillis = 20_000L,
         finalizationMillis = 10_000L
     )
     private val consensusGate = SignalConsensusGate(
-        windowSize = 5,
-        requiredMatches = 3,
-        minimumScore = 55
+        windowSize = 7,
+        requiredMatches = 4,
+        minimumScore = 60
     )
     private var activeIntervalId = Long.MIN_VALUE
     private var publishedIntervalId = Long.MIN_VALUE
@@ -310,7 +310,7 @@ class ScreenAnalyzerService : Service() {
                 }
 
                 // Internal analysis may update every frame, but the displayed decision
-                // is never replaced until the next one-shot lock. In the last 15 seconds
+                // is never replaced until the next one-shot lock. In the last 20 seconds
                 // the forming candle is used to gather independent reads; publication
                 // occurs once when 10 seconds remain before the next minute boundary.
                 val inSignalWindow = signalTimingGate.isInPublishWindow(now)
@@ -340,7 +340,7 @@ class ScreenAnalyzerService : Service() {
 
                     if (signalTimingGate.isFinalizationTime(now)) {
                         val majorityFallback = if (hasEnoughCandles && hasDirection) {
-                            consensusGate.bestAvailable()
+                            consensusGate.bestAvailable(minimumMatches = 3)
                         } else {
                             null
                         }
@@ -392,7 +392,7 @@ class ScreenAnalyzerService : Service() {
                     publishSignalNow ->
                         "ثُبّت قرار الصفقة التالية قبل بداية الدقيقة بنحو 10 ثوانٍ؛ لن يتغير المؤشر أثناء الصفقة"
                     inSignalWindow && publishedIntervalId != intervalId + 1L ->
-                        "تُجمع قراءات التأكيد في آخر 15 ثانية؛ يُقفل قرار واحد عند بقاء 10 ثوانٍ"
+                        "تُجمع قراءات التأكيد في آخر 20 ثانية؛ يُقفل قرار واحد عند بقاء 10 ثوانٍ"
                     stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
                         "الإشارة مقفلة وثابتة للصفقة الحالية؛ التحليل الداخلي يجمع تأكيدات القرار القادم"
                     else ->
