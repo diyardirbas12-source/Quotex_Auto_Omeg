@@ -101,9 +101,9 @@ class AdvancedStatsActivity : ComponentActivity() {
                         }
 
                         StatsCard("LIVE CAPTURE • قياس وصول الإطار") {
-                            MetricRow("آخر تأخر مقاس", "${vision.captureLatencyLastMs} ms")
-                            MetricRow("متوسط آخر 60 قراءة", "${vision.captureLatencyAverageMs} ms")
-                            MetricRow("أعلى تأخر في الجلسة", "${vision.captureLatencyMaxMs} ms")
+                            MetricRow("آخر تأخر مقاس", if (vision.captureLatencySamples > 0) "${vision.captureLatencyLastMs} ms" else "—")
+                            MetricRow("متوسط آخر 60 قراءة", if (vision.captureLatencySamples > 0) "${vision.captureLatencyAverageMs} ms" else "—")
+                            MetricRow("أعلى تأخر في الجلسة", if (vision.captureLatencySamples > 0) "${vision.captureLatencyMaxMs} ms" else "—")
                             MetricRow("عينات التأخر", vision.captureLatencySamples.toString())
                             Text("القياس هو فرق توقيت Image.timestamp عن لحظة استلام الإطار؛ لا يساوي زمن استجابة Quotex ولا يثبت زمن التنفيذ.", color = Color.LightGray, fontSize = 10.sp)
                         }
