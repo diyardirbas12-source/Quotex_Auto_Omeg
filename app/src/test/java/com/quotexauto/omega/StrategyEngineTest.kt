@@ -17,20 +17,21 @@ class StrategyEngineTest {
     }
 
     @Test
-    fun requiresTwentyValidCandles() {
-        val closes = (0 until 19).map { 100.0 + it * 0.1 }
+    fun requiresTwoValidClosedCandlesAtMinimum() {
+        val closes = listOf(100.0)
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("WAIT", result.signal)
-        assertTrue(result.reason.contains("20"))
+        assertTrue(result.reason.contains("2"))
     }
 
     @Test
-    fun twentyValidCandlesAreEnoughForAnInitialDirection() {
-        val closes = bullishSeries(20)
+    fun twoValidClosedCandlesProduceAPreliminaryDirection() {
+        val closes = listOf(100.0, 100.8)
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
-        assertTrue(result.signal == "UP" || result.signal == "DOWN")
+        assertEquals("UP", result.signal)
+        assertTrue(result.strengthScore in 25..96)
     }
 
     @Test
@@ -41,7 +42,7 @@ class StrategyEngineTest {
         assertEquals("UP", result.signal)
         assertTrue(result.strengthScore >= StrategyEngine.ENTRY_SCORE_FLOOR)
         assertTrue(result.reason.contains("ADX="))
-        assertTrue(result.reason.contains("أدلة الاتجاه"))
+        assertTrue(result.reason.contains("اتفاق المجموعات"))
     }
 
     @Test
