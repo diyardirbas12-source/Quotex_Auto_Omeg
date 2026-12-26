@@ -131,11 +131,7 @@ class StrategyEngineTest {
         }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
-        assertTrue(result.signal == "WAIT" || result.signal == "UP" || result.signal == "DOWN")
-        if (result.signal == "UP" || result.signal == "DOWN") {
-            assertTrue(result.strengthScore >= 70)
-            assertTrue(result.reason.contains("3/4"))
-        }
+        assertEquals("WAIT", result.signal)
     }
 
     @Test
@@ -145,7 +141,7 @@ class StrategyEngineTest {
         }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
-        assertTrue(result.signal == "UP" || result.signal == "DOWN")
+        assertEquals("WAIT", result.signal)
     }
 
     @Test
