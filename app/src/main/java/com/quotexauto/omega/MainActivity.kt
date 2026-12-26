@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 3.0.0  |  QUOTEX VISION", color = accent, fontSize = 23.sp)
+                        Text("Q-LENS 4.0  |  QUOTEX VISION", color = accent, fontSize = 23.sp)
                         Text("STABLE SIGNAL • 10-SECOND LOCK • NO AUTO ORDERS", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
@@ -183,6 +183,14 @@ class MainActivity : ComponentActivity() {
                                     color = Color.White,
                                     fontSize = 12.sp
                                 )
+                                Text(
+                                    "تأخر وصول إطار الشاشة: " + snapshot.captureLatencyLastMs + " ms" +
+                                        " | المتوسط: " + snapshot.captureLatencyAverageMs + " ms" +
+                                        " | أعلى تأخر: " + snapshot.captureLatencyMaxMs + " ms",
+                                    color = Color.White,
+                                    fontSize = 12.sp
+                                )
+                                Text("عدد عينات قياس التأخر: " + snapshot.captureLatencySamples, color = Color.LightGray, fontSize = 11.sp)
                             }
                         }
 
@@ -263,6 +271,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 Text("M1 CLOCK DISCIPLINE", color = accent, fontSize = 11.sp)
                                 Text(snapshot.clockStatus, color = Color.White, fontSize = 11.sp)
+                                Text("انحراف ساعة Android عن مرجع بداية الجلسة: " + snapshot.clockOffsetMillis + " ms", color = Color.White, fontSize = 12.sp)
                                 Text(
                                     "التوقيت يعتمد ساعة Android المثبتة رتيبًا عند بدء الجلسة؛ لا يوجد اتصال بساعة خادم Quotex.",
                                     color = Color(0xFFFFC56B),
@@ -356,6 +365,13 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("REFRESH STATUS")
+                        }
+
+                        Button(
+                            onClick = { startActivity(Intent(this@MainActivity, AdvancedStatsActivity::class.java)) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("OPEN ADVANCED PERFORMANCE DASHBOARD")
                         }
 
                         Spacer(Modifier.height(3.dp))
