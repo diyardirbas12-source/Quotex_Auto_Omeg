@@ -282,16 +282,16 @@ class ScreenAnalyzerService : Service() {
                     analyzedFrameNumber = analyzedFrameNumber
                 )
                 val publishSignalNow = signalTimingGate.shouldPublish(now)
+                val liveCandidate = rawAnalysis.preCloseDecision ?: rawAnalysis.decision
                 if (publishSignalNow) {
                     // Finalize one entry candidate per minute from the current forming candle.
-                    val candidate = rawAnalysis.preCloseDecision ?: rawAnalysis.decision
-                    latchedDecision = candidate
+                    latchedDecision = liveCandidate
                 } else if (latchedDecision?.signal == "WAIT" &&
-                    rawAnalysis.decision.signal in setOf("UP", "DOWN")
+                    liveCandidate.signal in setOf("UP", "DOWN")
                 ) {
-                    // Show the first valid directional reading immediately; hold it stable
-                    // until the scheduled pre-close publication window replaces it.
-                    latchedDecision = rawAnalysis.decision
+                    // Use the forming candle as soon as 30 visible candles are detected;
+                    // then hold the first direction until the scheduled pre-close update.
+                    latchedDecision = liveCandidate
                 }
 
                 val stableDecision = latchedDecision ?: IndicatorEngine.waitDecision(
@@ -317,7 +317,7 @@ class ScreenAnalyzerService : Service() {
                     analysis.detectedCandles == 0 ->
                         "الإطار وصل؛ لم أتعرف على شموع. بكسلات اللون: " + diagnostics.colorPixels +
                             "، مجموعات مرشحة: " + diagnostics.candidateGroups
-                    rawAnalysis.decision.closedCandles < 30 ->
+                    analysis.detectedCandles < 30 ->
                         "اكتُشفت " + analysis.detectedCandles + " شمعة؛ يلزم 30 شمعة للتحليل"
                     publishSignalNow ->
                         "تم تثبيت إشارة هذه الدقيقة؛ لن تتغير حتى نافذة التحديث التالية"
