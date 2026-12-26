@@ -297,7 +297,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 Text(
-                                    "هذا اختبار ورقي محلي: تُسجل الإشارة وتُقارن بإغلاق الشمعة التالية التي يرصدها المحلل. لا يفتح صفقات في حساب Quotex التجريبي، ولا يحتسب السبريد أو العائد أو تأخر التنفيذ.",
+                                    "اختبار ورقي محلي: لا تُحسم الإشارة إلا بعد انتهاء الدقيقة المستهدفة ورصد شمعة مغلقة جديدة. الأسعار نسبية من الشاشة؛ لا ينفذ التطبيق صفقات ولا يحتسب العائد أو تأخر التنفيذ.",
                                     color = Color(0xFFFFC56B),
                                     fontSize = 10.sp
                                 )
@@ -314,7 +314,7 @@ class MainActivity : ComponentActivity() {
                                     "Floating window: " + if (overlayAllowed) "ENABLED" else "NOT ENABLED",
                                     color = if (overlayAllowed) accent else Color(0xFFFFC56B)
                                 )
-                                Text("مشاركة الشاشة مطلوبة في كل جلسة. اختر نافذة Quotex من نافذة Android إن ظهر الاختيار.", color = Color.LightGray, fontSize = 11.sp)
+                                Text("مشاركة الشاشة مطلوبة في كل جلسة. اختر نافذة Quotex من نافذة Android إن ظهر الاختيار، وأبقِ النافذة العائمة مطوية حتى لا تحجب الرسم.", color = Color.LightGray, fontSize = 11.sp)
                             }
                         }
 

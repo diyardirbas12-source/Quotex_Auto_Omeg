@@ -620,7 +620,7 @@ class ScreenAnalyzerService : Service() {
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
                 x = dp(10)
-                y = dp(225)
+                y = dp(4)
             }
         }
 

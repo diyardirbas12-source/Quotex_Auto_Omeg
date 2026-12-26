@@ -45,6 +45,7 @@ Paper records are associated with the target minute and are not resolved on the 
 - The dashboard now separates live visual diagnostics, chronological holdout performance, online-calibration state, local clock status, and paper journal results.
 - Detection-quality percentage is a visual extraction diagnostic, not model accuracy.
 - Reusable ROI buffers reduce full-frame allocation overhead on mid-range Android hardware.
+- The compact floating overlay now opens at the top edge, above the default chart ROI. Keep it collapsed during capture to avoid covering chart pixels.
 
 ## Important limits
 - Candle values are chart-relative coordinates (0–100), not official market prices.
