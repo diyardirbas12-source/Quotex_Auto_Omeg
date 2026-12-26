@@ -151,21 +151,26 @@ class AdvancedStatsActivity : ComponentActivity() {
                                 val right = size.width - 10.dp.toPx()
                                 val top = 12.dp.toPx()
                                 val bottom = size.height - 12.dp.toPx()
-                                drawLine(Color(0xFF35465A), Offset(left, (top + bottom) / 2f), Offset(right, (top + bottom) / 2f), strokeWidth = 1.dp.toPx())
-                                if (points.size == 1) {
-                                    val y = bottom - ((points[0] - minOf(0f, points[0])) / (maxOf(1f, abs(points[0])))) * (bottom - top)
-                                    drawCircle(accent, radius = 4.dp.toPx(), center = Offset((left + right) / 2f, y))
-                                } else if (points.size >= 2) {
+                                if (points.isEmpty()) {
+                                    drawLine(Color(0xFF35465A), Offset(left, (top + bottom) / 2f), Offset(right, (top + bottom) / 2f), strokeWidth = 1.dp.toPx())
+                                } else {
                                     val minValue = minOf(0f, points.minOrNull() ?: 0f)
                                     val maxValue = maxOf(0f, points.maxOrNull() ?: 0f)
                                     val range = (maxValue - minValue).coerceAtLeast(1f)
-                                    val path = Path()
-                                    points.forEachIndexed { index, value ->
-                                        val x = left + (right - left) * index / (points.size - 1).toFloat()
-                                        val y = bottom - ((value - minValue) / range) * (bottom - top)
-                                        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                                    fun yFor(value: Float): Float = bottom - ((value - minValue) / range) * (bottom - top)
+                                    val zeroY = yFor(0f)
+                                    drawLine(Color(0xFF35465A), Offset(left, zeroY), Offset(right, zeroY), strokeWidth = 1.dp.toPx())
+                                    if (points.size == 1) {
+                                        drawCircle(accent, radius = 4.dp.toPx(), center = Offset((left + right) / 2f, yFor(points[0])))
+                                    } else {
+                                        val path = Path()
+                                        points.forEachIndexed { index, value ->
+                                            val x = left + (right - left) * index / (points.size - 1).toFloat()
+                                            val y = yFor(value)
+                                            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                                        }
+                                        drawPath(path, accent, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
                                     }
-                                    drawPath(path, accent, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
                                 }
                             }
                             MetricRow("صافي التراكم الحالي", journal.performancePoints.lastOrNull()?.let { String.format(Locale.US, "%+.0f", it) } ?: "—")
