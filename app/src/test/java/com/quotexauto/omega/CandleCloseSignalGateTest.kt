@@ -6,15 +6,15 @@ import org.junit.Test
 
 class CandleCloseSignalGateTest {
     @Test
-    fun onlyPublishesInsideLastTwoSecondsOfEachMinute() {
+    fun onlyPublishesInsideLastTenSecondsOfEachMinute() {
         val gate = CandleCloseSignalGate()
-        assertFalse(gate.shouldPublish(57_999L))
-        assertTrue(gate.shouldPublish(58_000L))
+        assertFalse(gate.shouldPublish(49_999L))
+        assertTrue(gate.shouldPublish(50_000L))
         assertFalse(gate.shouldPublish(58_500L))
         assertFalse(gate.shouldPublish(59_999L))
         assertFalse(gate.shouldPublish(60_000L))
-        assertFalse(gate.shouldPublish(117_999L))
-        assertTrue(gate.shouldPublish(118_000L))
+        assertFalse(gate.shouldPublish(109_999L))
+        assertTrue(gate.shouldPublish(110_000L))
     }
 
     @Test
