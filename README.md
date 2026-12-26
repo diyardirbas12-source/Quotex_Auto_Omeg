@@ -1,24 +1,30 @@
-# Q-LENS — Quotex Vision 1.5.0
+# Q-LENS — Quotex Vision 1.6.0
 
-Android screen-based chart-analysis prototype with one simple M1 entry setup.
+Android screen-based chart-analysis prototype with one simple M1 entry setup and a one-shot signal publication schedule.
 
 ## The only active setup: EMA 9/21 + RSI
 
 The app generates UP when:
 - EMA 9 is above EMA 21.
-- The latest closed candle closes above EMA 9.
-- RSI(14) is at or above 50 and below 75.
-- The latest closed candle is bullish (green).
+- The latest evaluated candle closes above EMA 9.
+- RSI(14) is at or above 50.
+- The latest evaluated candle is bullish (green).
 
 The app generates DOWN when:
 - EMA 9 is below EMA 21.
-- The latest closed candle closes below EMA 9.
-- RSI(14) is below 50 and at or above 25.
-- The latest closed candle is bearish (red).
+- The latest evaluated candle closes below EMA 9.
+- RSI(14) is below 50.
+- The latest evaluated candle is bearish (red).
 
-MACD is optional supporting information only. It can add a small amount to the confluence score but never blocks an otherwise valid signal. ADX, Bollinger bands, pullback windows, breakout rules and multiple strategy routing are not used as entry gates.
+MACD is optional supporting information only. It never blocks an otherwise valid signal.
 
-If a required direction condition is missing, the app shows WAIT and a brief reason. It needs 30 detected closed candles before evaluating the setup.
+## One signal publication per minute
+
+Q-LENS no longer publishes a freshly recalculated UP/DOWN result on every captured frame. It evaluates a candidate once in the final 2,000 milliseconds before each local one-minute wall-clock boundary. The candidate includes the currently forming candle and is then latched unchanged until the next scheduled publication window.
+
+The timing gate is based on the Android device clock, not a broker timestamp or an OCR read of Quotex's countdown. It is therefore an approximation: phone clock drift, capture delays, a chart interval other than M1, or a broker clock offset can move the actual publication time. It cannot guarantee exact synchronization to Quotex's server or an exact two-second lead in every session.
+
+If there is no valid UP/DOWN candidate in the publication window, WAIT is latched for that interval. The app does not force an entry.
 
 ## Signal score
 
@@ -26,7 +32,7 @@ The number out of 100 is a rule-based condition-confluence score, not a win prob
 
 ## Floating panel
 
-The live panel starts as a compact chip so it does not cover Quotex's pair selector or trade controls. Tap the chip or the + icon to expand it. Drag the Q-LENS header to move it. Tap − to collapse it again. The panel remains collapsed as new screen frames arrive; it does not reopen itself on every analysis frame.
+The live panel starts as a compact chip so it does not cover Quotex's pair selector or trade controls. Tap the chip or the + icon to expand it. Drag the Q-LENS header to move it. Tap − to collapse it again.
 
 ## Important limits
 
