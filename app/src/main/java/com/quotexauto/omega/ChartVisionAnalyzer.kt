@@ -296,7 +296,6 @@ object IndicatorEngine {
         val histogram = macdLineNow - macdSignalNow
 
         val averageMove = averageAbsoluteMove(safeCloses.takeLast(21)).coerceAtLeast(0.015)
-        val emaSpread = ema9.last() - ema21.last()
         val instantDelta = safeCloses.last() - safeCloses[safeCloses.lastIndex - 5]
         val instantScore = (instantDelta / (averageMove * 5.0)).coerceIn(-1.0, 1.0)
         val instantTrend = when {
