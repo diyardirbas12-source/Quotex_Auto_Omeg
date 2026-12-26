@@ -16,7 +16,7 @@ When at least 30 valid candles are available, Q-LENS always reports the EMA-led 
 
 ## Score meaning
 
-A score of 81–95 is reserved for the original EMA-required 3-of-4 rule plus a meaningful EMA9/21 spread and slope and at least two independent confirmations from EMA50, MACD, and recent momentum. A score of 50–79 is a directional bias only; it is not an entry-quality signal. A sideways or weak EMA structure cannot receive 80+ merely because three simple checks happen to align. The score is a rule-based confluence meter, not a measured win rate, probability of profit, or evidence of predictive accuracy. It cannot truthfully be guaranteed above 80 on every signal.
+A score of 81–95 is reserved for the original EMA-required 3-of-4 rule plus a meaningful EMA9/21 spread and slope and at least two secondary confirmation factors from EMA50, EMA21 slope, MACD histogram, and recent three-candle momentum. A score of 50–79 is a directional bias only; it is not an entry-quality signal. A sideways or weak EMA structure cannot receive 80+ merely because three simple checks happen to align. The score is a rule-based confluence meter, not a measured win rate, probability of profit, or evidence of predictive accuracy. It cannot truthfully be guaranteed above 80 on every signal.
 
 ## Stability and timing
 
