@@ -1,12 +1,13 @@
 package com.quotexauto.omega
 
 /**
- * Rejects one-frame spikes. A direction must appear in 3 of the last 5
- * analyzed frames; each accepted frame must meet the unified strategy floor.
+ * Short rolling confirmation for valid directional candidates.
+ * The adaptive engine already scores mixed evidence, so confirmation is based
+ * on recent directional agreement rather than a high score gate.
  */
 class SignalConsensusGate(
-    private val windowSize: Int = 5,
-    private val requiredMatches: Int = 3,
+    private val windowSize: Int = 3,
+    private val requiredMatches: Int = 2,
     private val minimumScore: Int = StrategyEngine.ENTRY_SCORE_FLOOR
 ) {
     private val history = mutableListOf<IndicatorDecision?>()
@@ -32,7 +33,7 @@ class SignalConsensusGate(
         val matching = history.filterNotNull().filter { it.signal == direction }
         val best = matching.maxByOrNull { it.strengthScore } ?: return null
         return best.copy(
-            reason = best.reason + " • ثبات زمني: $direction في ${matching.size}/$windowSize إطارات."
+            reason = best.reason + " • تأكيد قصير: $direction في ${matching.size}/$windowSize إطارات."
         )
     }
 
