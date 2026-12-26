@@ -310,7 +310,7 @@ class ScreenAnalyzerService : Service() {
                     stableDecision,
                     rawAnalysis.closedCloses,
                     now,
-                    recordNewSignal = publishSignalNow
+                    recordNewSignal = publishSignalNow && stableDecision.strengthScore >= 81
                 )
 
                 val status = when {
