@@ -57,7 +57,8 @@ class SignalConsensusGate(
      * sample is explicitly penalized rather than presented as strong agreement.
      */
     @Synchronized
-    fun bestAvailable(): IndicatorDecision? {
+    fun bestAvailable(minimumMatches: Int = 1): IndicatorDecision? {
+        require(minimumMatches in 1..windowSize)
         val valid = history.filterNotNull()
         if (valid.isEmpty()) return null
         val up = valid.filter { it.signal == "UP" }
@@ -70,6 +71,7 @@ class SignalConsensusGate(
             down.map { it.strengthScore }.average() >= up.map { it.strengthScore }.average() + 5.0 -> down
             else -> return null
         }
+        if (selected.size < minimumMatches) return null
         val opposing = valid.size - selected.size
         val meanScore = selected.map { it.strengthScore }.average().toInt()
         val samplePenalty = (requiredMatches - selected.size).coerceAtLeast(0) * 4
