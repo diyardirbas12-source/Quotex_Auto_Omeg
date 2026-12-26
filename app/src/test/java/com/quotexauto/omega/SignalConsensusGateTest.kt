@@ -77,6 +77,28 @@ class SignalConsensusGateTest {
         assertNull(gate.bestAvailable())
     }
 
+    @Test
+    fun sevenFrameGateRequiresFourStrongMatchingReads() {
+        val gate = SignalConsensusGate(windowSize = 7, requiredMatches = 4, minimumScore = 60)
+        assertNull(gate.observe(decision("UP", 72)))
+        assertNull(gate.observe(decision("UP", 75)))
+        assertNull(gate.observe(decision("UP", 77)))
+        assertNotNull(gate.observe(decision("UP", 79)))
+    }
+
+    @Test
+    fun deadlineFallbackRequiresThreeMatchingReadsInLiveConfiguration() {
+        val gate = SignalConsensusGate(windowSize = 7, requiredMatches = 4, minimumScore = 60)
+        gate.observe(decision("UP", 80))
+        gate.observe(decision("UP", 78))
+        assertNull(gate.bestAvailable(minimumMatches = 3))
+        gate.observe(decision("UP", 77))
+        val fallback = gate.bestAvailable(minimumMatches = 3)
+        assertNotNull(fallback)
+        assertEquals("UP", fallback?.signal)
+        assertTrue(fallback!!.reason.contains("أغلبية UP"))
+    }
+
     private fun decision(signal: String, score: Int) = IndicatorDecision(
         signal = signal,
         rsi = 60.0,
