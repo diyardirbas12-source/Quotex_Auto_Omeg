@@ -43,7 +43,7 @@ class SignalConsensusGateTest {
         assertNotNull(confirmed)
         assertEquals("DOWN", confirmed?.signal)
         assertEquals(89, confirmed?.strengthScore)
-        assertEquals(true, confirmed?.reason?.contains("ثبات زمني"))
+        assertEquals(true, confirmed?.reason?.contains("تأكيد قصير"))
     }
 
     private fun decision(signal: String, score: Int) = IndicatorDecision(
