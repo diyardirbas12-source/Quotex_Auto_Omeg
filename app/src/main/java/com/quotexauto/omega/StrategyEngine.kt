@@ -40,7 +40,7 @@ object StrategyEngine {
 
     fun evaluate(closes: List<Double>, candles: List<VisualCandle>): StrategyResult {
         if (closes.size < MIN_CANDLES) {
-            return wait("يلزم 3 شموع مغلقة قابلة للقراءة؛ المتوفر ${closes.size}.", 0)
+            return wait("يلزم ${MIN_CANDLES} شمعتين مغلقتين قابلتين للقراءة على الأقل؛ المتوفر ${closes.size}.", 0)
         }
 
         if (candles.size != closes.size ||
