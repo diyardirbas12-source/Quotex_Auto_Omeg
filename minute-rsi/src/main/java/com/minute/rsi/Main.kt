@@ -234,7 +234,7 @@ class Main : Activity() {
             "DOWN" -> red
             else -> amber
         })
-        reason.text = result.reason + "\nتوافق المؤشرات — صعود: " + result.upVotes + "/5، هبوط: " + result.downVotes + "/5."
+        reason.text = result.reason + "\nتوافق المؤشرات — صعود: " + result.upVotes + "/6، هبوط: " + result.downVotes + "/6."
         metrics.text = String.format(
             Locale.US,
             "RSI 14: %.2f\nEMA 9: %.6f\nEMA 21: %.6f\nMACD Histogram: %.7f\nATR 14: %.7f",
