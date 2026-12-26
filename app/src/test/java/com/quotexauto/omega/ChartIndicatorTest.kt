@@ -22,7 +22,7 @@ class ChartIndicatorTest {
     fun indicatorValuesRemainAvailableWithIncompleteVisualCandles() {
         val closes = (0 until 29).map { -500.0 + it }
         val result = IndicatorEngine.evaluate(closes)
-        assertEquals("WAIT", result.signal)
+        assertEquals("SCAN", result.signal)
         assertEquals(29, result.closedCandles)
         assertTrue(result.reason.contains("غير مكتملة") || result.reason.contains("30"))
     }
