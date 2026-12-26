@@ -34,7 +34,7 @@ class SignalConsensusGateTest {
     }
 
     @Test
-    fun consensusKeepsTheDirectionAndBestSupportingReason() {
+    fun consensusUsesMeanScoreAcrossAgreeingFrames() {
         val gate = SignalConsensusGate()
         gate.observe(decision("DOWN", 81))
         gate.observe(decision("DOWN", 89))
@@ -42,8 +42,8 @@ class SignalConsensusGateTest {
 
         assertNotNull(confirmed)
         assertEquals("DOWN", confirmed?.signal)
-        assertEquals(89, confirmed?.strengthScore)
-        assertEquals(true, confirmed?.reason?.contains("تأكيد قصير"))
+        assertEquals(84, confirmed?.strengthScore)
+        assertEquals(true, confirmed?.reason?.contains("متوسط القوة 84/100"))
     }
 
     private fun decision(signal: String, score: Int) = IndicatorDecision(
