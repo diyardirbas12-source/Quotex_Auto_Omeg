@@ -25,7 +25,7 @@ object SignalStore {
             .putString("entryTime", signal.entryTime)
             .putString("direction", signal.direction)
             .putString("raw", signal.rawText)
-            .putString("source", signal.source)
+            .putString("source", signal.source)\n            .putString("payout", signal.payout)
             .putLong("entryEpoch", signal.entryEpochMillis)
             .putLong("receivedAt", signal.receivedAtMillis)
             .putString("signalId", signal.id)
