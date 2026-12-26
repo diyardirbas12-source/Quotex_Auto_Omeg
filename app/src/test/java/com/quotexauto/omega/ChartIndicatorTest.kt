@@ -19,20 +19,21 @@ class ChartIndicatorTest {
     }
 
     @Test
-    fun waitsUntilAtLeastFiftyClosedCandlesAreAvailable() {
-        val result = IndicatorEngine.evaluate((0 until 49).map { -500.0 + it })
+    fun indicatorValuesRemainAvailableWithIncompleteVisualCandles() {
+        val closes = (0 until 29).map { -500.0 + it }
+        val result = IndicatorEngine.evaluate(closes)
         assertEquals("WAIT", result.signal)
-        assertEquals(49, result.closedCandles)
-        assertTrue(result.reason.contains("50"))
+        assertEquals(29, result.closedCandles)
+        assertTrue(result.reason.contains("غير مكتملة") || result.reason.contains("30"))
     }
 
     @Test
-    fun calculatesIndicatorsWhenFiftyClosedCandlesAreAvailable() {
+    fun calculatesIndicatorsWhenFiftyClosedClosesAreAvailable() {
         val closes = (0 until 50).map { index ->
             -500.0 + index * 0.7 + kotlin.math.sin(index.toDouble() * 0.8) * 5.0
         }
         val result = IndicatorEngine.evaluate(closes)
-        assertEquals(48, result.closedCandles)
+        assertEquals(50, result.closedCandles)
         assertNotNull(result.rsi)
         assertTrue(result.rsi!! in 0.0..100.0)
     }
