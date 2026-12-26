@@ -11,40 +11,40 @@ data class StrategyResult(
 )
 
 /**
- * The only active M1 model: a weighted directional score built from
- * EMA structure, EMA slope, price location, RSI, MACD, 3-bar momentum,
- * and the latest candle body.
+ * Hybrid precision model:
+ * 1) Preserve the previous v1.7 EMA9/21 + 3-of-4 confirmation as the preferred setup.
+ * 2) When that strict setup is absent but at least 30 valid candles exist, provide the
+ *    stronger directional bias from a multi-factor vote instead of remaining in WAIT.
+ * 3) Report indicator confluence separately from measured win rate.
  *
- * With enough valid chart data this model always returns the stronger
- * direction (UP or DOWN). WAIT is reserved for insufficient/invalid data.
- * The score measures indicator agreement, not win probability.
- *
- * Inputs are reconstructed from screen pixels, not broker OHLC quotes.
+ * Inputs are reconstructed from chart pixels, not official broker OHLC quotes.
  */
 object StrategyEngine {
-    const val SIMPLE_MOMENTUM = "EMA 9/21 + RSI + MACD M1"
+    const val SIMPLE_MOMENTUM = "EMA 9/21 precision + multi-factor fallback M1"
 
     private const val MIN_CANDLES = 30
     private const val RSI_PERIOD = 14
 
     fun evaluate(closes: List<Double>, candles: List<VisualCandle>): StrategyResult {
         if (closes.size < MIN_CANDLES) {
-            return wait("يلزم 30 شمعة مقروءة على الأقل؛ المتوفر ${closes.size}.", 0)
+            return wait("يلزم 30 شمعة صالحة على الأقل؛ المتوفر ${closes.size}.", 0)
         }
         if (closes.any { !it.isFinite() } ||
             candles.size < closes.size ||
             candles.takeLast(closes.size).any {
                 !it.open.isFinite() || !it.high.isFinite() ||
-                    !it.low.isFinite() || !it.close.isFinite()
+                    !it.low.isFinite() || !it.close.isFinite() ||
+                    it.high < it.low
             }
         ) {
-            return wait("بيانات الشموع المرئية غير مكتملة؛ لا يمكن تحديد اتجاه موثوق.", 0)
+            return wait("بيانات الشموع المرئية غير مكتملة أو غير صالحة؛ تعذّر تحديد الاتجاه.", 0)
         }
 
         val values = closes
         val bars = candles.takeLast(values.size)
         val ema9 = ema(values, 9)
         val ema21 = ema(values, 21)
+        val ema50 = if (values.size >= 50) ema(values, 50) else null
         val rsi = rsiSeries(values, RSI_PERIOD)
         val macd = macdHistogram(values)
 
@@ -52,61 +52,78 @@ object StrategyEngine {
         val current = bars[last]
         val currentRsi = rsi[last]
         val histogram = macd[last]
+        val emaBullish = ema9[last] > ema21[last]
+        val emaBearish = ema9[last] < ema21[last]
+        val priceAboveFast = current.close > ema9[last]
+        val priceBelowFast = current.close < ema9[last]
+        val rsiBullish = currentRsi >= 50.0
+        val rsiBearish = currentRsi < 50.0
+        val macdBullish = histogram > 0.0
+        val macdBearish = histogram < 0.0
+        val momentum = values[last] - values[last - 3]
+        val slope = ema21[last] - ema21[(last - 4).coerceAtLeast(0)]
+        val mediumBullish = ema50?.let { ema21[last] > it[last] } ?: (slope > 0.0)
+        val mediumBearish = ema50?.let { ema21[last] < it[last] } ?: (slope < 0.0)
 
-        // Use the detected candle range to normalize all screen-relative values.
-        val averageRange = bars.takeLast(20)
-            .map { max(abs(it.high - it.low), abs(it.close - it.open)) }
-            .average()
-            .coerceAtLeast(0.02)
+        // Preferred setup from v1.7: a clear EMA9/21 trend plus three of four checks.
+        val upCoreVotes = listOf(emaBullish, priceAboveFast, rsiBullish, current.bullish).count { it }
+        val downCoreVotes = listOf(emaBearish, priceBelowFast, rsiBearish, !current.bullish).count { it }
+        val strictUp = emaBullish && upCoreVotes >= 3 && upCoreVotes > downCoreVotes
+        val strictDown = emaBearish && downCoreVotes >= 3 && downCoreVotes > upCoreVotes
 
-        val emaSpread = ema9[last] - ema21[last]
-        val emaSlope = ema21[last] - ema21[(last - 4).coerceAtLeast(0)]
-        val priceVsEma = current.close - ema9[last]
-        val threeBarMove = values[last] - values[last - 3]
-        val candleBody = current.close - current.open
+        // Wider vote set is used only to select a direction when the strict setup is absent.
+        // EMA9/21 and the medium trend have extra weight to avoid following one noisy candle.
+        val upPoints =
+            (if (emaBullish) 2 else 0) +
+            (if (mediumBullish) 2 else 0) +
+            (if (slope > 0.0) 1 else 0) +
+            (if (priceAboveFast) 1 else 0) +
+            (if (rsiBullish) 1 else 0) +
+            (if (macdBullish) 1 else 0) +
+            (if (momentum > 0.0) 1 else 0) +
+            (if (current.bullish) 1 else 0)
 
-        // Signed points add up to 100. Positive favours UP; negative favours DOWN.
-        val emaPoints = normalized(emaSpread, averageRange * 1.5) * 24.0
-        val slopePoints = normalized(emaSlope, averageRange * 2.0) * 16.0
-        val pricePoints = normalized(priceVsEma, averageRange) * 14.0
-        val rsiPoints = normalized(currentRsi - 50.0, 18.0) * 14.0
-        val macdPoints = normalized(histogram, averageRange * 2.5) * 10.0
-        val momentumPoints = normalized(threeBarMove, averageRange * 2.0) * 14.0
-        val candlePoints = normalized(candleBody, averageRange) * 8.0
+        val downPoints =
+            (if (emaBearish) 2 else 0) +
+            (if (mediumBearish) 2 else 0) +
+            (if (slope < 0.0) 1 else 0) +
+            (if (priceBelowFast) 1 else 0) +
+            (if (rsiBearish) 1 else 0) +
+            (if (macdBearish) 1 else 0) +
+            (if (momentum < 0.0) 1 else 0) +
+            (if (!current.bullish) 1 else 0)
 
-        val directionalScore = emaPoints + slopePoints + pricePoints +
-            rsiPoints + macdPoints + momentumPoints + candlePoints
-
-        // In a nearly balanced market, break the tie with recent price movement.
-        // This avoids a permanent WAIT while keeping the score low to show weak agreement.
-        val tieBreak = normalized(emaSlope, averageRange * 2.0) * 0.45 +
-            normalized(threeBarMove, averageRange * 2.0) * 0.40 +
-            normalized(candleBody, averageRange) * 0.15
-        val signedDirection = when {
-            abs(directionalScore) >= 0.75 -> directionalScore
-            abs(tieBreak) > 0.001 -> tieBreak
-            values[last] >= values.first() -> 0.001
-            else -> -0.001
+        val isUp = when {
+            strictUp -> true
+            strictDown -> false
+            upPoints != downPoints -> upPoints > downPoints
+            slope != 0.0 -> slope > 0.0
+            momentum != 0.0 -> momentum > 0.0
+            else -> current.close >= current.open
         }
 
-        val isUp = signedDirection > 0.0
-        val signal = if (isUp) "UP" else "DOWN"
-        val magnitude = max(abs(directionalScore), abs(tieBreak) * 8.0)
-        val strength = (50 + (magnitude * 0.45).toInt()).coerceIn(50, 95)
+        val chosenPoints = if (isUp) upPoints else downPoints
+        val opposingPoints = if (isUp) downPoints else upPoints
+        val score = (50 + chosenPoints * 5 - opposingPoints * 2)
+            .coerceIn(50, 95)
+
+        val strictCore = if (isUp) strictUp else strictDown
+        val trendAligned = if (isUp) mediumBullish && slope > 0.0 else mediumBearish && slope < 0.0
+        val momentumAligned = if (isUp) macdBullish && momentum > 0.0 else macdBearish && momentum < 0.0
         val quality = when {
-            strength >= 80 -> "توافق مرتفع نسبيًا"
-            strength >= 65 -> "توافق متوسط"
-            else -> "ميل ضعيف؛ الاتجاه المختار هو الأقوى نسبيًا فقط"
+            strictCore && trendAligned && momentumAligned && score >= 80 ->
+                "نموذج الدخول الأساسي مكتمل وتوافق المؤشرات ${score}/100"
+            strictCore && score >= 80 ->
+                "نموذج EMA/RSI مكتمل؛ تأكيد الاتجاه المتوسط أو الزخم غير كامل، التوافق ${score}/100"
+            strictCore -> "شروط EMA/RSI مكتملة لكن قوة التوافق ${score}/100"
+            score >= 80 -> "الاتجاه المرجح مدعوم بتوافق مرتفع نسبيًا ${score}/100"
+            else -> "الاتجاه المرجح أضعف من مستوى التوافق 80/100؛ لا تعتبره إشارة عالية الجودة"
         }
-        val directionText = if (isUp) "صعود" else "هبوط"
-        val reason = "$signal: ميل $directionText محسوب من EMA9/21 وميل EMA21 وRSI وMACD وزخم آخر 3 شموع؛ $quality. التوافق $strength/100 وليس احتمال ربح."
+        val direction = if (isUp) "UP" else "DOWN"
+        val arabicDirection = if (isUp) "صعود" else "هبوط"
+        val reason = "$direction: ميل $arabicDirection من EMA9/21 والاتجاه المتوسط وRSI وMACD وزخم 3 شموع. $quality. الرقم توافق مؤشرات وليس نسبة نجاح."
 
-        return StrategyResult(signal, SIMPLE_MOMENTUM, reason, strength)
-    }
-
-    private fun normalized(value: Double, scale: Double): Double {
-        if (!scale.isFinite() || scale <= 0.0 || !value.isFinite()) return 0.0
-        return (value / scale).coerceIn(-1.0, 1.0)
+        return StrategyResult(direction, SIMPLE_MOMENTUM, reason, score)
     }
 
     private fun wait(reason: String, strength: Int) =
