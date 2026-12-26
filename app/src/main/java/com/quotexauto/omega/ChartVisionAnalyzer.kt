@@ -58,7 +58,7 @@ data class VisionAnalysis(
     val diagnostics: FrameDiagnostics,
     val closedCloses: List<Double> = emptyList(),
     val closedCandles: List<VisualCandle> = emptyList(),
-    // Evaluated from the currently forming candle, used only inside the scheduled 2-second window.
+    // Evaluated from the currently forming candle, used only inside the scheduled final 10-second window.
     val preCloseDecision: IndicatorDecision? = null
 )
 
@@ -231,7 +231,7 @@ object ChartVisionAnalyzer {
         val decision = IndicatorEngine.evaluate(closeValues, closedCandles)
 
         // A separate last-moment candidate includes the candle currently forming.
-        // ScreenAnalyzerService may publish it only once, two seconds before the M1 boundary.
+        // ScreenAnalyzerService may publish it only once, in the final 10 seconds before the M1 boundary.
         val preCloseDecision = if (ordered.size >= 30) {
             IndicatorEngine.evaluate(ordered.map { it.close }, ordered)
         } else {
@@ -347,11 +347,15 @@ object IndicatorEngine {
             macdSignal = macdSignalNow,
             macdHistogram = histogram,
             directionBias = when {
-                signal == "UP" -> "صاعد — إشارة مكتملة"
-                signal == "DOWN" -> "هابط — إشارة مكتملة"
-                emaBullish && overallTrend == "صاعد" -> "صاعد — بانتظار التصحيح والتأكيد"
-                emaBearish && overallTrend == "هابط" -> "هابط — بانتظار التصحيح والتأكيد"
-                else -> "محايد"
+                signal == "UP" && strategy.strengthScore >= 80 -> "صاعد — توافق مرتفع نسبيًا"
+                signal == "UP" && strategy.strengthScore >= 65 -> "صاعد — توافق متوسط"
+                signal == "UP" -> "صاعد — ميل ضعيف، دون تأكيد قوي"
+                signal == "DOWN" && strategy.strengthScore >= 80 -> "هابط — توافق مرتفع نسبيًا"
+                signal == "DOWN" && strategy.strengthScore >= 65 -> "هابط — توافق متوسط"
+                signal == "DOWN" -> "هابط — ميل ضعيف، دون تأكيد قوي"
+                emaBullish && overallTrend == "صاعد" -> "صاعد — بيانات الشموع غير كافية"
+                emaBearish && overallTrend == "هابط" -> "هابط — بيانات الشموع غير كافية"
+                else -> "محايد — بيانات الشموع غير كافية"
             },
             instantTrend = instantTrend,
             overallTrend = overallTrend,
