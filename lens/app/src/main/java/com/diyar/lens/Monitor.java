@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.Image;
@@ -76,6 +77,7 @@ public class Monitor extends Service {
     private volatile long lastGoodFrameAt=0L;
     private volatile double latestFrameQuality=0.0;
     private volatile int latestCandleCount=0;
+    private volatile Rect overlayExclusionRect=new Rect();
     private long lastAlertBoundary=Long.MIN_VALUE;
     private int screenWidth,screenHeight,densityDpi;
     private int currentStartId;
@@ -114,6 +116,8 @@ public class Monitor extends Service {
                 runtime.edit().putString("status","Screen capture active")
                     .putString("detail",latestDetail)
                     .putString("prediction",latestPrediction)
+                    .putInt("detected_candles",latestCandleCount)
+                    .putString("wait_reason",latestPrediction)
                     .putString("countdown",countdown).apply();
                 updateOverlay(countdown);
             } catch(Exception e) {
@@ -125,7 +129,11 @@ public class Monitor extends Service {
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
-    @Override public void onCreate() { super.onCreate(); learningStore=new LearningStore(this); }
+    @Override public void onCreate() {
+        super.onCreate();
+        learningStore=new LearningStore(this);
+        scheduleAutomaticTraining(learningStore.stats());
+    }
 
     @Override public int onStartCommand(Intent intent,int flags,int startId) {
         currentStartId=startId;
@@ -194,30 +202,37 @@ public class Monitor extends Service {
             lastFrameAt=now;
 
             android.content.SharedPreferences p=getSharedPreferences("bounds",0);
-            int l=p.getInt("l",0),t=p.getInt("t",20),r=p.getInt("r",100),b=p.getInt("b",75);
+            // Safety migration for old installations if Main has not migrated settings yet.
+            if(p.getInt("crop_profile_version",0)<2) {
+                boolean portrait=image.getHeight()>=image.getWidth();
+                p.edit().putInt("l",portrait?8:5).putInt("t",portrait?25:10)
+                    .putInt("r",portrait?92:95).putInt("b",portrait?69:90)
+                    .putInt("crop_profile_version",2).apply();
+            }
+            int l=p.getInt("l",8),t=p.getInt("t",25),r=p.getInt("r",92),b=p.getInt("b",69);
             int x0=image.getWidth()*l/100;
             int y0=image.getHeight()*t/100;
             int x1=image.getWidth()*r/100;
             int y1=image.getHeight()*b/100;
-            CandleAnalyzer.Result result=CandleAnalyzer.analyze(image,x0,y0,x1,y1);
+            CandleAnalyzer.Result result=CandleAnalyzer.analyze(image,x0,y0,x1,y1,overlayExclusionRect);
             latestFeatures=result.features;
-            latestDetail=result.detail;
             latestFrameQuality=result.quality;
             latestCandleCount=result.candles==null?0:result.candles.size();
+            latestDetail=result.detail+" • detected candles "+latestCandleCount;
             if(result.features==null) {
                 candleTracker.reset();
                 autoOutcomeVerifier.reset(); verifierPendingId=-1L;
                 latestStableFrames=0;
                 latestFrameStability=0;
                 latestFrameQuality=0;
-                latestCandleCount=0;
+                // Keep the real count even when fewer than four groups are detected.
                 latestLiveBias="WAIT";
                 latestLiveStrength=0;
                 latestLiveScore=0.0;
                 latestLastCandleDirection="WAIT";
                 liveBiasStabilizer.reset();
                 lastGoodFrameAt=0L;
-                latestPrediction="No model output — adjust chart area or wait for at least 4 candles";
+                latestPrediction=describeCandleWait(latestCandleCount);
             } else {
                 CandleTracker.Snapshot tracking=candleTracker.update(result.candles,image.getWidth());
                 latestStableFrames=tracking.stableFrames;
@@ -250,31 +265,45 @@ public class Monitor extends Service {
                 String levels="";
                 if(result.supportPercent>=0) levels+=" • S "+result.supportPercent+"%";
                 if(result.resistancePercent>=0) levels+=" • R "+result.resistancePercent+"%";
-                latestDetail=result.detail+levels+" • frame match "+
-                    Math.round(tracking.stability*100)+"% ("+tracking.stableFrames+" stable)"+latestAutoStatus;
+                latestDetail=result.detail+levels+" • detected "+latestCandleCount+
+                    " • frame match "+Math.round(tracking.stability*100)+"% ("+
+                    tracking.stableFrames+" stable)"+latestAutoStatus;
                 evaluateAutoOutcome(result,tracking,p,now);
                 if(tracking.stableFrames<3) {
-                    latestPrediction="Stabilizing chart track — waiting for a second consistent frame";
+                    latestPrediction=localized("انتظار: نثبت مواضع الشموع عبر 3 إطارات متتالية.",
+                        "WAIT: stabilizing candle positions across 3 consecutive frames.");
+                } else if(latestCandleCount<6) {
+                    latestPrediction=describeCandleWait(latestCandleCount);
+                } else if(result.quality<0.65) {
+                    latestPrediction=localized("انتظار: وضوح ألوان الشموع أو تطابق الإطارات غير كافٍ.",
+                        "WAIT: candle colour clarity or frame consistency is insufficient.");
                 } else {
                     CandleModel.Prediction prediction=CandleModel.predict(this,result.features,p.getInt("threshold",62));
                     if(!prediction.ready) {
                         if("NOT_VALIDATED".equals(prediction.label))
-                            latestPrediction="Model trained but failed strict independent validation; no signal";
+                            latestPrediction=localized("انتظار: النموذج لم يجتز اختبار التحقق المستقل؛ لن تصدر إشارة.",
+                                "WAIT: the model did not pass independent validation; no signal.");
                         else
-                            latestPrediction="Learning phase: "+prediction.samples+"/650 completed outcomes; no prediction";
+                            latestPrediction=localized("مرحلة جمع البيانات: "+prediction.samples+"/650 نتيجة مؤهلة؛ لا توجد إشارة بعد.",
+                                "Learning phase: "+prediction.samples+"/650 eligible outcomes; no signal yet.");
                     } else {
                         int confidence=(int)Math.round(Math.max(prediction.pUp,1.0-prediction.pUp)*100.0);
                         if("UP".equals(prediction.label))
-                            latestPrediction="Model bias: UP • P(up) "+Math.round(prediction.pUp*100)+"% • confidence "+confidence+"%";
+                            latestPrediction=localized("اتجاه النموذج: صعود UP • احتمال النموذج "+Math.round(prediction.pUp*100)+"% • ثقة "+confidence+"% • تجريبي.",
+                                "Model bias: UP • P(up) "+Math.round(prediction.pUp*100)+"% • confidence "+confidence+"% • experimental.");
                         else if("DOWN".equals(prediction.label))
-                            latestPrediction="Model bias: DOWN • P(up) "+Math.round(prediction.pUp*100)+"% • confidence "+confidence+"%";
+                            latestPrediction=localized("اتجاه النموذج: هبوط DOWN • احتمال الصعود "+Math.round(prediction.pUp*100)+"% • ثقة "+confidence+"% • تجريبي.",
+                                "Model bias: DOWN • P(up) "+Math.round(prediction.pUp*100)+"% • confidence "+confidence+"% • experimental.");
                         else
-                            latestPrediction="WAIT • P(up) "+Math.round(prediction.pUp*100)+"% • below confidence threshold";
+                            latestPrediction=localized("انتظار: ثقة النموذج أقل من العتبة المطلوبة.",
+                                "WAIT: model confidence is below the required threshold.");
                     }
                 }
             }
         } catch(Exception e) {
             latestLiveBias="WAIT";
+            latestPrediction=localized("انتظار: تعذّر تحليل إطار الشاشة الحالي. أعد إظهار الرسم.",
+                "WAIT: could not analyse the current screen frame. Show the chart again.");
             latestLiveStrength=0;
             latestLiveScore=0.0;
             latestLastCandleDirection="WAIT";
@@ -283,6 +312,22 @@ public class Monitor extends Service {
         } finally {
             if(image!=null) image.close();
         }
+    }
+
+    private String localized(String arabicText,String englishText) {
+        return getSharedPreferences("lens_ui",0).getBoolean("arabic",true)?arabicText:englishText;
+    }
+
+    private String describeCandleWait(int count) {
+        if(count<=0) return localized(
+            "انتظار: لم تُكتشف شموع في مساحة الرسم. تأكد من ظهور الرسم وبدء مشاركة الشاشة.",
+            "WAIT: no candles found in the chart area. Keep the chart visible and screen sharing active.");
+        if(count<4) return localized(
+            "انتظار: اكتُشفت "+count+" مجموعات فقط؛ يلزم 4 مجموعات واضحة على الأقل لبدء التحليل.",
+            "WAIT: only "+count+" candle groups detected; at least 4 clear groups are needed to start analysis.");
+        return localized(
+            "انتظار: اكتُشفت "+count+" شموع؛ يلزم 6 شموع مستقرة قبل فحص أي إشارة.",
+            "WAIT: "+count+" candles detected; 6 stable candles are required before checking a signal.");
     }
 
     private void sendPreCycleAlert(long boundary,int seconds,long adjustedNow) {
@@ -299,7 +344,9 @@ public class Monitor extends Service {
 
         if(frameFailure!=null) {
             if("NO_CANDLES".equals(frameFailure))
-                message=arabic?"انتظار (WAIT): لم تُكتشف شموع كافية على رسم Quotex.":"WAIT: not enough visible Quotex candles were detected.";
+                message=arabic?"انتظار: لم أعثر على شموع داخل مساحة الرسم المحددة. أبقِ الرسم ظاهرًا.":"WAIT: no candles found in the chart area. Keep the chart visible.";
+            else if("TOO_FEW_CANDLES".equals(frameFailure))
+                message=arabic?"انتظار: اكتُشفت "+latestCandleCount+" شموع فقط؛ يلزم 6 شموع واضحة قبل فحص الإشارة.":"WAIT: only "+latestCandleCount+" candles detected; 6 clear candles are required before checking a signal.";
             else if("STALE_FRAME".equals(frameFailure))
                 message=arabic?"انتظار (WAIT): صورة الرسم قديمة؛ أبقِ Quotex ظاهرًا.":"WAIT: chart frame is stale; keep Quotex visible.";
             else if("UNSTABLE_TRACK".equals(frameFailure))
@@ -429,18 +476,25 @@ public class Monitor extends Service {
         if(!due || !automaticTrainingQueued.compareAndSet(false,true)) return;
         schedule.edit().putInt("last_collected",collected)
             .putLong("last_attempt_at",now).apply();
+        getSharedPreferences("lens_runtime",0).edit()
+            .putString("auto_training","Queued automatic model training…").apply();
         try {
             automaticTrainingExecutor.execute(() -> {
                 try {
                     int trained=CandleModel.train(getApplicationContext());
                     android.content.SharedPreferences model=getSharedPreferences("lens_model",0);
+                    LearningStore.Stats after=learningStore.stats();
                     String state;
                     if(trained<650) {
-                        state="Automatic training: "+trained+"/650 eligible labels collected; WAIT.";
+                        state="Training waiting for more outcomes: "+trained+"/650. Current balance UP "+
+                            after.trainingUp+", DOWN "+after.trainingDown+".";
+                    } else if(after.trainingUp<150 || after.trainingDown<150) {
+                        state="Training paused: need at least 150 UP and 150 DOWN outcomes; current UP "+
+                            after.trainingUp+", DOWN "+after.trainingDown+".";
                     } else if(model.getBoolean("validation_qualified",false)) {
-                        state="Automatic training completed. Chronological holdout passed; model remains experimental.";
+                        state="Automatic training completed. Chronological holdout passed; experimental only.";
                     } else {
-                        state="Automatic training completed, but validation did not pass; next-candle output remains WAIT.";
+                        state="Training completed, but independent validation failed; next-candle output remains WAIT.";
                     }
                     getSharedPreferences("lens_runtime",0).edit()
                         .putString("auto_training",state).apply();
@@ -470,13 +524,14 @@ public class Monitor extends Service {
         int seconds=prefs.getInt("interval",10);
         learningStore.add(pending.features,label,pending.predicted,pending.signal,seconds);
         learningStore.labelLiveBiasSnapshot(pending.cycleEnd,label,"manual");
-        int total=CandleModel.train(this);
         LearningStore.Stats stats=learningStore.stats();
-        String state="Saved actual outcome "+(label==1?"UP":"DOWN")+
-            " • "+stats.total+" labeled • "+stats.pending+" pending";
+        scheduleAutomaticTraining(stats);
+        String state="Saved manually confirmed outcome "+(label==1?"UP":"DOWN")+
+            " • "+stats.total+" manual • "+stats.automatic+" visual estimates";
         getSharedPreferences("lens_runtime",0).edit().putString("status","Training data updated")
             .putString("detail",state+" • hit rate "+(stats.predictions==0?"—":Math.round(stats.accuracy*100)+"%")+" • Brier "+(stats.predictions==0?"—":String.format(Locale.US,"%.3f",stats.brier)))
-            .putString("prediction",stats.total>=650?"Model retrained; strict holdout qualification required":"Model needs at least 650 balanced manual labels").apply();
+            .putString("prediction",localized("حُفظت النتيجة؛ سيعمل التدريب في الخلفية عند حلول موعده.",
+                "Outcome saved; background training will run when due.")).apply();
         postAlert("Quotex Lens • outcome saved",state);
     }
 
@@ -566,7 +621,7 @@ public class Monitor extends Service {
     }
 
 
-    private boolean overlayExpanded=true;
+    private boolean overlayExpanded=false;
     private void showOverlay() {
         if(!Settings.canDrawOverlays(this)) {
             getSharedPreferences("lens_runtime",0).edit().putString("status","Capture active; overlay permission missing").apply();
@@ -585,7 +640,7 @@ public class Monitor extends Service {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT);
         overlayParams.gravity=Gravity.TOP|Gravity.START;
-        overlayParams.x=dp(12); overlayParams.y=dp(90);
+        overlayParams.x=dp(8); overlayParams.y=dp(5);
         overlay.setContentDescription("Quotex Lens: tap to expand, drag to move");
         overlay.setOnTouchListener(new ViewTouchMover());
         try { windowManager.addView(overlay,overlayParams); } catch(Exception e) {
@@ -635,12 +690,17 @@ public class Monitor extends Service {
             String lastLabel=arabic?"آخر شمعة مرئية: ":"LAST VISIBLE CANDLE: ";
             String trendLabel=arabic?"ميل الرسم الحديث (حتى 8 مجموعات): ":"RECENT CHART BIAS (up to 8 groups): ";
             String strength=arabic?"مؤشر بصري ":"Visual index ";
+            String strengthValue=("UP".equals(latestLiveBias)||"DOWN".equals(latestLiveBias))
+                ? latestLiveStrength+"/100" : "—";
+            String detected=arabic?"الشموع المكتشفة: ":"CANDLES DETECTED: ";
             String next=overlayExpanded
                 ? "QUOTEX LENS • LIVE\n"+lastLabel+lastValue+"\n"+trendLabel+trendValue
-                    +" • "+strength+latestLiveStrength+"/100 • "+(arabic?"مؤشر غير احتمالي":"not a probability")
+                    +" • "+strength+strengthValue+" • "+(arabic?"مقياس غير احتمالي":"not a probability")
+                    +"\n"+detected+latestCandleCount+" • "+(arabic?"يلزم 6 للإشارة":"6 needed for a signal")
                     +"\nNEXT CANDLE MODEL: "+state+"\n"+archive+"\n"+countdown
                     +"\nTap to collapse • Drag to move"
-                : "LENS • LAST "+lastValue+" • TREND "+trendValue+" • "+strength+latestLiveStrength+"/100 • "+countdown;
+                : "LENS • "+detected+latestCandleCount+" • LAST "+lastValue+" • TREND "+trendValue+
+                    " • "+strength+strengthValue+" • "+countdown;
             getSharedPreferences("lens_runtime",0).edit()
                 .putString("historical_prediction",archive)
                 .putString("live_visual_bias",latestLiveBias)
@@ -649,6 +709,14 @@ public class Monitor extends Service {
                 .putString("next_candle_prediction",state)
                 .apply();
             if(!next.contentEquals(overlay.getText())) overlay.setText(next);
+            // Keep the floating card excluded even when the user drags it over the plot.
+            overlay.post(() -> {
+                if(overlay==null) return;
+                int[] location=new int[2];
+                overlay.getLocationOnScreen(location);
+                overlayExclusionRect=new Rect(location[0],location[1],
+                    location[0]+overlay.getWidth(),location[1]+overlay.getHeight());
+            });
         });
     }
 
@@ -664,6 +732,7 @@ public class Monitor extends Service {
             try { windowManager.removeView(overlay); } catch(Exception ignored) {}
             overlay=null;
         }
+        overlayExclusionRect=new Rect();
         if(display!=null) { try { display.release(); } catch(Exception ignored) {} display=null; }
         if(reader!=null) { try { reader.setOnImageAvailableListener(null,null); reader.close(); } catch(Exception ignored) {} reader=null; }
         if(projection!=null) { try { projection.stop(); } catch(Exception ignored) {} projection=null; }
