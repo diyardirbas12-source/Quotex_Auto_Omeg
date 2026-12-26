@@ -3,6 +3,7 @@ package com.quotexauto.omega
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SignalConsensusGateTest {
@@ -66,6 +67,14 @@ class SignalConsensusGateTest {
         assertEquals("UP", fallback?.signal)
         assertTrue(fallback!!.strengthScore < 80)
         assertTrue(fallback.reason.contains("أغلبية UP"))
+    }
+
+    @Test
+    fun deadlineFallbackRejectsAnEvenlySplitAmbiguousWindow() {
+        val gate = SignalConsensusGate(windowSize = 5, requiredMatches = 3, minimumScore = 55)
+        gate.observe(decision("UP", 80))
+        gate.observe(decision("DOWN", 80))
+        assertNull(gate.bestAvailable())
     }
 
     private fun decision(signal: String, score: Int) = IndicatorDecision(
