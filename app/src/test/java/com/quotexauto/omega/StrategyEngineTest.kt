@@ -110,7 +110,7 @@ class StrategyEngineTest {
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertTrue(result.signal == "UP" || result.signal == "DOWN")
-        assertTrue(result.strengthScore in 50..95)
+        assertTrue(result.strengthScore in 50..79)
         assertTrue(result.reason.contains("توافق الشروط"))
     }
 
