@@ -1,4 +1,4 @@
-# Q-LENS — Quotex Vision 3.0.0
+# Q-LENS — Quotex Vision 4.0.0
 
 Android M1 visual-chart analysis prototype. Q-LENS reads the chart selected by the user through Android MediaProjection. It does not connect to Quotex OHLC, symbol, payout, settlement, or server-clock APIs.
 
@@ -37,6 +37,33 @@ Android M1 visual-chart analysis prototype. Q-LENS reads the chart selected by t
 - A conservative fallback requires at least three reads for the same majority direction; tied or insufficient data is rejected.
 - The locked decision is prepared for the next M1 interval and remains fixed through that interval. If no valid decision is ready, Q-LENS shows SCAN instead of recycling an expired direction.
 
+
+## 4.0.0 — immutable minute signals and performance center
+
+### Immutable target-minute lock
+- A dedicated one-shot latch accepts only UP/DOWN and commits one decision to a single target M1 interval.
+- The latch rejects a second decision for the same interval, including a later opposite direction or a higher score. It can accept a new decision only for a later interval.
+- The service retrieves the already-committed decision at the minute boundary. If no valid decision was locked for that target minute, the app shows SCAN rather than reusing an expired signal.
+- Unit tests cover same-minute overwrite rejection, later-minute acceptance, invalid SCAN candidates, and session reset.
+
+### Capture and clock diagnostics
+- Measures the difference between Android Image.timestamp and elapsedRealtimeNanos when the frame reaches the analysis callback.
+- Shows the latest latency, rolling mean over up to 60 received frames, session maximum, and sample count. A missing timestamp is not represented as a valid zero-delay measurement.
+- Reports the signed offset between Android wall time and the monotonic epoch anchored at capture start. A jump greater than the configured threshold is flagged.
+- This is a local-device clock consistency check. The app has no Quotex server-time feed and cannot verify broker clock offset or order-execution latency.
+
+### Advanced performance center
+- Adds a dedicated dashboard for total, pending, resolved, wins, losses, draws, error rate and decisive-signal win rate.
+- Allows the user to label the currently selected Quotex asset manually. New paper signals inherit that label; older rows remain under “غير محدد”.
+- Groups resolved paper outcomes by asset and by strategy name, without inventing performance for strategies that were not recorded.
+- Draws a cumulative curve from the latest 40 decisive paper outcomes, adding +1 for WIN and −1 for LOSS. The curve is a count-based paper metric, not financial return.
+- Keeps the raw signal history, capture-delay metrics and local clock diagnostics in the same dashboard.
+
+### Interpretation limits
+- A result is “correct” only within the app's visual paper journal, using the visible chart's relative coordinates. It is not broker-confirmed settlement data.
+- Per-asset statistics are only as accurate as the asset label the user enters before generating new records.
+- Strategy comparison is meaningful only when multiple strategy names actually occur in the resolved journal.
+
 ## Paper-journal result timing fix
 
 Paper records are associated with the target minute and are not resolved on the previous candle's close. A result becomes eligible only after the target minute expires and a new closed-candle signature is observed. Entry and exit are estimated from relative on-screen chart coordinates. They are not actual Quotex execution or settlement prices.
@@ -58,4 +85,4 @@ Paper records are associated with the target minute and are not resolved on the 
 - Q-LENS never places orders, clicks Buy/Sell, or accesses account balances.
 
 Package: `com.quotexauto.vision`  
-Version: `3.0.0` (versionCode 22)
+Version: `4.0.0` (versionCode 23)
