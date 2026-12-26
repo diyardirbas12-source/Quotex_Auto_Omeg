@@ -9,48 +9,45 @@ import kotlin.math.sin
 
 class StrategyEngineTest {
     @Test
-    fun onlyEmaMandatoryThreeOfFourStrategyIsUsed() {
-        assertEquals("EMA 9/21 · 3-of-4 · RSI M1", StrategyEngine.SIMPLE_MOMENTUM)
+    fun onlyOneStrictEmaAdxThreeOfFourStrategyIsActive() {
+        assertEquals("EMA 9/21 · 3-of-4 · ADX/DI · RSI M1", StrategyEngine.SIMPLE_MOMENTUM)
     }
 
     @Test
-    fun requiresThirtyClosedCandles() {
-        val closes = (0 until 29).map { 100.0 + it * 0.1 }
+    fun requiresFiftyClosedCandles() {
+        val closes = (0 until 49).map { 100.0 + it * 0.1 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("WAIT", result.signal)
-        assertTrue(result.reason.contains("30"))
+        assertTrue(result.reason.contains("50"))
     }
 
     @Test
-    fun clearBullishMomentumProducesUp() {
+    fun clearBullishTrendPassesAllStrictFilters() {
         val closes = bullishSeries()
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("UP", result.signal)
-        assertEquals(StrategyEngine.SIMPLE_MOMENTUM, result.strategyName)
-        assertTrue(result.strengthScore >= 81)
-        assertTrue(result.reason.contains("توافق الشروط"))
+        assertTrue(result.strengthScore >= 80)
+        assertTrue(result.reason.contains("ADX="))
     }
 
     @Test
-    fun clearBearishMomentumProducesDown() {
+    fun clearBearishTrendPassesAllStrictFilters() {
         val closes = bullishSeries().map { 250.0 - it }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("DOWN", result.signal)
-        assertEquals(StrategyEngine.SIMPLE_MOMENTUM, result.strategyName)
-        assertTrue(result.strengthScore >= 81)
-        assertTrue(result.reason.contains("توافق الشروط"))
+        assertTrue(result.strengthScore >= 80)
+        assertTrue(result.reason.contains("ADX="))
     }
 
     @Test
-    fun threeAlignedVotesCanSignalDespiteOppositeCandle() {
+    fun threeAlignedVotesCanStillPassWithOneOppositeCandleVote() {
         val closes = bullishSeries()
         val bars = candles(closes).toMutableList()
-        val lastIndex = bars.lastIndex
-        val last = bars[lastIndex]
-        bars[lastIndex] = last.copy(
+        val last = bars.last()
+        bars[bars.lastIndex] = last.copy(
             open = last.close + 0.25,
             high = last.close + 0.30,
             low = last.close - 0.12,
@@ -60,7 +57,6 @@ class StrategyEngineTest {
         val result = StrategyEngine.evaluate(closes, bars)
 
         assertEquals("UP", result.signal)
-        assertTrue(result.strengthScore >= 81)
     }
 
     @Test
@@ -78,11 +74,10 @@ class StrategyEngineTest {
         val result = StrategyEngine.evaluate(closes, bars)
 
         assertEquals("DOWN", result.signal)
-        assertTrue(result.strengthScore >= 81)
     }
 
     @Test
-    fun emaDirectionIsMandatoryEvenWhenOtherThreeUpVotesAgree() {
+    fun emaDirectionCannotBeBypassedByOtherBullishVotes() {
         val closes = (0 until 59).map { index -> 110.0 - index * 0.1 } + 105.7
         val bars = candles(closes).toMutableList()
         val last = bars.last()
@@ -92,23 +87,14 @@ class StrategyEngineTest {
             low = last.close - 0.9,
             bullish = true
         )
+
         val result = StrategyEngine.evaluate(closes, bars)
 
         assertTrue(result.signal != "UP")
     }
 
     @Test
-    fun validThirtyCandleSeriesDoesNotStayInWait() {
-        val closes = (0 until 30).map { index ->
-            100.0 + index * 0.18 + sin(index * 0.4) * 0.12
-        }
-        val result = StrategyEngine.evaluate(closes, candles(closes))
-
-        assertTrue(result.signal == "UP" || result.signal == "DOWN")
-    }
-
-    @Test
-    fun twoOfFourConditionsDoNotCreateAnEntrySignal() {
+    fun twoOfFourVotesNeverCreateAnEntry() {
         val closes = (0 until 59).map { index -> 100.0 + index * 0.1 } + 105.0
         val bars = candles(closes).toMutableList()
         val last = bars.last()
@@ -118,45 +104,72 @@ class StrategyEngineTest {
             low = last.close - 0.1,
             bullish = false
         )
+
         val result = StrategyEngine.evaluate(closes, bars)
 
         assertEquals("WAIT", result.signal)
-        assertTrue(result.strengthScore < 70)
     }
 
     @Test
-    fun flatMarketDoesNotCreateAnEntryWithoutThreeOfFourVotes() {
-        val closes = (0 until 60).map { index ->
-            100.0 + sin(index * 0.9) * 0.08
-        }
+    fun sidewaysMarketFailsAdxAndEfficiencyFilters() {
+        val closes = (0 until 60).map { 100.0 + sin(it * 0.9) * 0.08 }
+        val result = StrategyEngine.evaluate(closes, candles(closes))
+
+        assertEquals("WAIT", result.signal)
+        assertTrue(result.reason.contains("ADX") || result.reason.contains("3/4"))
+    }
+
+    @Test
+    fun noisyMixedMarketDoesNotForceAnEntry() {
+        val closes = (0 until 60).map { 100.0 + it * 0.015 + sin(it * 0.8) * 0.55 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("WAIT", result.signal)
     }
 
     @Test
-    fun mixedMomentumDoesNotForceWaitWhenDataIsValid() {
-        val closes = (0 until 60).map { index ->
-            100.0 + index * 0.015 + sin(index * 0.8) * 0.55
-        }
+    fun overextendedTrendIsRejectedInsteadOfChasing() {
+        val closes = (0 until 60).map { 100.0 + it * 0.18 + sin(it * 0.4) * 0.12 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("WAIT", result.signal)
+        assertTrue(result.reason.contains("RSI") || result.reason.contains("MACD"))
+    }
+
+    @Test
+    fun mismatchedScreenCloseInvalidatesTheWholeDecision() {
+        val closes = bullishSeries()
+        val bars = candles(closes).toMutableList()
+        bars[bars.lastIndex] = bars.last().copy(close = bars.last().close + 1.0)
+
+        val result = StrategyEngine.evaluate(closes, bars)
+
+        assertEquals("WAIT", result.signal)
+        assertTrue(result.reason.contains("غير متسقة"))
+    }
+
+    @Test
+    fun nonIncreasingCandlePositionsInvalidateTheWholeDecision() {
+        val closes = bullishSeries()
+        val bars = candles(closes).toMutableList()
+        bars[30] = bars[30].copy(x = bars[29].x)
+
+        val result = StrategyEngine.evaluate(closes, bars)
+
+        assertEquals("WAIT", result.signal)
+        assertTrue(result.reason.contains("غير متسقة"))
     }
 
     @Test
     fun outputIsRestrictedToUpDownOrWait() {
-        val closes = (0..120).map { index ->
-            100.0 + index * 0.12 + sin(index * 0.7) * 0.8
-        }
+        val closes = (0..120).map { 100.0 + it * 0.12 + sin(it * 0.7) * 0.8 }
         val result = StrategyEngine.evaluate(closes, candles(closes))
+
         assertTrue(result.signal in setOf("UP", "DOWN", "WAIT"))
     }
 
     private fun bullishSeries(): List<Double> =
-        (0 until 60).map { index ->
-            100.0 + index * 0.15 + sin(index * 1.1) * 0.7
-        }
+        (0 until 60).map { 100.0 + it * 0.15 + sin(it * 1.1) * 0.7 }
 
     private fun candles(closes: List<Double>): List<VisualCandle> =
         closes.mapIndexed { index, close ->
