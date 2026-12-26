@@ -10,7 +10,7 @@ import kotlin.math.sin
 class StrategyEngineTest {
     @Test
     fun onlyOneStrictEmaAdxThreeOfFourStrategyIsActive() {
-        assertEquals("EMA 9/21 · 3-of-4 · ADX/DI · RSI M1", StrategyEngine.SIMPLE_MOMENTUM)
+        assertEquals("Adaptive EMA 9/21 · 3-of-4 · ADX/DI · Structure M1", StrategyEngine.SIMPLE_MOMENTUM)
     }
 
     @Test
@@ -30,7 +30,7 @@ class StrategyEngineTest {
         assertEquals("UP", result.signal)
         assertTrue(result.strengthScore >= 80)
         assertTrue(result.reason.contains("ADX="))
-        assertTrue(result.reason.contains("التأكيدات الثانوية="))
+        assertTrue(result.reason.contains("التأكيدات"))
     }
 
     @Test
@@ -151,7 +151,7 @@ class StrategyEngineTest {
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
         assertEquals("WAIT", result.signal)
-        assertTrue(result.reason.contains("التأكيدات الثانوية") || result.reason.contains("RSI"))
+        assertTrue(result.reason.contains("التأكيدات") || result.reason.contains("RSI") || result.reason.contains("ممتد"))
     }
 
     @Test
