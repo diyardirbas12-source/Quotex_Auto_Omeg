@@ -1,8 +1,13 @@
 name: Minute RSI APK
+
 on:
   workflow_dispatch:
   push:
     branches: [quotex-market-rsi]
+
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -11,17 +16,22 @@ jobs:
         working-directory: minute-rsi
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-      - run: gradle --no-daemon assembleDebug
+      - name: Install Android SDK packages
+        run: |
+          echo "Android SDK: $ANDROID_HOME"
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Run unit tests and build APK
+        run: gradle --no-daemon clean testDebugUnitTest assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: Minute-RSI-APK
           path: minute-rsi/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
