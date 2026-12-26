@@ -7,8 +7,8 @@ import android.service.notification.StatusBarNotification
 
 class TelegramNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        val packageName = sbn.packageName.lowercase()
-        if (!packageName.contains("telegram")) return
+        val sourcePackage = sbn.packageName.lowercase()
+        if (!sourcePackage.contains("telegram")) return
 
         val extras = sbn.notification.extras
         val sourceFields = listOf(
@@ -48,6 +48,6 @@ class TelegramNotificationListener : NotificationListenerService() {
 
         if (!SignalStore.saveIfNew(this, signal)) return
         ReminderScheduler.schedule(this, signal)
-        sendBroadcast(Intent(FloatingSignalService.ACTION_SIGNAL_UPDATED).setPackage(packageName))
+        sendBroadcast(Intent(FloatingSignalService.ACTION_SIGNAL_UPDATED).setPackage(this.packageName))
     }
 }
