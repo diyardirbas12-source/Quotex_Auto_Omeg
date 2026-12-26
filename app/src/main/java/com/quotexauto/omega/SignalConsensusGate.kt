@@ -66,8 +66,9 @@ class SignalConsensusGate(
             up.size > down.size -> up
             down.size > up.size -> down
             up.isEmpty() -> return null
-            up.map { it.strengthScore }.average() >= down.map { it.strengthScore }.average() -> up
-            else -> down
+            up.map { it.strengthScore }.average() >= down.map { it.strengthScore }.average() + 5.0 -> up
+            down.map { it.strengthScore }.average() >= up.map { it.strengthScore }.average() + 5.0 -> down
+            else -> return null
         }
         val opposing = valid.size - selected.size
         val meanScore = selected.map { it.strengthScore }.average().toInt()
