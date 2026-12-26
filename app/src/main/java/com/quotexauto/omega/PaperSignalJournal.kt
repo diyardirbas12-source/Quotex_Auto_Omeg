@@ -133,8 +133,8 @@ object PaperSignalJournal {
 
             val recent = mutableListOf<String>()
             db.rawQuery(
-                "SELECT direction, strength, status, outcome, created_at, strategy_name FROM $TABLE WHERE strategy_name=? ORDER BY id DESC LIMIT 8",
-                arrayOf(StrategyEngine.SIMPLE_MOMENTUM)
+                "SELECT direction, strength, status, outcome, created_at, strategy_name FROM $TABLE WHERE strategy_name IN (?,?) ORDER BY id DESC LIMIT 8",
+                arrayOf(StrategyEngine.SIMPLE_MOMENTUM, StrategyEngine.LEGACY_SIMPLE_MOMENTUM)
             ).use {
                 while (it.moveToNext()) {
                     val direction = it.getString(0)
@@ -159,8 +159,8 @@ object PaperSignalJournal {
                     "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name=? GROUP BY strategy_name ORDER BY strategy_name",
-                arrayOf(StrategyEngine.SIMPLE_MOMENTUM)
+                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name IN (?,?) GROUP BY strategy_name ORDER BY strategy_name",
+                arrayOf(StrategyEngine.SIMPLE_MOMENTUM, StrategyEngine.LEGACY_SIMPLE_MOMENTUM)
             ).use {
                 while (it.moveToNext()) {
                     val name = it.getString(0) ?: "غير محددة"
