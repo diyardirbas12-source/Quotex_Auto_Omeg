@@ -123,7 +123,7 @@ object StrategyEngine {
         val highQualityEntry = strictCore && strongEmaStructure && secondaryVotes >= 2
 
         // Scores above 80 require the EMA-mandatory 3-of-4 rule plus a meaningful
-        // EMA spread/slope and at least two independent secondary confirmations.
+        // EMA spread/slope and at least two secondary confirmation factors.
         // Valid but weaker conditions still produce a directional bias below 80.
         val score = if (highQualityEntry) {
             (81 + (if (fourthVote) 3 else 0) + secondaryVotes * 2 +
