@@ -29,7 +29,8 @@ data class VisionSnapshot(
     val directionBias: String,
     val strengthScore: Int,
     val instantTrend: String,
-    val overallTrend: String
+    val overallTrend: String,
+    val strategyName: String
 )
 
 object VisionStateStore {
@@ -63,6 +64,7 @@ object VisionStateStore {
             .putInt("strengthScore", decision.strengthScore)
             .putString("instantTrend", decision.instantTrend)
             .putString("overallTrend", decision.overallTrend)
+            .putString("strategyName", decision.strategyName)
             .putLong("updated", System.currentTimeMillis())
 
         if (diagnostics != null) {
@@ -115,7 +117,8 @@ object VisionStateStore {
             directionBias = prefs.getString("directionBias", "محايد") ?: "محايد",
             strengthScore = prefs.getInt("strengthScore", 0),
             instantTrend = prefs.getString("instantTrend", "غير متاح") ?: "غير متاح",
-            overallTrend = prefs.getString("overallTrend", "غير متاح") ?: "غير متاح"
+            overallTrend = prefs.getString("overallTrend", "غير متاح") ?: "غير متاح",
+            strategyName = prefs.getString("strategyName", "لا توجد استراتيجية نشطة") ?: "لا توجد استراتيجية نشطة"
         )
     }
 
