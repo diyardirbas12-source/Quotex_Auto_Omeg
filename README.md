@@ -14,7 +14,7 @@ Android M1 visual chart-analysis prototype. It reads visible candlestick colors 
 
 ## Independent second strategy
 
-The 2.8.0 engine combines the existing multi-horizon EMA/DMI/RSI/MACD and candle-structure model with a separate regime-adaptive price-action vote:
+The 2.9.0 engine combines the existing multi-horizon EMA/DMI/RSI/MACD and candle-structure model with a separate regime-adaptive price-action vote:
 
 - **12-candle Donchian breakout:** checks whether a completed candle closes beyond the previous 12-candle high/low with a meaningful body and close near the candle extreme.
 - **EMA21 trend pullback:** in a directional regime, looks for a recent pullback into the EMA21 area followed by a same-direction recovery candle.
