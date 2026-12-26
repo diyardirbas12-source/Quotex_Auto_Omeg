@@ -1,35 +1,36 @@
 package com.quotexauto.omega
 
 /**
- * Emits one scheduling event per local one-minute wall-clock interval,
- * only during the final 10,000 ms before the next minute boundary.
+ * Time-window helper for the final seconds of each one-minute interval.
+ * It does not consume the window on its first frame, so the service can
+ * collect several stable closed-candle frames before finalizing a decision.
  *
- * The device clock is only an approximation of the broker's candle clock.
+ * Uses device epoch time; it cannot verify Quotex server-clock synchronization.
  */
 class CandleCloseSignalGate(
     private val intervalMillis: Long = 60_000L,
-    private val leadMillis: Long = 10_000L
+    private val leadMillis: Long = 10_000L,
+    private val finalizationMillis: Long = 1_500L
 ) {
-    private var lastPublishedInterval: Long = Long.MIN_VALUE
-
     init {
         require(intervalMillis > 0L)
         require(leadMillis in 1 until intervalMillis)
+        require(finalizationMillis in 1..leadMillis)
     }
 
-    @Synchronized
-    fun shouldPublish(nowMillis: Long): Boolean {
-        val intervalId = Math.floorDiv(nowMillis, intervalMillis)
-        val elapsed = Math.floorMod(nowMillis, intervalMillis)
-        val remaining = intervalMillis - elapsed
-        if (remaining !in 1..leadMillis) return false
-        if (intervalId == lastPublishedInterval) return false
-        lastPublishedInterval = intervalId
-        return true
-    }
+    fun intervalId(nowMillis: Long): Long =
+        Math.floorDiv(nowMillis, intervalMillis)
 
-    @Synchronized
+    fun remainingMillis(nowMillis: Long): Long =
+        intervalMillis - Math.floorMod(nowMillis, intervalMillis)
+
+    fun isInPublishWindow(nowMillis: Long): Boolean =
+        remainingMillis(nowMillis) in 1..leadMillis
+
+    fun isFinalizationTime(nowMillis: Long): Boolean =
+        remainingMillis(nowMillis) in 1..finalizationMillis
+
     fun reset() {
-        lastPublishedInterval = Long.MIN_VALUE
+        // Stateless helper. Kept for the service lifecycle call sites.
     }
 }
