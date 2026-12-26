@@ -13,7 +13,7 @@ Android M1 visual chart-analysis prototype. It reads visible candlestick colors 
 
 ## Signal availability and score
 
-WAIT is retained only when fewer than two closed candles are available or the detected OHLC geometry is missing, invalid, or internally inconsistent. With two valid closed candles the app can show a preliminary direction, but its strength is reduced by the short sample and incomplete indicator warm-up.
+The interface does not use WAIT as a signal. It displays SCAN only when fewer than two closed candles are available or the detected OHLC geometry is missing, invalid, or internally inconsistent. With two valid closed candles the app shows a preliminary UP or DOWN direction, while marking the short sample and incomplete indicator warm-up.
 
 The displayed score is an indicator-confluence index, not a win probability, measured forecast accuracy, or guarantee of profit. More frequent UP/DOWN output does not imply better predictive accuracy. The app has not been validated against a sufficiently large, timestamp-aligned Quotex OHLC dataset.
 
