@@ -56,10 +56,26 @@ class MarketAnalyzerTest {
         assertEquals("WAIT", result.direction)
     }
 
-    private fun makeBars(): List<Candle> {
+    @Test
+    fun backtestUses650ForwardOpportunities() {
+        val report = Backtester.evaluate(makeBars(710), true)
+        assertEquals(650, report.opportunities)
+        assertEquals(650, report.wins + report.losses + report.ties + report.waits)
+    }
+
+    @Test
+    fun backtestRejectsGappedHistory() {
+        val bars = makeBars(710).toMutableList()
+        bars[400] = bars[400].copy(time = bars[400].time + 60L)
+        assertThrows(IllegalArgumentException::class.java) {
+            Backtester.evaluate(bars)
+        }
+    }
+
+    private fun makeBars(count: Int = 80): List<Candle> {
         val start = 1_800_000_000L
         var previous = 1.10000
-        return (0 until 80).map { i ->
+        return (0 until count).map { i ->
             val close = 1.10000 + i * 0.00005
             val open = previous
             val high = maxOf(open, close) + 0.00003
