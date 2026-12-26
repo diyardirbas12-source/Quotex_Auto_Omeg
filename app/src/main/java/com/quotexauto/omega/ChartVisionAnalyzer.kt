@@ -274,7 +274,6 @@ object ChartVisionAnalyzer {
 }
 
 object IndicatorEngine {
-    private const val MIN_CLOSED_CANDLES = 40
     private const val RSI_PERIOD = 14
 
     fun evaluate(closes: List<Double>, candles: List<VisualCandle> = emptyList()): IndicatorDecision {
@@ -298,10 +297,6 @@ object IndicatorEngine {
 
         val averageMove = averageAbsoluteMove(safeCloses.takeLast(21)).coerceAtLeast(0.015)
         val emaSpread = ema9.last() - ema21.last()
-        val emaScore = (emaSpread / (averageMove * 2.0)).coerceIn(-1.0, 1.0)
-        val macdScore = (histogram / (averageMove * 1.25)).coerceIn(-1.0, 1.0)
-        val rsiScore = rsi?.let { ((it - 50.0) / 18.0).coerceIn(-1.0, 1.0) } ?: 0.0
-
         val instantDelta = safeCloses.last() - safeCloses[safeCloses.lastIndex - 5]
         val instantScore = (instantDelta / (averageMove * 5.0)).coerceIn(-1.0, 1.0)
         val instantTrend = when {
@@ -313,7 +308,7 @@ object IndicatorEngine {
         val overallScore = if (ema50.isNotEmpty()) {
             ((ema21.last() - ema50.last()) / (averageMove * 4.0)).coerceIn(-1.0, 1.0)
         } else {
-            emaScore * 0.35
+            0.0
         }
         val overallTrend = when {
             ema50.isEmpty() -> "بيانات 50 شمعة مطلوبة"
@@ -321,21 +316,6 @@ object IndicatorEngine {
             overallScore <= -0.10 -> "هابط"
             else -> "عرضي"
         }
-
-        // This is a rule-based directional score, not a statistically calibrated probability.
-        val weightedScore = (
-            0.20 * rsiScore +
-            0.20 * emaScore +
-            0.20 * macdScore +
-            0.20 * instantScore +
-            0.20 * overallScore
-        ).coerceIn(-1.0, 1.0)
-        val bias = when {
-            weightedScore >= 0.10 -> "صاعد"
-            weightedScore <= -0.10 -> "هابط"
-            else -> "محايد"
-        }
-        val strength = (abs(weightedScore) * 100.0).toInt().coerceIn(0, 100)
 
         val emaBullish = ema9.last() > ema21.last()
         val emaBearish = ema9.last() < ema21.last()
@@ -357,11 +337,17 @@ object IndicatorEngine {
             macdLine = macdLineNow,
             macdSignal = macdSignalNow,
             macdHistogram = histogram,
-            directionBias = bias,
+            directionBias = when {
+                signal == "UP" -> "صاعد — إشارة مكتملة"
+                signal == "DOWN" -> "هابط — إشارة مكتملة"
+                emaBullish && overallTrend == "صاعد" -> "صاعد — بانتظار التصحيح والتأكيد"
+                emaBearish && overallTrend == "هابط" -> "هابط — بانتظار التصحيح والتأكيد"
+                else -> "محايد"
+            },
             instantTrend = instantTrend,
             overallTrend = overallTrend,
             strategyName = strategy.strategyName,
-            strengthScore = if (signal == "UP" || signal == "DOWN") strategy.strengthScore else strength
+            strengthScore = strategy.strengthScore
         )
     }
 
