@@ -184,9 +184,9 @@ class MainActivity : ComponentActivity() {
                                     fontSize = 12.sp
                                 )
                                 Text(
-                                    "تأخر وصول إطار الشاشة: " + snapshot.captureLatencyLastMs + " ms" +
-                                        " | المتوسط: " + snapshot.captureLatencyAverageMs + " ms" +
-                                        " | أعلى تأخر: " + snapshot.captureLatencyMaxMs + " ms",
+                                    "تأخر وصول إطار الشاشة: " + (if (snapshot.captureLatencySamples > 0) snapshot.captureLatencyLastMs.toString() + " ms" else "غير متاح") +
+                                        " | المتوسط: " + (if (snapshot.captureLatencySamples > 0) snapshot.captureLatencyAverageMs.toString() + " ms" else "غير متاح") +
+                                        " | أعلى تأخر: " + (if (snapshot.captureLatencySamples > 0) snapshot.captureLatencyMaxMs.toString() + " ms" else "غير متاح"),
                                     color = Color.White,
                                     fontSize = 12.sp
                                 )
