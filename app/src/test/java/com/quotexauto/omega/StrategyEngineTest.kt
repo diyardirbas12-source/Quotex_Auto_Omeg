@@ -30,7 +30,7 @@ class StrategyEngineTest {
         assertEquals("UP", result.signal)
         assertTrue(result.strengthScore >= 80)
         assertTrue(result.reason.contains("ADX="))
-        assertTrue(result.reason.contains("2/3"))
+        assertTrue(result.reason.contains("التأكيدات الثانوية="))
     }
 
     @Test
