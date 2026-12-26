@@ -1,25 +1,32 @@
-# Q-LENS — Quotex Vision 1.3.0
+# Q-LENS — Quotex Vision 1.4.0
 
-Android screen-based chart-analysis prototype with exactly two enabled signal strategies.
+Android screen-based chart-analysis prototype with **one** enabled entry strategy.
 
-## Selected strategies
+## The only active strategy: EMA Trend-Pullback M1
 
-1. **Trend Pullback (EMA 9/21/50):** requires aligned EMA structure, a recent pullback toward EMA9, a confirmed close back through EMA9, RSI in a directional momentum band, and a supporting/strengthening MACD histogram.
-2. **Bollinger Range Reversal:** runs only in a compressed/flat regime. The prior close must pierce the 2-standard-deviation Bollinger band, the latest close must return inside it, RSI must turn back from an extreme zone, and the candle must show directional rejection.
+The app generates UP or DOWN only when all of the following conditions are met:
 
-No other strategy generates UP/DOWN. RSI, EMA and MACD values outside those two definitions are displayed as diagnostics only. If neither setup is complete, the app returns WAIT. It does not relax conditions simply to force more signals.
+1. **Trend structure:** EMA 9, EMA 21 and EMA 50 are aligned in the same direction, and EMA 21 is sloping with the trend.
+2. **Pullback:** one of the last five closed candles approaches EMA 9 without structurally breaking EMA 50.
+3. **Closed-candle confirmation:** the latest closed candle is directional, has a meaningful body, closes beyond the preceding candle's high/low, and is not excessively extended from EMA 9.
+4. **Momentum:** RSI(14) is in a directional momentum zone and moving with the signal; MACD histogram is on the same side of zero and strengthening.
+5. **Trend strength:** Wilder ADX(14) is at least 18 and DI+/DI- confirms the same direction.
 
-## Strategy-specific paper journal
+If any required condition is absent, the result is WAIT. The app deliberately does not force an entry. It evaluates closed candles only and excludes the forming candle from the indicator inputs.
 
-Each generated paper signal is tagged with its strategy name. Resolved paper outcomes are grouped and displayed separately for the two strategies. The SQLite schema migrates existing local journal data and labels older entries as "غير محددة".
+## Paper journal
 
-The paper journal is an internal visual simulation. It does not log in to Quotex, access the broker's demo balance, place orders, or click Buy/Sell. Outcomes are estimated from successive closed-candle coordinates on the captured chart, not exact broker settlement or expiry quotes. The journal does not model payout, execution delay, spread, rejected orders, or broker-specific tie rules.
+The local SQLite journal records signals from the active EMA Trend-Pullback strategy only. Existing records from earlier versions are preserved in the database but are not mixed into the active strategy's results. The dashboard shows the signal count, pending/resolved outcomes, wins, losses, draws and an indicative win rate for the active strategy.
+
+This is an internal visual simulation. It does not log in to Quotex, access the broker's demo balance, place orders, or click Buy/Sell. Outcomes are estimated from successive closed-candle coordinates on the captured chart, not exact broker settlement or expiry quotes. The journal does not model payout, execution delay, spread, rejected orders, or broker-specific tie rules.
 
 ## Measurement limits
 
-The app does not receive original broker OHLC values, exact asset prices, symbol metadata, or broker timestamps. Candle values are extracted from screen pixels and normalized to a relative chart scale of 0–100. The printed MACD values are therefore chart-relative units, not official Quotex MACD values or currency prices.
+The app does not receive original broker OHLC values, exact asset prices, symbol metadata, or broker timestamps. Candle values are reconstructed from screen pixels and normalized to chart-relative coordinates. RSI, EMA, MACD, ATR and ADX are therefore calculated on estimated visual values, not the broker's official price feed.
 
-Chart theme, zoom, layout, overlays and screen scaling can affect extraction. The strength score is a hand-designed rule score, not a statistically calibrated probability or verified win probability. A signal is not proof of predictive edge.
+Chart theme, zoom, layout, overlays and screen scaling can affect extraction. The strength score is a hand-designed confluence score, not a statistically calibrated probability or verified win probability. A UP/DOWN signal is not proof of predictive edge.
+
+There is no universally best strategy for every market, asset or session. The selected rules are a single, testable trend-following setup, not a claim of guaranteed or established profitability. Research on intraday technical rules reports mixed findings and repeatedly highlights sensitivity to market, costs and out-of-sample testing.
 
 ## Build and installation
 
