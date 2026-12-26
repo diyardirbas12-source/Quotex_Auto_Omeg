@@ -83,7 +83,9 @@ class FloatingSignalService : Service() {
         updateCountdown()
         if (panel?.parent == null) {
             try {
-                windowManager?.addView(panel, params)
+                val overlayView = panel ?: return
+                val overlayParams = params ?: return
+                windowManager?.addView(overlayView, overlayParams)
                 SignalStore.setOverlayEnabled(this, true)
             } catch (_: Exception) {
                 SignalStore.setOverlayEnabled(this, false)
