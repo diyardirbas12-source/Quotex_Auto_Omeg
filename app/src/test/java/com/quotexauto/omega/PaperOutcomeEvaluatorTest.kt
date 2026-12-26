@@ -1,6 +1,7 @@
 package com.quotexauto.omega
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PaperOutcomeEvaluatorTest {
@@ -18,6 +19,13 @@ class PaperOutcomeEvaluatorTest {
     fun directionAgainstNextCloseIsLoss() {
         assertEquals("LOSS", PaperOutcomeEvaluator.evaluate("UP", 50.0, 49.0))
         assertEquals("LOSS", PaperOutcomeEvaluator.evaluate("DOWN", 50.0, 51.0))
+    }
+
+    @Test
+    fun pendingOutcomeIsNotMatureBeforeTargetMinuteEnds() {
+        assertTrue(PaperOutcomeEvaluator.isMature(120_000L, 120_000L))
+        assertTrue(!PaperOutcomeEvaluator.isMature(119_999L, 120_000L))
+        assertTrue(!PaperOutcomeEvaluator.isMature(200_000L, 0L))
     }
 
     @Test

@@ -30,7 +30,20 @@ data class VisionSnapshot(
     val strengthScore: Int,
     val instantTrend: String,
     val overallTrend: String,
-    val strategyName: String
+    val strategyName: String,
+    val historicalCandles: Int,
+    val holdoutSamples: Int,
+    val holdoutPredictions: Int,
+    val holdoutWins: Int,
+    val holdoutLosses: Int,
+    val holdoutDraws: Int,
+    val holdoutMissed: Int,
+    val holdoutAccuracy: String,
+    val holdoutCoverage: String,
+    val trainingExamples: Int,
+    val adaptiveWeightsActive: Boolean,
+    val clockStatus: String,
+    val detectionQuality: String
 )
 
 object VisionStateStore {
@@ -45,7 +58,10 @@ object VisionStateStore {
         status: String,
         detectedCandles: Int,
         decision: IndicatorDecision,
-        diagnostics: FrameDiagnostics? = null
+        diagnostics: FrameDiagnostics? = null,
+        backtest: HistoricalBacktestResult? = null,
+        trainer: StrategyWeights? = null,
+        clockStatus: String = "وقت الجهاز؛ لم يتم تأكيد ساعة خادم Quotex"
     ) {
         val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("active", active)
@@ -65,6 +81,19 @@ object VisionStateStore {
             .putString("instantTrend", decision.instantTrend)
             .putString("overallTrend", decision.overallTrend)
             .putString("strategyName", decision.strategyName)
+            .putInt("historicalCandles", backtest?.historyCandles ?: 0)
+            .putInt("holdoutSamples", backtest?.holdoutSamples ?: 0)
+            .putInt("holdoutPredictions", backtest?.predictions ?: 0)
+            .putInt("holdoutWins", backtest?.wins ?: 0)
+            .putInt("holdoutLosses", backtest?.losses ?: 0)
+            .putInt("holdoutDraws", backtest?.draws ?: 0)
+            .putInt("holdoutMissed", backtest?.missed ?: 0)
+            .putString("holdoutAccuracy", backtest?.accuracyPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—")
+            .putString("holdoutCoverage", backtest?.coveragePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—")
+            .putInt("trainingExamples", trainer?.trainedExamples ?: 0)
+            .putBoolean("adaptiveWeightsActive", trainer?.isAdaptive ?: false)
+            .putString("clockStatus", clockStatus)
+            .putString("detectionQuality", diagnostics?.let { String.format(Locale.US, "%.0f%%", it.detectionQuality * 100.0) } ?: "—")
             .putLong("updated", System.currentTimeMillis())
 
         if (diagnostics != null) {
@@ -118,7 +147,20 @@ object VisionStateStore {
             strengthScore = prefs.getInt("strengthScore", 0),
             instantTrend = prefs.getString("instantTrend", "غير متاح") ?: "غير متاح",
             overallTrend = prefs.getString("overallTrend", "غير متاح") ?: "غير متاح",
-            strategyName = prefs.getString("strategyName", "لا توجد استراتيجية نشطة") ?: "لا توجد استراتيجية نشطة"
+            strategyName = prefs.getString("strategyName", "لا توجد استراتيجية نشطة") ?: "لا توجد استراتيجية نشطة",
+            historicalCandles = prefs.getInt("historicalCandles", 0),
+            holdoutSamples = prefs.getInt("holdoutSamples", 0),
+            holdoutPredictions = prefs.getInt("holdoutPredictions", 0),
+            holdoutWins = prefs.getInt("holdoutWins", 0),
+            holdoutLosses = prefs.getInt("holdoutLosses", 0),
+            holdoutDraws = prefs.getInt("holdoutDraws", 0),
+            holdoutMissed = prefs.getInt("holdoutMissed", 0),
+            holdoutAccuracy = prefs.getString("holdoutAccuracy", "—") ?: "—",
+            holdoutCoverage = prefs.getString("holdoutCoverage", "—") ?: "—",
+            trainingExamples = prefs.getInt("trainingExamples", 0),
+            adaptiveWeightsActive = prefs.getBoolean("adaptiveWeightsActive", false),
+            clockStatus = prefs.getString("clockStatus", "وقت الجهاز؛ لم يتم تأكيد ساعة خادم Quotex") ?: "وقت الجهاز؛ لم يتم تأكيد ساعة خادم Quotex",
+            detectionQuality = prefs.getString("detectionQuality", "—") ?: "—"
         )
     }
 

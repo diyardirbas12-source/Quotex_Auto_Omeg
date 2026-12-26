@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS  |  QUOTEX VISION", color = accent, fontSize = 23.sp)
+                        Text("Q-LENS 3.0.0  |  QUOTEX VISION", color = accent, fontSize = 23.sp)
                         Text("STABLE SIGNAL • 10-SECOND LOCK • NO AUTO ORDERS", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
@@ -176,6 +176,97 @@ class MainActivity : ComponentActivity() {
                                         " | مجموعات: " + snapshot.candidateGroups,
                                     color = Color.LightGray,
                                     fontSize = 12.sp
+                                )
+                                Text(
+                                    "شموع اجتازت فحص الشكل: " + snapshot.detectedCandles +
+                                        " | جودة الاستخراج البصري: " + snapshot.detectionQuality,
+                                    color = Color.White,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+
+                        Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Text("HISTORICAL WALK-FORWARD — CHRONOLOGICAL HOLDOUT", color = accent, fontSize = 11.sp)
+                                Text("شموع الرسم المستخدمة: " + snapshot.historicalCandles, color = Color.White, fontSize = 13.sp)
+                                Text(
+                                    "عينة الاختبار الأخيرة: " + snapshot.holdoutSamples +
+                                        " | تنبؤات صادرة: " + snapshot.holdoutPredictions,
+                                    color = Color.LightGray,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    "صحيحة: " + snapshot.holdoutWins +
+                                        " | خاطئة: " + snapshot.holdoutLosses +
+                                        " | تعادل: " + snapshot.holdoutDraws +
+                                        " | بلا إشارة: " + snapshot.holdoutMissed,
+                                    color = Color.White,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    "الدقة داخل التنبؤات الحاسمة: " + snapshot.holdoutAccuracy +
+                                        " | تغطية العينة: " + snapshot.holdoutCoverage,
+                                    color = Color.White,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    if (snapshot.holdoutSamples >= HistoricalBacktestResult.MIN_HOLDOUT_SAMPLES)
+                                        "توجد عينة اختبار زمنية منفصلة من آخر 30% من الشموع المرئية."
+                                    else
+                                        "العينة المرئية قصيرة؛ يلزم مزيد من الشموع قبل عرض نتيجة اختبار مستقلة.",
+                                    color = Color(0xFFFFC56B),
+                                    fontSize = 11.sp
+                                )
+                                Text(
+                                    "الاختبار يستخدم بيانات مرئية نسبية ويعيد بناء القرار من الشموع السابقة فقط. لا يمثل بيانات OHLC رسمية ولا يضمن أداءً مستقبليًا.",
+                                    color = Color.LightGray,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+
+                        Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Text("AUTOMATIC ONLINE CALIBRATION", color = accent, fontSize = 11.sp)
+                                Text(
+                                    "نتائج ورقية ناضجة استخدمت للتدريب: " + snapshot.trainingExamples,
+                                    color = Color.White,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    if (snapshot.adaptiveWeightsActive)
+                                        "المعايرة التكيفية نشطة؛ الأوزان تتغير تدريجيًا من نتائج محسومة."
+                                    else
+                                        "الأوزان الأساسية ثابتة حتى جمع " + OnlineStrategyTrainer.MIN_ACTIVE_EXAMPLES + " نتيجة محسومة؛ الجاري: " + snapshot.trainingExamples,
+                                    color = if (snapshot.adaptiveWeightsActive) accent else Color(0xFFFFC56B),
+                                    fontSize = 11.sp
+                                )
+                                Text(
+                                    "لا تُستخدم نتائج غير مكتملة أو تعادلات في التدريب. لا يتعلم النظام من الشمعة المستهدفة قبل انتهائها.",
+                                    color = Color.LightGray,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+
+                        Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Text("M1 CLOCK DISCIPLINE", color = accent, fontSize = 11.sp)
+                                Text(snapshot.clockStatus, color = Color.White, fontSize = 11.sp)
+                                Text(
+                                    "التوقيت يعتمد ساعة Android المثبتة رتيبًا عند بدء الجلسة؛ لا يوجد اتصال بساعة خادم Quotex.",
+                                    color = Color(0xFFFFC56B),
+                                    fontSize = 10.sp
                                 )
                             }
                         }

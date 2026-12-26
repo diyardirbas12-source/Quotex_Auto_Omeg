@@ -10,7 +10,11 @@ data class StrategyResult(
     val signal: String,
     val strategyName: String,
     val reason: String,
-    val strengthScore: Int
+    val strengthScore: Int,
+    val trendFeature: Double = 0.0,
+    val momentumFeature: Double = 0.0,
+    val priceActionFeature: Double = 0.0,
+    val secondaryFeature: Double = 0.0
 )
 
 /**
@@ -39,7 +43,11 @@ object StrategyEngine {
         val averageTrueRange: Double
     )
 
-    fun evaluate(closes: List<Double>, candles: List<VisualCandle>): StrategyResult {
+    fun evaluate(
+        closes: List<Double>,
+        candles: List<VisualCandle>,
+        weights: StrategyWeights = StrategyWeights.DEFAULT
+    ): StrategyResult {
         if (closes.size < MIN_CANDLES) {
             return wait("يلزم ${MIN_CANDLES} شمعتين مغلقتين قابلتين للقراءة على الأقل؛ المتوفر ${closes.size}.", 0)
         }
@@ -133,17 +141,25 @@ object StrategyEngine {
 
         // Trend and momentum dominate; the final candle cannot independently flip
         // a strong multi-candle trend.
-        val combined = 0.42 * trendGroup + 0.38 * momentumGroup + 0.20 * priceActionGroup
-
-        // Independent second strategy: Donchian breakout, EMA21 pullback, or
-        // range-edge rejection. It contributes only when a concrete setup exists.
+        // The online weights are learned only from matured paper outcomes.
+        // Before 25 resolved examples, the deterministic baseline is retained.
         val secondaryVote = RegimeAdaptiveStrategy.evaluate(candles)
         val secondarySigned = when (secondaryVote.direction) {
             "UP" -> secondaryVote.strength
             "DOWN" -> -secondaryVote.strength
             else -> 0.0
         }
-        val fusedCombined = combined * 0.88 + secondarySigned * 0.12
+        val safeWeights = if (StrategyWeightMath.areValid(weights) && weights.isAdaptive) {
+            weights
+        } else {
+            StrategyWeights.DEFAULT
+        }
+        val fusedCombined =
+            safeWeights.trend * trendGroup +
+            safeWeights.momentum * momentumGroup +
+            safeWeights.priceAction * priceActionGroup +
+            safeWeights.secondary * secondarySigned
+        val combined = fusedCombined
 
         val baseDirection = when {
             combined > 0.015 -> "UP"
@@ -247,7 +263,18 @@ object StrategyEngine {
                 secondaryVoteText(secondaryVote, direction) + "؛ " +
                 "التوافق الفني $score/100 وليس احتمال ربح. $warningText"
 
-        return StrategyResult(direction, SIMPLE_MOMENTUM, reason, score)
+        val trainingText = if (safeWeights.isAdaptive) {
+            " • معايرة تلقائية نشطة بعد ${safeWeights.trainedExamples} نتيجة ورقية محسومة"
+        } else {
+            " • المعايرة التلقائية قيد جمع البيانات (${safeWeights.trainedExamples}/${OnlineStrategyTrainer.MIN_ACTIVE_EXAMPLES})"
+        }
+        return StrategyResult(
+            direction, SIMPLE_MOMENTUM, reason + trainingText, score,
+            trendFeature = trendGroup,
+            momentumFeature = momentumGroup,
+            priceActionFeature = priceActionGroup,
+            secondaryFeature = secondarySigned
+        )
     }
 
     private fun secondaryVoteText(vote: AdaptiveStrategyVote, direction: String): String =

@@ -19,6 +19,12 @@ class ChartIndicatorTest {
     }
 
     @Test
+    fun acceptsAntialiasedRedAndGreenCandlePixels() {
+        assertEquals(1, ChartVisionAnalyzer.candleColorKind(0xFF20B982.toInt()))
+        assertEquals(-1, ChartVisionAnalyzer.candleColorKind(0xFFEA625D.toInt()))
+    }
+
+    @Test
     fun indicatorValuesRemainAvailableWithIncompleteVisualCandles() {
         val closes = (0 until 29).map { -500.0 + it }
         val result = IndicatorEngine.evaluate(closes)

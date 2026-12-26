@@ -20,6 +20,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -57,6 +58,8 @@ class ScreenAnalyzerService : Service() {
     private var captureStartedAt = 0L
     private var frameNumber = 0L
     private var analyzedFrameNumber = 0L
+    private var lastBacktestSignature = ""
+    private var cachedBacktest = HistoricalBacktestResult()
     private var shuttingDown = false
 
     private var windowManager: WindowManager? = null
@@ -80,6 +83,7 @@ class ScreenAnalyzerService : Service() {
         requiredMatches = 4,
         minimumScore = 60
     )
+    private val minuteClock = MonotonicMinuteClock()
     private var activeIntervalId = Long.MIN_VALUE
     private var publishedIntervalId = Long.MIN_VALUE
     @Volatile private var latchedDecision: IndicatorDecision? = null
@@ -87,7 +91,11 @@ class ScreenAnalyzerService : Service() {
     private val watchdog = object : Runnable {
         override fun run() {
             if (projection == null || shuttingDown) return
-            val now = System.currentTimeMillis()
+            val elapsed = SystemClock.elapsedRealtime()
+            val wallClockChanged = minuteClock.detectWallClockChange(
+                System.currentTimeMillis(), elapsed
+            )
+            val now = minuteClock.now(elapsed)
             val message = when {
                 lastFrameAt == 0L && now - captureStartedAt > FRAME_STALE_MS ->
                     "لم يصل أي إطار من Android؛ أوقف المشاركة وابدأها مجدداً واختر نافذة Quotex"
@@ -98,6 +106,10 @@ class ScreenAnalyzerService : Service() {
             if (message != null) {
                 VisionStateStore.setStatus(this@ScreenAnalyzerService, true, message)
                 mainHandler.post { reasonText?.text = message }
+            } else if (wallClockChanged) {
+                val warning = "تغيّرت ساعة الهاتف أثناء الجلسة؛ استمر عدّ الدقائق بالساعة الرتيبة المثبتة عند بدء الالتقاط. توقيت خادم Quotex غير متاح للتحقق."
+                VisionStateStore.setStatus(this@ScreenAnalyzerService, true, warning)
+                mainHandler.post { reasonText?.text = warning }
             }
             mainHandler.postDelayed(this, 2200L)
         }
@@ -215,6 +227,11 @@ class ScreenAnalyzerService : Service() {
         workerThread = HandlerThread("QuotexVisionFrames").also { it.start() }
         workerHandler = Handler(workerThread!!.looper)
 
+        // Initialize the monotonic epoch before the ImageReader listener can receive
+        // its first frame on the worker thread.
+        minuteClock.start(System.currentTimeMillis(), SystemClock.elapsedRealtime())
+        captureStartedAt = minuteClock.now(SystemClock.elapsedRealtime())
+
         imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
         imageReader?.setOnImageAvailableListener({ reader -> processLatestImage(reader) }, workerHandler)
 
@@ -229,7 +246,6 @@ class ScreenAnalyzerService : Service() {
             workerHandler
         ) ?: throw IllegalStateException("تعذر إنشاء شاشة الالتقاط الافتراضية")
 
-        captureStartedAt = System.currentTimeMillis()
         signalTimingGate.reset()
         consensusGate.reset()
         activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
@@ -242,6 +258,8 @@ class ScreenAnalyzerService : Service() {
         lastAnalyzedAt = 0L
         frameNumber = 0L
         analyzedFrameNumber = 0L
+        lastBacktestSignature = ""
+        cachedBacktest = HistoricalBacktestResult()
         VisionStateStore.reset(this, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
         VisionStateStore.setStatus(this, true, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
         showOverlay()
@@ -278,7 +296,7 @@ class ScreenAnalyzerService : Service() {
         }
 
         try {
-            val now = System.currentTimeMillis()
+            val now = minuteClock.now(SystemClock.elapsedRealtime())
             lastFrameAt = now
             frameNumber += 1
             if (now - lastAnalyzedAt < FRAME_INTERVAL_MS) return
@@ -288,7 +306,16 @@ class ScreenAnalyzerService : Service() {
             val bitmap = imageToBitmap(image)
                 ?: throw IllegalStateException("وصل إطار فارغ أو غير صالح من Android")
             try {
-                val rawAnalysis = ChartVisionAnalyzer.analyze(bitmap)
+                val modelWeights = OnlineStrategyTrainer.weightsForPrediction(this@ScreenAnalyzerService)
+                val rawAnalysis = ChartVisionAnalyzer.analyze(bitmap, modelWeights)
+                val backtestSignature = rawAnalysis.closedCandles.takeLast(180).joinToString(";") {
+                    String.format(Locale.US, "%.2f,%.2f,%.2f,%.2f", it.open, it.high, it.low, it.close)
+                }
+                if (backtestSignature != lastBacktestSignature) {
+                    cachedBacktest = HistoricalBacktester.evaluate(rawAnalysis.closedCandles)
+                    lastBacktestSignature = backtestSignature
+                }
+                val holdoutResult = cachedBacktest
                 val diagnostics = rawAnalysis.diagnostics.copy(
                     frameNumber = frameNumber,
                     lastFrameAt = now,
@@ -379,7 +406,14 @@ class ScreenAnalyzerService : Service() {
                     rawAnalysis.closedCloses,
                     now,
                     recordNewSignal = publishSignalNow &&
-                        (stableDecision.signal == "UP" || stableDecision.signal == "DOWN")
+                        (stableDecision.signal == "UP" || stableDecision.signal == "DOWN"),
+                    targetIntervalId = if (publishSignalNow) nextIntervalId else publishedIntervalId,
+                    entryValue = rawAnalysis.allCandles.lastOrNull()?.close,
+                    expiresAt = if (publishSignalNow) {
+                        (nextIntervalId + 1L) * 60_000L
+                    } else {
+                        now + 60_000L
+                    }
                 )
 
                 val status = when {
@@ -404,7 +438,14 @@ class ScreenAnalyzerService : Service() {
                     status,
                     analysis.detectedCandles,
                     stableDecision,
-                    diagnostics
+                    diagnostics,
+                    holdoutResult,
+                    OnlineStrategyTrainer.read(this@ScreenAnalyzerService),
+                    if (minuteClock.hasWallClockChanged()) {
+                        "وقت monotonic ثابت منذ بدء الجلسة؛ تغيّرت ساعة الهاتف. مزامنة خادم Quotex غير مؤكدة."
+                    } else {
+                        "عدّ M1 عبر ساعة Android الرتيبة المثبتة عند بدء الجلسة؛ لا توجد مزامنة مباشرة لخادم Quotex."
+                    }
                 )
                 mainHandler.post { updateOverlay(analysis) }
             } finally {
@@ -654,6 +695,7 @@ class ScreenAnalyzerService : Service() {
         workerHandler = null
         signalTimingGate.reset()
         consensusGate.reset()
+        minuteClock.reset()
         activeIntervalId = Long.MIN_VALUE
         publishedIntervalId = Long.MIN_VALUE
         latchedDecision = null
