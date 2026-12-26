@@ -3,6 +3,13 @@ package com.quotexauto.omega
 import android.content.Context
 import java.util.Locale
 
+data class CaptureLatencyStats(
+    val lastMs: Long = 0L,
+    val averageMs: Long = 0L,
+    val maxMs: Long = 0L,
+    val samples: Int = 0
+)
+
 data class VisionSnapshot(
     val active: Boolean,
     val status: String,
@@ -43,7 +50,12 @@ data class VisionSnapshot(
     val trainingExamples: Int,
     val adaptiveWeightsActive: Boolean,
     val clockStatus: String,
-    val detectionQuality: String
+    val detectionQuality: String,
+    val captureLatencyLastMs: Long,
+    val captureLatencyAverageMs: Long,
+    val captureLatencyMaxMs: Long,
+    val captureLatencySamples: Int,
+    val clockOffsetMillis: Long
 )
 
 object VisionStateStore {
@@ -61,7 +73,9 @@ object VisionStateStore {
         diagnostics: FrameDiagnostics? = null,
         backtest: HistoricalBacktestResult? = null,
         trainer: StrategyWeights? = null,
-        clockStatus: String = "وقت الجهاز؛ لم يتم تأكيد ساعة خادم Quotex"
+        clockStatus: String = "وقت الجهاز؛ لم يتم تأكيد ساعة خادم Quotex",
+        captureLatency: CaptureLatencyStats? = null,
+        clockOffsetMillis: Long = 0L
     ) {
         val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("active", active)
@@ -94,8 +108,15 @@ object VisionStateStore {
             .putBoolean("adaptiveWeightsActive", trainer?.isAdaptive ?: false)
             .putString("clockStatus", clockStatus)
             .putString("detectionQuality", diagnostics?.let { String.format(Locale.US, "%.0f%%", it.detectionQuality * 100.0) } ?: "—")
+            .putLong("clockOffsetMillis", clockOffsetMillis)
             .putLong("updated", System.currentTimeMillis())
 
+        if (captureLatency != null) {
+            editor.putLong("captureLatencyLastMs", captureLatency.lastMs)
+                .putLong("captureLatencyAverageMs", captureLatency.averageMs)
+                .putLong("captureLatencyMaxMs", captureLatency.maxMs)
+                .putInt("captureLatencySamples", captureLatency.samples)
+        }
         if (diagnostics != null) {
             editor.putLong("lastFrameAt", diagnostics.lastFrameAt)
                 .putInt("frameWidth", diagnostics.frameWidth)
@@ -160,7 +181,12 @@ object VisionStateStore {
             trainingExamples = prefs.getInt("trainingExamples", 0),
             adaptiveWeightsActive = prefs.getBoolean("adaptiveWeightsActive", false),
             clockStatus = prefs.getString("clockStatus", "وقت الجهاز؛ لم يتم تأكيد ساعة خادم Quotex") ?: "وقت الجهاز؛ لم يتم تأكيد ساعة خادم Quotex",
-            detectionQuality = prefs.getString("detectionQuality", "—") ?: "—"
+            detectionQuality = prefs.getString("detectionQuality", "—") ?: "—",
+            captureLatencyLastMs = prefs.getLong("captureLatencyLastMs", 0L),
+            captureLatencyAverageMs = prefs.getLong("captureLatencyAverageMs", 0L),
+            captureLatencyMaxMs = prefs.getLong("captureLatencyMaxMs", 0L),
+            captureLatencySamples = prefs.getInt("captureLatencySamples", 0),
+            clockOffsetMillis = prefs.getLong("clockOffsetMillis", 0L)
         )
     }
 
