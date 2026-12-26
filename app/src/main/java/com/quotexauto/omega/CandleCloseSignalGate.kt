@@ -2,13 +2,13 @@ package com.quotexauto.omega
 
 /**
  * Emits one scheduling event per local one-minute wall-clock interval,
- * only during the final 2,000 ms before the next minute boundary.
+ * only during the final 10,000 ms before the next minute boundary.
  *
  * The device clock is only an approximation of the broker's candle clock.
  */
 class CandleCloseSignalGate(
     private val intervalMillis: Long = 60_000L,
-    private val leadMillis: Long = 2_000L
+    private val leadMillis: Long = 10_000L
 ) {
     private var lastPublishedInterval: Long = Long.MIN_VALUE
 
