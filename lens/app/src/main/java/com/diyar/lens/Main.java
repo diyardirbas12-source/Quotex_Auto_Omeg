@@ -81,7 +81,7 @@ public class Main extends Activity {
         // Keep internal settings fields for existing capture service; no manual controls.
         left=new EditText(this); top=new EditText(this); right=new EditText(this); bottom=new EditText(this);
         interval=new EditText(this); offset=new EditText(this); threshold=new EditText(this);
-        left.setText("8"); top.setText("25"); right.setText("92"); bottom.setText("69");
+        left.setText("11"); top.setText("14"); right.setText("87"); bottom.setText("67");
         interval.setText("60"); offset.setText("0"); threshold.setText("62");
         otcSymbolInput=new EditText(this); otcSymbolInput.setText("EURUSD_otc");
         LinearLayout otc=card();
@@ -145,17 +145,17 @@ public class Main extends Activity {
 
     private void loadSettings() {
         android.content.SharedPreferences p=getSharedPreferences("bounds",0);
-        if(p.getInt("crop_profile_version",0)<2) {
+        if(p.getInt("crop_profile_version",0)<3) {
             boolean portrait=getResources().getDisplayMetrics().heightPixels>=
                 getResources().getDisplayMetrics().widthPixels;
-            p.edit().putInt("l",portrait?8:5).putInt("t",portrait?25:10)
-                .putInt("r",portrait?92:95).putInt("b",portrait?69:90)
-                .putInt("crop_profile_version",2).apply();
+            p.edit().putInt("l",portrait?11:5).putInt("t",portrait?14:10)
+                .putInt("r",portrait?87:95).putInt("b",portrait?67:90)
+                .putInt("crop_profile_version",3).apply();
         }
-        left.setText(String.valueOf(p.getInt("l",8)));
-        top.setText(String.valueOf(p.getInt("t",25)));
-        right.setText(String.valueOf(p.getInt("r",92)));
-        bottom.setText(String.valueOf(p.getInt("b",69)));
+        left.setText(String.valueOf(p.getInt("l",11)));
+        top.setText(String.valueOf(p.getInt("t",14)));
+        right.setText(String.valueOf(p.getInt("r",87)));
+        bottom.setText(String.valueOf(p.getInt("b",67)));
         interval.setText("60");
         offset.setText("0");
         p.edit().putInt("interval",60).putInt("offset",0).apply();
