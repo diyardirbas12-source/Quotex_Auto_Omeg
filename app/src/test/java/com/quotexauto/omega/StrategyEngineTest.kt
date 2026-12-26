@@ -11,7 +11,7 @@ class StrategyEngineTest {
     @Test
     fun onlyOneUnifiedTrendPullbackStrategyIsActive() {
         assertEquals(
-            "M1 Adaptive Trend + Momentum · EMA 9/21 + DMI + RSI + MACD",
+            "M1 Multi-Factor Confirmation · EMA + DMI + RSI + MACD + Price Action",
             StrategyEngine.SIMPLE_MOMENTUM
         )
     }
