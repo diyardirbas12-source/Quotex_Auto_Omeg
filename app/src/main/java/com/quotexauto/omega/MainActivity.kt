@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Text("الميل المرجح: " + snapshot.directionBias, color = Color.White, fontSize = 15.sp)
                                 Text("استراتيجية الدخول الوحيدة: " + snapshot.strategyName, color = accent, fontSize = 13.sp)
-                                Text("مقياس اتجاه إرشادي، وليس احتمال نجاح أو توصية تداول.", color = Color(0xFFFFC56B), fontSize = 10.sp)
+                                Text("الرقم يقيس توافق الشروط فقط، وليس احتمال ربح.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                                 Text(
                                     "الشموع: " + snapshot.detectedCandles +
                                         " | المغلقة: " + snapshot.closedCandles,
