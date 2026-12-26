@@ -40,7 +40,7 @@ The panel starts compact. Tap the chip or + to expand it, drag the Q-LENS header
 
 ## Important limits
 
-Candle OHLC data is approximated from screen pixels and relative chart geometry. Chart theme, zoom, layout, overlays, candle width, and scaling can affect extraction. A strict filter cannot repair an incorrectly recognized candle. Select the pair inside Quotex; Q-LENS analyzes the visible chart and cannot change the pair itself.
+Candle OHLC data is approximated from screen pixels and relative chart geometry. Chart theme, zoom, layout, overlays, candle width, and scaling can affect extraction. Without a complete matching OHLC series, RSI and MACD remain available as diagnostics but Q-LENS will not issue an entry signal. A strict filter cannot repair an incorrectly recognized candle. Select the pair inside Quotex; Q-LENS analyzes the visible chart and cannot change the pair itself.
 
 The paper journal is a local visual simulation. It does not log in to Quotex, access the broker's demo balance, place orders, or click Buy/Sell. Outcomes are estimated from successive detected candle coordinates, not exact broker settlement quotes or contract expiry. It does not model payout, execution delay, spread, rejected orders, or broker tie rules.
 

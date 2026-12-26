@@ -332,7 +332,18 @@ object IndicatorEngine {
         val macdBearish = macdLineNow < macdSignalNow && histogram < 0.0
         // The single EMA Trend-Pullback engine is the only source of UP/DOWN.
         // RSI, EMA, MACD and ADX are confirmation filters within that one setup.
-        val strategy = StrategyEngine.evaluate(safeCloses, candles)
+        // Keep indicator diagnostics available without allowing an entry decision
+        // when OHLC candle geometry was not supplied or does not match the close series.
+        val strategy = if (candles.size != safeCloses.size) {
+            StrategyResult(
+                signal = "WAIT",
+                strategyName = StrategyEngine.SIMPLE_MOMENTUM,
+                reason = "بيانات OHLC غير مكتملة؛ تُعرض قيم RSI وMACD للتشخيص فقط ولا تصدر إشارة دخول.",
+                strengthScore = 0
+            )
+        } else {
+            StrategyEngine.evaluate(safeCloses, candles)
+        }
         val signal = strategy.signal
         val reason = strategy.reason
 
