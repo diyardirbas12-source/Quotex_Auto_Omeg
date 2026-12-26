@@ -45,9 +45,19 @@ class StrategyEngineTest {
     }
 
     @Test
-    fun overstretchedRsiWaitsButShowsConfluenceAboveFifty() {
-        val closes = (0..59).map { 100.0 + it * 0.4 }
-        val result = StrategyEngine.evaluate(closes, candles(closes))
+    fun nearCompleteSetupCanShowConfluenceAboveFiftyWhileWaiting() {
+        val closes = bullishSeries()
+        val bars = candles(closes).toMutableList()
+        val lastIndex = bars.lastIndex
+        val last = bars[lastIndex]
+        bars[lastIndex] = last.copy(
+            open = last.close + 0.25,
+            high = last.close + 0.30,
+            low = last.close - 0.12,
+            bullish = false
+        )
+
+        val result = StrategyEngine.evaluate(closes, bars)
 
         assertEquals("WAIT", result.signal)
         assertTrue(result.strengthScore in 50..69)
