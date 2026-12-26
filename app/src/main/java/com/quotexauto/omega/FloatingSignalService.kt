@@ -1,5 +1,8 @@
 package com.quotexauto.omega
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.graphics.Color
@@ -15,6 +18,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 
 class FloatingSignalService : Service() {
@@ -58,11 +62,39 @@ class FloatingSignalService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_HIDE) {
             removePanel()
+            stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
+        startAsForegroundService()
         showLatestSignal()
         return START_STICKY
+    }
+
+    private fun startAsForegroundService() {
+        val channelId = "floating_overlay_status"
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    channelId,
+                    "Floating signal panel",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Keeps the user-enabled Quotex signal panel available over other apps"
+                    setShowBadge(false)
+                }
+            )
+        }
+        val notification = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("QUOTEX AUTO Ω is active")
+            .setContentText("Floating bot signal countdown is running. No trades are placed.")
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        startForeground(901, notification)
     }
 
     private fun showLatestSignal() {
