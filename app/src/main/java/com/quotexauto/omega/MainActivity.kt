@@ -189,6 +189,14 @@ class MainActivity : ComponentActivity() {
                                 Text("الإشارات المسجلة: " + paper.total + " | المعلّقة: " + paper.pending, color = Color.White, fontSize = 14.sp)
                                 Text("المحسومة: " + paper.resolved + " | نجاح: " + paper.wins + " | خسارة: " + paper.losses + " | تعادل: " + paper.draws, color = Color.LightGray, fontSize = 12.sp)
                                 Text("نسبة النجاح بين الصفقات المحسومة غير المتعادلة: " + winRate, color = Color.White, fontSize = 13.sp)
+                                Text("نتائج كل استراتيجية على حدة:", color = accent, fontSize = 11.sp)
+                                if (paper.strategyRows.isEmpty()) {
+                                    Text("لا توجد نتائج محسومة كافية لفصل أداء الاستراتيجيتين بعد.", color = Color.LightGray, fontSize = 11.sp)
+                                } else {
+                                    paper.strategyRows.forEach { row ->
+                                        Text(row, color = Color.White, fontSize = 11.sp)
+                                    }
+                                }
                                 Text("آخر السجلات:", color = accent, fontSize = 11.sp)
                                 if (paper.recentRows.isEmpty()) {
                                     Text("لا توجد إشارات UP/DOWN مسجلة بعد. يبدأ التسجيل عند ظهور إشارة مطابقة للقواعد.", color = Color.LightGray, fontSize = 11.sp)
