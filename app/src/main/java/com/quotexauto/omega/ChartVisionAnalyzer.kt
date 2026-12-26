@@ -353,7 +353,7 @@ object IndicatorEngine {
     fun waitDecision(reason: String, count: Int): IndicatorDecision =
         IndicatorDecision(
             "WAIT", null, "—", "—", reason, count,
-            strategyName = StrategyEngine.TREND_PULLBACK
+            strategyName = StrategyEngine.SIMPLE_MOMENTUM
         )
 
     private fun averageAbsoluteMove(values: List<Double>): Double {
