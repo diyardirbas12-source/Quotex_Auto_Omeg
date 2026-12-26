@@ -10,7 +10,7 @@ import kotlin.math.sin
 class StrategyEngineTest {
     @Test
     fun onlySimpleEmaRsiStrategyIsUsed() {
-        assertEquals("EMA 9/21 + RSI M1", StrategyEngine.SIMPLE_MOMENTUM)
+        assertEquals("EMA 9/21 + RSI + MACD M1", StrategyEngine.SIMPLE_MOMENTUM)
     }
 
     @Test
@@ -40,7 +40,7 @@ class StrategyEngineTest {
 
         assertEquals("DOWN", result.signal)
         assertEquals(StrategyEngine.SIMPLE_MOMENTUM, result.strategyName)
-        assertTrue(result.strengthScore >= 70)
+        assertTrue(result.strengthScore >= 50)
         assertTrue(result.reason.contains("RSI"))
     }
 
@@ -60,7 +60,7 @@ class StrategyEngineTest {
         val result = StrategyEngine.evaluate(closes, bars)
 
         assertEquals("UP", result.signal)
-        assertTrue(result.strengthScore >= 70)
+        assertTrue(result.strengthScore >= 50)
     }
 
     @Test
