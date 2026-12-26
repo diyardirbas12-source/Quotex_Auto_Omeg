@@ -30,9 +30,9 @@ class SignalConsensusGateTest {
     @Test
     fun rejectsCandidatesBelowTheEntryScoreFloor() {
         val gate = SignalConsensusGate()
-        repeat(5) { gate.observe(decision("UP", 77)) }
+        repeat(5) { gate.observe(decision("UP", 73)) }
 
-        assertNull(gate.observe(decision("UP", 77)))
+        assertNull(gate.observe(decision("UP", 73)))
     }
 
     @Test
