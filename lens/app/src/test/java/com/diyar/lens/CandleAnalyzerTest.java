@@ -33,6 +33,17 @@ public class CandleAnalyzerTest {
         for(int i=0;i<3;i++) candles.add(new CandleAnalyzer.Candle(1,i,10,20,4));
         assertNull(CandleAnalyzer.featuresFromCandles(candles,0,100));
     }
+    @Test public void adaptiveWidthAcceptsWidePhoneCandlesAndRejectsWideUiBars() {
+        assertTrue(CandleAnalyzer.isValidCandleCluster(84,180,300,691));
+        assertTrue(CandleAnalyzer.isValidCandleCluster(45,90,120,691));
+        assertFalse(CandleAnalyzer.isValidCandleCluster(300,120,900,691));
+    }
+
+    @Test public void tinyTextFragmentsAreNotCandleClusters() {
+        assertFalse(CandleAnalyzer.isValidCandleCluster(8,3,2,691));
+        assertTrue(CandleAnalyzer.maximumCandleWidth(691)>27);
+    }
+
     @Test public void featuresUseOnlyLatestEightCandles() {
         List<CandleAnalyzer.Candle> eight=new ArrayList<>();
         List<CandleAnalyzer.Candle> ten=new ArrayList<>();
