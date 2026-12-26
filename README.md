@@ -1,28 +1,19 @@
-# Q-LENS — Quotex Vision 2.3.0
+# Q-LENS — Quotex Vision 2.5.0
 
-Android M1 chart-analysis prototype. It reads visible candlestick colors and geometry from a user-shared screen. It does not receive official Quotex OHLC quotes, symbol metadata, or broker timestamps.
+Android M1 visual chart-analysis prototype. It reads visible candlestick colors and geometry from a user-shared screen. It does not receive official Quotex OHLC quotes, symbol metadata, or broker timestamps.
 
-## 2.3.0 strategy changes
+## 2.5.0 adaptive signal engine
 
-The entry engine remains directionally constrained by EMA9/EMA21 and at least 3 of 4 aligned votes:
-- EMA direction.
-- Close relative to EMA9.
-- RSI(14) relative to 50.
-- Direction of the latest candle body.
+- With at least 20 valid closed candles, the engine selects the strongest UP or DOWN candidate using weighted evidence from EMA 9/21/50, DMI/ADX, RSI, MACD histogram, short-term momentum, candle body/close location, and recent swing structure.
+- Sideways compression, opposing indicators, extreme RSI, and overextension reduce the displayed confluence score and add explicit warnings. These conditions no longer suppress every otherwise valid directional candidate.
+- A valid candidate is displayed continuously. The finalized one-minute signal is recorded near the end of the minute, with 2-of-3 analyzed-frame agreement. If frame capture is intermittent, the last valid candidate may be finalized with a score deduction and a visible fallback note.
+- The previous minute's finalized direction expires at the next minute boundary.
 
-The trend filters now use volatility-normalized adaptive boundaries: ADX(14) >= 17, EMA21 slope >= 0.10 ATR, EMA9/EMA21 separation >= 0.12 ATR, stable EMA alignment in at least 2 of the last 3 candles, and a directional +DI/-DI spread of at least 3. The engine also checks recent higher-high/higher-low or lower-high/lower-low structure, directional momentum, price extension from EMA9, and at least 2 of 3 independent confirmations (RSI band, MACD histogram, directional efficiency).
+## Signal availability and score
 
-A strong impulse may satisfy the structure check only when ADX, efficiency, and DI spread are all substantially stronger. A candidate must still reach a minimum technical-confluence score of 78/100. Lowering a single threshold cannot bypass the other gates.
+WAIT remains only when the chart cannot be read safely: fewer than 20 valid closed candles, malformed/inconsistent candle geometry, or missing OHLC components required for DMI/ATR. Removing WAIT under those conditions would mean inventing a direction from unusable data.
 
-## Multi-frame stability
-
-A candidate must agree in at least 3 of the last 5 analyzed screen frames before it can be latched as UP or DOWN. This filters short-lived one-frame chart-recognition changes. At each minute publication window, an unconfirmed direction is cleared rather than carrying an old signal into a new minute.
-
-## Score and validation
-
-The displayed score is a technical-confluence index. It is not a win probability, measured forecast accuracy, or guarantee of profit. A score of 78/100 does not mean 78% successful trades.
-
-The code changes are engineering adjustments, not proof of improved predictive accuracy. A valid accuracy claim requires timestamp-aligned Quotex M1 OHLC data, realistic payout/expiry handling, time-ordered backtesting, and a separate untouched out-of-sample or demo-forward test. The on-screen pixel-derived candle series is not sufficient to establish such a claim.
+The displayed score is a technical-confluence index, not a win probability, measured forecast accuracy, or guarantee of profit. More frequent UP/DOWN output does not imply better predictive accuracy; weak and choppy conditions are deliberately labeled with lower strength and warnings.
 
 ## Screen-data limitations
 
