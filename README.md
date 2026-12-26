@@ -1,35 +1,37 @@
-# Q-LENS — Quotex Vision 1.4.0
+# Q-LENS — Quotex Vision 1.5.0
 
-Android screen-based chart-analysis prototype with **one** enabled entry strategy.
+Android screen-based chart-analysis prototype with one simple M1 entry setup.
 
-## The only active strategy: EMA Trend-Pullback M1
+## The only active setup: EMA 9/21 + RSI
 
-The app generates UP or DOWN only when all of the following conditions are met:
+The app generates UP when:
+- EMA 9 is above EMA 21.
+- The latest closed candle closes above EMA 9.
+- RSI(14) is at or above 50 and below 75.
+- The latest closed candle is bullish (green).
 
-1. **Trend structure:** EMA 9, EMA 21 and EMA 50 are aligned in the same direction, and EMA 21 is sloping with the trend.
-2. **Pullback:** one of the last five closed candles approaches EMA 9 without structurally breaking EMA 50.
-3. **Closed-candle confirmation:** the latest closed candle is directional, has a meaningful body, closes beyond the preceding candle's high/low, and is not excessively extended from EMA 9.
-4. **Momentum:** RSI(14) is in a directional momentum zone and moving with the signal; MACD histogram is on the same side of zero and strengthening.
-5. **Trend strength:** Wilder ADX(14) is at least 18 and DI+/DI- confirms the same direction.
+The app generates DOWN when:
+- EMA 9 is below EMA 21.
+- The latest closed candle closes below EMA 9.
+- RSI(14) is below 50 and at or above 25.
+- The latest closed candle is bearish (red).
 
-If any required condition is absent, the result is WAIT. The app deliberately does not force an entry. It evaluates closed candles only and excludes the forming candle from the indicator inputs.
+MACD is optional supporting information only. It can add a small amount to the confluence score but never blocks an otherwise valid signal. ADX, Bollinger bands, pullback windows, breakout rules and multiple strategy routing are not used as entry gates.
 
-## Paper journal
+If a required direction condition is missing, the app shows WAIT and a brief reason. It needs 30 detected closed candles before evaluating the setup.
 
-The local SQLite journal records signals from the active EMA Trend-Pullback strategy only. Existing records from earlier versions are preserved in the database but are not mixed into the active strategy's results. The dashboard shows the signal count, pending/resolved outcomes, wins, losses, draws and an indicative win rate for the active strategy.
+## Signal score
 
-This is an internal visual simulation. It does not log in to Quotex, access the broker's demo balance, place orders, or click Buy/Sell. Outcomes are estimated from successive closed-candle coordinates on the captured chart, not exact broker settlement or expiry quotes. The journal does not model payout, execution delay, spread, rejected orders, or broker-specific tie rules.
+The number out of 100 is a rule-based condition-confluence score, not a win probability. A WAIT reading can exceed 50 when most conditions point in one direction, but remains below 70. UP/DOWN signals start at 70. This number is not a forecast accuracy estimate.
 
-## Measurement limits
+## Floating panel
 
-The app does not receive original broker OHLC values, exact asset prices, symbol metadata, or broker timestamps. Candle values are reconstructed from screen pixels and normalized to chart-relative coordinates. RSI, EMA, MACD, ATR and ADX are therefore calculated on estimated visual values, not the broker's official price feed.
+The live panel starts as a compact chip so it does not cover Quotex's pair selector or trade controls. Tap the chip or the + icon to expand it. Drag the Q-LENS header to move it. Tap − to collapse it again. The panel remains collapsed as new screen frames arrive; it does not reopen itself on every analysis frame.
 
-Chart theme, zoom, layout, overlays and screen scaling can affect extraction. The strength score is a hand-designed confluence score, not a statistically calibrated probability or verified win probability. A UP/DOWN signal is not proof of predictive edge.
+## Important limits
 
-There is no universally best strategy for every market, asset or session. The selected rules are a single, testable trend-following setup, not a claim of guaranteed or established profitability. Research on intraday technical rules reports mixed findings and repeatedly highlights sensitivity to market, costs and out-of-sample testing.
+The app reads chart colors and candle geometry from the shared screen. It does not get official broker OHLC quotes, symbol metadata, or broker timestamps. Chart theme, zoom, layout, overlays and screen scaling can affect extraction. It cannot change the selected Quotex pair itself: select the pair in Quotex, and Q-LENS analyzes the visible chart.
 
-## Build and installation
+The paper journal is an internal visual simulation. It does not log in to Quotex, access the broker's demo balance, place orders, or click Buy/Sell. Outcomes are estimated from successive closed-candle chart coordinates, not exact broker settlement or expiry quotes. The journal does not model payout, execution delay, spread, rejected orders, or broker-specific tie rules.
 
-Open branch `quotex-vision-indicators` in Android Studio or run the GitHub Actions workflow **Q-Lens Android APK**. CI builds the debug APK, runs unit tests and uploads the APK artifact.
-
-Use controlled demo testing only. Do not rely on screen-derived signals for real-money trades.
+No strategy is proven profitable by this software. Validate it on a demo account and collect a sufficiently large out-of-sample sample before considering any real-money use.
