@@ -21,9 +21,17 @@ data class Signal(
 }
 
 object SignalParser {
-    private val pairRegex = Regex("\\b[A-Z]{3}\\s*[/_-]?\\s*[A-Z]{3}(?:[- ]?OTCq?)?\\b", RegexOption.IGNORE_CASE)
+    private val pairRegex = Regex("\\b([A-Z]{3})\\s*([/_-]?)\\s*([A-Z]{3})(?:[- ]?OTCq?)?\\b", RegexOption.IGNORE_CASE)
     private val timeRegex = Regex("\\b(?:[01]?\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d)?\\b")
     private val timeframeRegex = Regex("\\bM[1-5]\\b|\\b[1-5]\\s*(?:MIN|MINUTE)S?\\b", RegexOption.IGNORE_CASE)
+    private val validSymbols = setOf(
+        "USD", "EUR", "GBP", "JPY", "CHF", "AUD", "CAD", "NZD", "SGD", "HKD",
+        "CNY", "CNH", "TRY", "ZAR", "MXN", "BRL", "RUB", "INR", "KRW", "PLN",
+        "SEK", "NOK", "DKK", "THB", "IDR", "PHP", "AED", "SAR", "ILS", "HUF",
+        "CZK", "RON", "BGN", "BTC", "ETH", "LTC", "XRP", "BCH", "ADA", "DOG",
+        "SOL", "BNB", "DOT", "TRX", "EOS", "XMR", "DAS", "NEO", "ETC", "LIN",
+        "XAU", "XAG"
+    )
 
     fun isTargetBot(sourceMetadata: String): Boolean {
         val normalized = sourceMetadata.lowercase(Locale.ROOT)
@@ -39,9 +47,16 @@ object SignalParser {
             Regex("\\b(?:CALL|UP)\\b").containsMatchIn(normalized) -> "CALL"
             else -> return null
         }
-        val pairMatch = pairRegex.find(normalized) ?: return null
-        val pair = pairMatch.value.replace(Regex("\\s+"), "")
-            .replace("OTCQ", "-OTC")
+
+        val pairMatch = pairRegex.findAll(normalized).firstOrNull { match ->
+            val left = match.groupValues[1]
+            val right = match.groupValues[3]
+            left in validSymbols && right in validSymbols
+        } ?: return null
+
+        val isOtc = pairMatch.value.contains("OTC", ignoreCase = true)
+        val pair = pairMatch.groupValues[1] + pairMatch.groupValues[3] + if (isOtc) "-OTC" else ""
+
         val time = timeRegex.find(normalized)?.value ?: return null
         val timeframeMatch = timeframeRegex.find(normalized)?.value
         val timeframe = when {
@@ -54,14 +69,21 @@ object SignalParser {
     }
 
     fun entryEpochMillis(timeText: String, nowMillis: Long = System.currentTimeMillis()): Long? = try {
-        val formatter = if (timeText.length == 8) DateTimeFormatter.ofPattern("HH:mm:ss") else DateTimeFormatter.ofPattern("HH:mm")
-        val time = LocalTime.parse(timeText, formatter)
+        val normalizedTime = if (timeText.length == 4 || timeText.length == 7) "0$timeText" else timeText
+        val formatter = if (normalizedTime.length == 8) {
+            DateTimeFormatter.ofPattern("HH:mm:ss")
+        } else {
+            DateTimeFormatter.ofPattern("HH:mm")
+        }
+        val time = LocalTime.parse(normalizedTime, formatter)
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         var target = today.atTime(time).atZone(zone).toInstant().toEpochMilli()
         val delta = target - nowMillis
-        // A time just passed is stale; a time far in the past is treated as tomorrow.
-        if (delta < -15 * 60_000L) {
+
+        // Only roll over when the signal time is more than 12 hours behind local time.
+        // Signals that are slightly or moderately late remain stale and are rejected.
+        if (delta < -12L * 60L * 60L * 1_000L) {
             target = today.plusDays(1).atTime(time).atZone(zone).toInstant().toEpochMilli()
         }
         target
