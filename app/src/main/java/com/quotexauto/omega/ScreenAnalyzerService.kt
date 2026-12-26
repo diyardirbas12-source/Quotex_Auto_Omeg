@@ -72,6 +72,7 @@ class ScreenAnalyzerService : Service() {
     // Publish one candidate in the final 10 seconds of each M1 wall-clock minute,
     // then keep that decision unchanged until the next publication window.
     private val signalTimingGate = CandleCloseSignalGate()
+    private val consensusGate = SignalConsensusGate()
     @Volatile private var latchedDecision: IndicatorDecision? = null
 
     private val watchdog = object : Runnable {
@@ -283,15 +284,16 @@ class ScreenAnalyzerService : Service() {
                 )
                 val publishSignalNow = signalTimingGate.shouldPublish(now)
                 val liveCandidate = rawAnalysis.preCloseDecision ?: rawAnalysis.decision
+                val confirmedCandidate = consensusGate.observe(liveCandidate)
                 if (publishSignalNow) {
-                    // Finalize one entry candidate per minute from the current forming candle.
-                    latchedDecision = liveCandidate
-                } else if (latchedDecision?.signal == "WAIT" &&
-                    liveCandidate.signal in setOf("UP", "DOWN")
-                ) {
-                    // Use the forming candle as soon as 30 visible candles are detected;
-                    // then hold the first direction until the scheduled pre-close update.
-                    latchedDecision = liveCandidate
+                    // Clear stale directions: only a recent 3-of-5 consensus survives this minute's publication.
+                    latchedDecision = confirmedCandidate ?: IndicatorEngine.waitDecision(
+                        "لم يثبت اتجاه واحد في 3 من آخر 5 إطارات؛ لا توجد إشارة دخول مؤكدة.",
+                        liveCandidate.strengthScore
+                    )
+                    consensusGate.reset()
+                } else if (latchedDecision?.signal == "WAIT" && confirmedCandidate != null) {
+                    latchedDecision = confirmedCandidate
                 }
 
                 val stableDecision = latchedDecision ?: IndicatorEngine.waitDecision(
@@ -310,7 +312,7 @@ class ScreenAnalyzerService : Service() {
                     stableDecision,
                     rawAnalysis.closedCloses,
                     now,
-                    recordNewSignal = publishSignalNow && stableDecision.strengthScore >= 81
+                    recordNewSignal = publishSignalNow && stableDecision.strengthScore >= 78
                 )
 
                 val status = when {
@@ -579,6 +581,7 @@ class ScreenAnalyzerService : Service() {
         workerThread = null
         workerHandler = null
         signalTimingGate.reset()
+        consensusGate.reset()
         latchedDecision = null
         hideOverlay()
 
