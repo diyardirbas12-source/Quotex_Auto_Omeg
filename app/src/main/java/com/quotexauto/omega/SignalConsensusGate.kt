@@ -51,6 +51,40 @@ class SignalConsensusGate(
         )
     }
 
+    /**
+     * Best consensus available at the hard publication deadline.
+     * Prefers the majority direction, then the higher mean score. A sparse
+     * sample is explicitly penalized rather than presented as strong agreement.
+     */
+    @Synchronized
+    fun bestAvailable(): IndicatorDecision? {
+        val valid = history.filterNotNull()
+        if (valid.isEmpty()) return null
+        val up = valid.filter { it.signal == "UP" }
+        val down = valid.filter { it.signal == "DOWN" }
+        val selected = when {
+            up.size > down.size -> up
+            down.size > up.size -> down
+            up.isEmpty() -> return null
+            up.map { it.strengthScore }.average() >= down.map { it.strengthScore }.average() -> up
+            else -> down
+        }
+        val opposing = valid.size - selected.size
+        val meanScore = selected.map { it.strengthScore }.average().toInt()
+        val samplePenalty = (requiredMatches - selected.size).coerceAtLeast(0) * 4
+        val confirmedScore = (meanScore - samplePenalty - opposing * 3 - 6).coerceIn(
+            StrategyEngine.ENTRY_SCORE_FLOOR,
+            96
+        )
+        val direction = selected.first().signal
+        return selected.last().copy(
+            strengthScore = confirmedScore,
+            reason = selected.last().reason +
+                " • تثبيت الموعد: أغلبية $direction في ${selected.size}/${windowSize} قراءات صالحة؛ " +
+                "متوسطها $meanScore/100 مع تخفيض تحفظي لعدم اكتمال شرط ${requiredMatches}/${windowSize}."
+        )
+    }
+
     @Synchronized
     fun reset() {
         history.clear()
