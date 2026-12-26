@@ -30,7 +30,7 @@ class TelegramNotificationListener : NotificationListenerService() {
 
         if (!SignalParser.isTargetBot(sourceMetadata)) {
             if (Regex("\\b(CALL|PUT|UP|DOWN)\\b", RegexOption.IGNORE_CASE).containsMatchIn(messageText)) {
-                SignalStore.recordRejected(this, "Ignored Telegram signal: source is not @EyadTraderBot")
+                SignalStore.recordRejected(this, "Ignored Telegram source: $sourceMetadata (expected @EyadTraderBot)")
             }
             return
         }
