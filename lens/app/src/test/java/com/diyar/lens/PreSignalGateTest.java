@@ -10,7 +10,8 @@ public class PreSignalGateTest {
 
     @Test public void rejectsOldOrMissingFrames() {
         assertEquals("NO_CANDLES",PreSignalGate.frameFailure(false,100,5,0.9,0.9,8));
-        assertEquals("NO_CANDLES",PreSignalGate.frameFailure(true,100,5,0.9,0.9,5));
+        assertEquals("TOO_FEW_CANDLES",PreSignalGate.frameFailure(true,100,5,0.9,0.9,5));
+        assertEquals("NO_CANDLES",PreSignalGate.frameFailure(true,100,5,0.9,0.9,3));
         assertEquals("STALE_FRAME",PreSignalGate.frameFailure(true,2001,5,0.9,0.9,8));
     }
 
