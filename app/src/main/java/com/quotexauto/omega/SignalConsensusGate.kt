@@ -31,9 +31,23 @@ class SignalConsensusGate(
         } ?: return null
 
         val matching = history.filterNotNull().filter { it.signal == direction }
-        val best = matching.maxByOrNull { it.strengthScore } ?: return null
-        return best.copy(
-            reason = best.reason + " • تأكيد قصير: $direction في ${matching.size}/$windowSize إطارات."
+        if (matching.size < requiredMatches) return null
+
+        // Use the mean of agreeing frames rather than the single best frame:
+        // this prevents one unusually high reading from overstating confirmation.
+        val meanScore = matching.map { it.strengthScore }.average().toInt()
+        val opposing = history.count { it != null && it.signal != direction }
+        val confirmedScore = (meanScore - opposing * 3).coerceIn(
+            StrategyEngine.ENTRY_SCORE_FLOOR,
+            96
+        )
+        val bestReason = matching.maxByOrNull { it.strengthScore }?.reason ?: return null
+        return matching.last().copy(
+            strengthScore = confirmedScore,
+            reason = bestReason +
+                " • توافق متكرر: $direction في ${matching.size}/$windowSize إطارات؛ " +
+                "متوسط القوة ${meanScore}/100" +
+                if (opposing > 0) " مع ${opposing} قراءة معاكسة." else "."
         )
     }
 
