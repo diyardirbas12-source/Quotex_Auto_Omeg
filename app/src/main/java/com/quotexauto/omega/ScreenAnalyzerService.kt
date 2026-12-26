@@ -390,7 +390,7 @@ class ScreenAnalyzerService : Service() {
                             "، مجموعات مرشحة: " + diagnostics.candidateGroups
                     analysis.detectedCandles <= StrategyEngine.MIN_CANDLES ->
                         "اكتُشفت " + analysis.detectedCandles + " شمعة مرئية؛ يلزم " +
-                            (StrategyEngine.MIN_CANDLES + 1) + " شمعة (24 مكتملة وواحدة جارية)"
+                            (StrategyEngine.MIN_CANDLES + 1) + " شموع على الأقل (2 مغلقتان وواحدة جارية)"
                     publishSignalNow ->
                         "تم تثبيت نتيجة الدقيقة الحالية؛ ستنتهي صلاحية الاتجاه عند بداية الدقيقة التالية"
                     inSignalWindow && publishedIntervalId != intervalId ->
