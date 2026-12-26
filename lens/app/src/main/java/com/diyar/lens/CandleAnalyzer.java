@@ -196,7 +196,7 @@ final class CandleAnalyzer {
 
     static boolean isValidCandleCluster(int width,int height,int pixelCount,int regionWidth) {
         return width>=1 && width<=maximumCandleWidth(regionWidth) &&
-            height>=4 && pixelCount>=3;
+            height>=Math.max(18,width/3) && pixelCount>=3;
     }
 
     private static void addCluster(List<Candle> list,Cluster cluster,int regionWidth) {
