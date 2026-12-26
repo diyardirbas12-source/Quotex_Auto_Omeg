@@ -481,7 +481,7 @@ class ScreenAnalyzerService : Service() {
                 setTextColor(android.graphics.Color.rgb(46, 220, 190))
             }
             signalText = TextView(this).apply {
-                text = "WAIT · 0"
+                text = "SCAN · 0"
                 textSize = 13f
                 setPadding(dp(7), 0, dp(4), 0)
                 setTextColor(android.graphics.Color.rgb(255, 200, 105))
