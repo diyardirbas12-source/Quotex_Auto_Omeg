@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
                                     Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 26.sp)
                                 }
                                 Text("الميل المرجح: " + snapshot.directionBias, color = Color.White, fontSize = 15.sp)
-                                Text("الاستراتيجية: " + snapshot.strategyName, color = accent, fontSize = 13.sp)
+                                Text("استراتيجية الدخول الوحيدة: " + snapshot.strategyName, color = accent, fontSize = 13.sp)
                                 Text("مقياس اتجاه إرشادي، وليس احتمال نجاح أو توصية تداول.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                                 Text(
                                     "الشموع: " + snapshot.detectedCandles +
@@ -189,9 +189,9 @@ class MainActivity : ComponentActivity() {
                                 Text("الإشارات المسجلة: " + paper.total + " | المعلّقة: " + paper.pending, color = Color.White, fontSize = 14.sp)
                                 Text("المحسومة: " + paper.resolved + " | نجاح: " + paper.wins + " | خسارة: " + paper.losses + " | تعادل: " + paper.draws, color = Color.LightGray, fontSize = 12.sp)
                                 Text("نسبة النجاح بين الصفقات المحسومة غير المتعادلة: " + winRate, color = Color.White, fontSize = 13.sp)
-                                Text("نتائج كل استراتيجية على حدة:", color = accent, fontSize = 11.sp)
+                                Text("أداء الاستراتيجية النشطة:", color = accent, fontSize = 11.sp)
                                 if (paper.strategyRows.isEmpty()) {
-                                    Text("لا توجد نتائج محسومة كافية لفصل أداء الاستراتيجيتين بعد.", color = Color.LightGray, fontSize = 11.sp)
+                                    Text("لا توجد نتائج محسومة كافية لاستراتيجية EMA Trend-Pullback بعد.", color = Color.LightGray, fontSize = 11.sp)
                                 } else {
                                     paper.strategyRows.forEach { row ->
                                         Text(row, color = Color.White, fontSize = 11.sp)
