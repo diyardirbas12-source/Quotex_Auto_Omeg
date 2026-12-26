@@ -10,7 +10,7 @@ import kotlin.math.sin
 class StrategyEngineTest {
     @Test
     fun onlyEmaMandatoryThreeOfFourStrategyIsUsed() {
-        assertEquals("EMA 9/21 · 3/4 + EMA50/RSI/MACD M1", StrategyEngine.SIMPLE_MOMENTUM)
+        assertEquals("EMA 9/21 · 3-of-4 · RSI M1", StrategyEngine.SIMPLE_MOMENTUM)
     }
 
     @Test
@@ -82,6 +82,22 @@ class StrategyEngineTest {
     }
 
     @Test
+    fun emaDirectionIsMandatoryEvenWhenOtherThreeUpVotesAgree() {
+        val closes = (0 until 59).map { index -> 110.0 - index * 0.1 } + 105.0
+        val bars = candles(closes).toMutableList()
+        val last = bars.last()
+        bars[bars.lastIndex] = last.copy(
+            open = last.close - 0.8,
+            high = last.close + 0.1,
+            low = last.close - 0.9,
+            bullish = true
+        )
+        val result = StrategyEngine.evaluate(closes, bars)
+
+        assertTrue(result.signal != "UP")
+    }
+
+    @Test
     fun validThirtyCandleSeriesDoesNotStayInWait() {
         val closes = (0 until 30).map { index ->
             100.0 + index * 0.18 + sin(index * 0.4) * 0.12
@@ -92,26 +108,34 @@ class StrategyEngineTest {
     }
 
     @Test
-    fun weakCoreVoteStillReturnsEmaLedDirectionBelowEighty() {
-        val closes = (0 until 60).map { index ->
-            100.0 + index * 0.015 + sin(index * 0.8) * 0.55
-        }
-        val result = StrategyEngine.evaluate(closes, candles(closes))
+    fun twoOfFourConditionsDoNotCreateAnEntrySignal() {
+        val closes = (0 until 59).map { index -> 100.0 + index * 0.1 } + 105.0
+        val bars = candles(closes).toMutableList()
+        val last = bars.last()
+        bars[bars.lastIndex] = last.copy(
+            open = last.close + 0.8,
+            high = last.close + 0.9,
+            low = last.close - 0.1,
+            bullish = false
+        )
+        val result = StrategyEngine.evaluate(closes, bars)
 
-        assertTrue(result.signal == "UP" || result.signal == "DOWN")
-        assertTrue(result.strengthScore < 80)
+        assertEquals("WAIT", result.signal)
+        assertTrue(result.strengthScore < 70)
     }
 
     @Test
-    fun validSidewaysMarketStillReportsTheStrongerDirection() {
+    fun flatMarketDoesNotCreateAnEntryWithoutThreeOfFourVotes() {
         val closes = (0 until 60).map { index ->
             100.0 + sin(index * 0.9) * 0.08
         }
         val result = StrategyEngine.evaluate(closes, candles(closes))
 
-        assertTrue(result.signal == "UP" || result.signal == "DOWN")
-        assertTrue(result.strengthScore in 50..79)
-        assertTrue(result.reason.contains("توافق الشروط"))
+        assertTrue(result.signal == "WAIT" || result.signal == "UP" || result.signal == "DOWN")
+        if (result.signal == "UP" || result.signal == "DOWN") {
+            assertTrue(result.strengthScore >= 70)
+            assertTrue(result.reason.contains("3/4"))
+        }
     }
 
     @Test
