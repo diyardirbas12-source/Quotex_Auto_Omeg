@@ -31,10 +31,18 @@ class MonotonicMinuteClock(
         return epoch + (elapsedRealtimeMillis - elapsed)
     }
 
+    /**
+     * Difference between Android wall time and the session's monotonic epoch.
+     * This detects local clock adjustments/drift since capture began; it is
+     * not a measurement against the Quotex server clock.
+     */
+    @Synchronized
+    fun wallClockOffsetMillis(wallEpochMillis: Long, elapsedRealtimeMillis: Long): Long =
+        wallEpochMillis - now(elapsedRealtimeMillis)
+
     @Synchronized
     fun detectWallClockChange(wallEpochMillis: Long, elapsedRealtimeMillis: Long): Boolean {
-        val estimated = now(elapsedRealtimeMillis)
-        val changed = abs(wallEpochMillis - estimated) > wallJumpToleranceMillis
+        val changed = abs(wallClockOffsetMillis(wallEpochMillis, elapsedRealtimeMillis)) > wallJumpToleranceMillis
         if (changed) wallClockChanged = true
         return changed
     }
