@@ -224,8 +224,8 @@ object ChartVisionAnalyzer {
                 acc
             }
         val closed = if (ordered.size > 1) ordered.dropLast(1) else emptyList()
-        val closeValues = closed.map { it.close }
-        val closedCandles = if (ordered.size > 1) ordered.dropLast(1) else emptyList()
+        val closedCandles = closed
+        val closeValues = closedCandles.map { it.close }
         val decision = IndicatorEngine.evaluate(closeValues, closedCandles)
 
         val acceptedLeft = ordered.minOfOrNull { it.x } ?: scanLeft
@@ -359,7 +359,6 @@ object IndicatorEngine {
             macdSignal = macdSignalNow,
             macdHistogram = histogram,
             directionBias = bias,
-            strengthScore = strength,
             instantTrend = instantTrend,
             overallTrend = overallTrend,
             strategyName = strategy.strategyName,
