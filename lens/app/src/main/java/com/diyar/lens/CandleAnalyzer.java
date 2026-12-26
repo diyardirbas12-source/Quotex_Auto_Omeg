@@ -191,7 +191,7 @@ final class CandleAnalyzer {
      * width/25 cap rejected real candle bodies on portrait screens.
      */
     static int maximumCandleWidth(int regionWidth) {
-        return Math.max(28,Math.min(160,Math.max(1,regionWidth)/6));
+        return Math.max(28,Math.min(160,Math.max(1,regionWidth)/4));
     }
 
     static boolean isValidCandleCluster(int width,int height,int pixelCount,int regionWidth) {
