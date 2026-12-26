@@ -336,7 +336,7 @@ object IndicatorEngine {
         // when OHLC candle geometry was not supplied or does not match the close series.
         val strategy = if (candles.size != safeCloses.size) {
             StrategyResult(
-                signal = "WAIT",
+                signal = "SCAN",
                 strategyName = StrategyEngine.SIMPLE_MOMENTUM,
                 reason = "بيانات OHLC غير مكتملة؛ تُعرض قيم RSI وMACD للتشخيص فقط ولا تصدر إشارة دخول.",
                 strengthScore = 0
@@ -377,7 +377,7 @@ object IndicatorEngine {
 
     fun waitDecision(reason: String, count: Int): IndicatorDecision =
         IndicatorDecision(
-            "WAIT", null, "—", "—", reason, count,
+            "SCAN", null, "—", "—", reason, count,
             strategyName = StrategyEngine.SIMPLE_MOMENTUM
         )
 
