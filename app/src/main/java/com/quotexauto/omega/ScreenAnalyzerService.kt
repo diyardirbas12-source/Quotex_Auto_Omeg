@@ -299,43 +299,68 @@ class ScreenAnalyzerService : Service() {
                     )
                 }
 
-                // Never base a finalized entry on the still-forming rightmost candle.
-                // This avoids signal repainting while the live candle changes shape.
+                // Show the current directional candidate as soon as enough valid closed
+                // candles exist. The one-minute journal signal is still finalized near
+                // the candle boundary, so the preview is not repeatedly logged as entries.
                 val liveCandidate = rawAnalysis.decision
                 var publishSignalNow = false
                 val inSignalWindow = signalTimingGate.isInPublishWindow(now)
+                val hasDirection = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
+                val hasEnoughCandles = rawAnalysis.closedCandles.size >= StrategyEngine.MIN_CANDLES
+
+                if (publishedIntervalId != intervalId) {
+                    if (hasDirection && hasEnoughCandles) {
+                        latchedDecision = liveCandidate
+                    } else {
+                        latchedDecision = liveCandidate
+                    }
+                }
+
                 if (inSignalWindow && publishedIntervalId != intervalId) {
-                    val confirmedCandidate = if (
-                        rawAnalysis.closedCandles.size >= StrategyEngine.MIN_CANDLES
-                    ) {
+                    val confirmedCandidate = if (hasEnoughCandles) {
                         consensusGate.observe(liveCandidate)
                     } else {
                         null
                     }
 
                     when {
-                        confirmedCandidate != null -> {
-                            latchedDecision = confirmedCandidate
-                            publishSignalNow = true
+                        signalTimingGate.isFinalizationTime(now) -> {
+                            // Prefer 2-of-3 frame consensus. If the screen stream is
+                            // intermittent, publish the latest valid directional read
+                            // with a reduced score and an explicit fallback note.
+                            val finalCandidate = confirmedCandidate
+                                ?: if (hasEnoughCandles && hasDirection) {
+                                    liveCandidate.copy(
+                                        strengthScore = (liveCandidate.strengthScore - 8).coerceAtLeast(StrategyEngine.ENTRY_SCORE_FLOOR),
+                                        reason = liveCandidate.reason +
+                                            " • تثبيت احتياطي: آخر قراءة اتجاهية صالحة بسبب نقص توافق الإطارات."
+                                    )
+                                } else {
+                                    null
+                                }
+
+                            if (finalCandidate != null) {
+                                latchedDecision = finalCandidate
+                                publishSignalNow = true
+                            } else {
+                                latchedDecision = IndicatorEngine.waitDecision(
+                                    "لا يمكن إصدار اتجاه موثوق: لم تُقرأ شموع مكتملة صالحة في نافذة التثبيت.",
+                                    liveCandidate.strengthScore
+                                )
+                            }
                             publishedIntervalId = intervalId
                             consensusGate.reset()
                         }
-                        signalTimingGate.isFinalizationTime(now) -> {
-                            latchedDecision = IndicatorEngine.waitDecision(
-                                "انتهت نافذة التأكيد دون ثبات اتجاه في 3 من آخر 5 إطارات؛ لا توجد إشارة مؤكدة لهذه الدقيقة.",
-                                liveCandidate.strengthScore
-                            )
-                            publishSignalNow = true
-                            publishedIntervalId = intervalId
-                            consensusGate.reset()
+                        confirmedCandidate != null -> {
+                            // Direction is visible immediately; final publication remains
+                            // synchronized to the final seconds of the minute.
+                            latchedDecision = confirmedCandidate
+                        }
+                        hasDirection && hasEnoughCandles -> {
+                            latchedDecision = liveCandidate
                         }
                         else -> {
-                            // Keep collecting frames throughout the whole window.
-                            // Do not freeze WAIT on the first frame of the window.
-                            latchedDecision = IndicatorEngine.waitDecision(
-                                "نافذة الإشارة مفتوحة؛ أجمع تأكيد الشموع المكتملة عبر عدة إطارات.",
-                                liveCandidate.strengthScore
-                            )
+                            latchedDecision = liveCandidate
                         }
                     }
                 }
@@ -371,7 +396,7 @@ class ScreenAnalyzerService : Service() {
                     inSignalWindow && publishedIntervalId != intervalId ->
                         "نافذة الإشارة مفتوحة؛ يجري جمع التأكيدات قبل تثبيت النتيجة"
                     else ->
-                        "بانتظار نافذة الإشارة التالية؛ تنتهي صلاحية الإشارة عند بداية الدقيقة الجديدة"
+                        "الميل الاتجاهي مباشر؛ التثبيت النهائي يتم قرب نهاية الدقيقة التالية"
                 }
                 VisionStateStore.write(
                     this@ScreenAnalyzerService,
