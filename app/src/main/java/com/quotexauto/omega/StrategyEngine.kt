@@ -16,7 +16,7 @@ data class StrategyResult(
 /**
  * Multi-horizon M1 directional engine.
  *
- * It emits UP or DOWN whenever at least three valid closed candles are available.
+ * It emits UP or DOWN whenever at least two valid closed candles are available.
  * A short-history mode estimates volatility and directional pressure without
  * pretending that ADX/RSI are fully warmed up. SCAN is reserved for unreadable
  * or internally inconsistent chart data. Scores measure indicator agreement,
