@@ -297,7 +297,8 @@ object PairLearningEngine {
         val modelLogLoss = logLoss(calibrated, labels)
         val modelBrier = brier(calibrated, labels)
         val modelAccuracy = accuracy(calibrated, labels)
-        val baselineAccuracy = max(labels.count { it >= 0.5 }, labels.count { it < 0.5 }).toDouble() / labels.size
+        val baselinePredictUp = prevalence >= 0.5
+        val baselineAccuracy = labels.count { (it >= 0.5) == baselinePredictUp }.toDouble() / labels.size
         val baselineLogLoss = logLoss(List(validation.size) { prevalence }, labels)
         val approved = validation.size >= MIN_VALIDATION_SAMPLES &&
             modelLogLoss < baselineLogLoss * 0.985 &&
@@ -340,10 +341,11 @@ object PairLearningEngine {
         }
         val labels = valid.map { if (it.label > 0) 1.0 else 0.0 }
         val modelLoss = logLoss(probabilities, labels)
-        val positiveRate = valid.count { it.label > 0 }.toDouble() / valid.size
-        val baseLoss = logLoss(List(valid.size) { positiveRate.coerceIn(0.01, 0.99) }, labels)
+        val trainingPrevalence = 1.0 / (1.0 + kotlin.math.exp(-model.baseLogit))
+        val baseLoss = logLoss(List(valid.size) { trainingPrevalence.coerceIn(0.01, 0.99) }, labels)
         val acc = accuracy(probabilities, labels)
-        val baselineAcc = max(labels.count { it >= 0.5 }, labels.count { it < 0.5 }).toDouble() / labels.size
+        val baselinePredictUp = trainingPrevalence >= 0.5
+        val baselineAcc = labels.count { (it >= 0.5) == baselinePredictUp }.toDouble() / labels.size
         val approved = model.approved && modelLoss < baseLoss * 0.99 && acc >= 0.50
         return PairModelTrainingReport(
             pair = model.pair, trainingSamples = model.trainedSamples, holdoutSamples = valid.size,
