@@ -601,10 +601,10 @@ class ScreenAnalyzerService : Service() {
                         minuteLatch.isLockedFor(intervalId + 1L) -> intervalId + 1L
                     else -> intervalId + 1L
                 }
-                val targetEntryAt = targetIntervalForOverlay * 60_000L
+                val overlayTargetEntryAt = targetIntervalForOverlay * 60_000L
                 val untilBoundary = signalTimingGate.remainingMillis(now)
                 mainHandler.post {
-                    updateOverlay(analysis, untilBoundary, activePair, targetEntryAt, now, quotexClockReady)
+                    updateOverlay(analysis, untilBoundary, activePair, overlayTargetEntryAt, now, quotexClockReady)
                 }
             } finally {
                 bitmap.recycle()
