@@ -37,6 +37,24 @@ class AdaptiveCandleVisionTest {
     }
 
     @Test
+    fun candleIdentitySurvivesVerticalAutoscaleAndPriceTranslation() {
+        val tracker = CandleFrameTracker()
+        val first = tracker.update(sampleCandles(0))
+        val rescaled = sampleCandles(120).map { candle ->
+            candle.copy(
+                open = 180.0 + candle.open * 2.4,
+                high = 180.0 + candle.high * 2.4,
+                low = 180.0 + candle.low * 2.4,
+                close = 180.0 + candle.close * 2.4
+            )
+        }
+        val second = tracker.update(rescaled)
+        assertEquals(10, first.newTracks)
+        assertEquals(10, second.matched)
+        assertEquals(first.candles.map { it.trackId }, second.candles.map { it.trackId })
+    }
+
+    @Test
     fun trackerCreatesNewIdsWhenCandleShapeChangesBeyondMatchThreshold() {
         val tracker = CandleFrameTracker()
         tracker.update(sampleCandles(0))
