@@ -905,14 +905,14 @@ class ScreenAnalyzerService : Service() {
             detailsText = TextView(this).apply {
                 textSize = 10f
                 setTextColor(android.graphics.Color.LTGRAY)
-                maxLines = 4
+                maxLines = 6
             }
             body.addView(detailsText)
 
             reasonText = TextView(this).apply {
                 textSize = 9f
                 setTextColor(android.graphics.Color.rgb(255, 202, 120))
-                maxLines = 3
+                maxLines = 9
                 setPadding(0, dp(3), 0, 0)
             }
             body.addView(reasonText)
