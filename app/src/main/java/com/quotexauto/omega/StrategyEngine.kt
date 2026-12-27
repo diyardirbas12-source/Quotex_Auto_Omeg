@@ -18,6 +18,10 @@ data class StrategyResult(
     val marketRegime: String = "غير محدد",
     val supportLevel: Double? = null,
     val resistanceLevel: Double? = null,
+    val supportZoneLow: Double? = null,
+    val supportZoneHigh: Double? = null,
+    val resistanceZoneLow: Double? = null,
+    val resistanceZoneHigh: Double? = null,
     val falseBreakout: String? = null,
     val strategyConsensus: String = "غير متاح",
     val volatilityRatio: Double = 1.0
@@ -305,6 +309,10 @@ object StrategyEngine {
             marketRegime = marketContext.regime,
             supportLevel = marketContext.support?.price,
             resistanceLevel = marketContext.resistance?.price,
+            supportZoneLow = marketContext.support?.lowerBound,
+            supportZoneHigh = marketContext.support?.upperBound,
+            resistanceZoneLow = marketContext.resistance?.lowerBound,
+            resistanceZoneHigh = marketContext.resistance?.upperBound,
             falseBreakout = marketContext.falseBreakout,
             strategyConsensus = marketContext.voteSummary,
             volatilityRatio = marketContext.volatilityRatio
