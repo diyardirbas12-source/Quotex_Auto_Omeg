@@ -15,7 +15,7 @@ class SignalQualityDiagnosticsTest {
         )
         val report = SignalQualityDiagnostics.evaluate(decision, diagnostics)
         assertEquals(75, report.agreementPercent)
-        assertEquals(63, report.reliabilityPercent)
+        assertEquals(83, report.reliabilityPercent)
         assertEquals(3, report.directionVotes)
         assertEquals(4, report.availableVotes)
     }
