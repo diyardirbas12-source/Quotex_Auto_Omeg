@@ -1001,40 +1001,27 @@ class ScreenAnalyzerService : Service() {
 
     private fun updateOverlay(analysis: VisionAnalysis, untilBoundaryMillis: Long, pair: String) {
         val decision = analysis.decision
-        val quality = SignalQualityDiagnostics.evaluate(decision, analysis.diagnostics)
-        signalText?.text = decision.signal + "  ·  " + decision.strengthScore + "/100"
-        signalText?.setTextColor(
-            when (decision.signal) {
-                "UP" -> android.graphics.Color.rgb(65, 220, 145)
-                "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
-                else -> android.graphics.Color.rgb(255, 200, 105)
-            }
-        )
         val diag = analysis.diagnostics
-        val frameTime = if (diag.lastFrameAt > 0L) {
-            SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(diag.lastFrameAt))
-        } else "—"
-        val macdLine = decision.macdLine?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
-        val macdSignal = decision.macdSignal?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
-        val histogram = decision.macdHistogram?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
-        detailsText?.text = "شموع مرصودة " + analysis.detectedCandles + " (" + decision.closedCandles + " مستخدمة) • RSI " +
-            (decision.rsi?.let { String.format(Locale.US, "%.1f", it) } ?: "—") +
-            "\nالاتجاه اللحظي: " + decision.instantTrend + " • الاتجاه العام: " + decision.overallTrend +
-            "\nMACD " + macdLine + " • Signal " + macdSignal + " • Hist " + histogram +
-            "\nFrames RX " + diag.frameNumber + " / Analyzed " + diag.analyzedFrameNumber + " • " + frameTime +
-            "\nالزوج: " + pair + " • الإطار: " + MarketScreenMetadataStore.timeframe(this) +
-            " • المتبقي لافتتاح الشمعة: " +
-            String.format(Locale.US, "%02d:%02d", untilBoundaryMillis / 60_000L, (untilBoundaryMillis / 1_000L) % 60L) +
-            " • اتجاه M5 مجمّع؛ توقيت M1 قبل الدخول بـ30 ثانية" +
-            "\nالتعرف التلقائي: " + MarketScreenMetadataStore.status(this)
-        reasonText?.text = decision.reason +
-            "\nقوة توافق M5/M1: " + decision.strengthScore + "/100" +
-            " • جودة استخراج الشموع: " + String.format(Locale.US, "%.0f", diag.detectionQuality * 100.0) + "%" +
-            " • سلامة هندسة OHLC: " + String.format(Locale.US, "%.0f", diag.geometryQuality * 100.0) + "%" +
-            "\nحالة الإطار: " + diag.visualFreezeFrames + " إطارات متطابقة متتابعة؛ الشموع المرفوضة هندسياً: " + diag.rejectedCandles +
-            "\nانتقاء الفرصة: يتجاوز التطبيق الدقائق غير المؤهلة (حتى لو استغرق الانتظار 3 أو 5 أو 10 دقائق) ولا يصدر إشارة إلا عند تحقق الشروط." +
-            "\nدقائق الانتظار: " + missedOpportunityMinutes + " • آخر فحص: " + lastQualificationReason +
-            "\nيُقفل القرار قبل الدخول بنحو 30 ثانية وفق ساعة الهاتف الرتيبة؛ لا توجد مزامنة مؤكدة مع ساعة خادم Quotex."
+        val direction = when (decision.signal) {
+            "UP" -> "صعود"
+            "DOWN" -> "هبوط"
+            else -> "انتظار"
+        }
+        signalText?.text = direction
+        signalText?.setTextColor(when (decision.signal) {
+            "UP" -> android.graphics.Color.rgb(65, 220, 145)
+            "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
+            else -> android.graphics.Color.rgb(255, 200, 105)
+        })
+        detailsText?.text = "شموع مرصودة: " + analysis.detectedCandles +
+            "\nالاتجاه: " + decision.overallTrend +
+            "\nقوة التوافق: " + decision.strengthScore + "/100" +
+            "\nالزوج: " + pair
+        reasonText?.text = if (decision.signal == "UP" || decision.signal == "DOWN") {
+            "إشارة فنية وليست ضماناً للربح."
+        } else {
+            lastQualificationReason.take(220)
+        }
         showOverlay()
     }
 

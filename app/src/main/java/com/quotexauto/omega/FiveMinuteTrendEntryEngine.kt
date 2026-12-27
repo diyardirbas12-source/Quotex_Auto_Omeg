@@ -223,22 +223,7 @@ object FiveMinuteTrendEntryEngine {
         }
 
         val currentRsi = rsi(m1Closes, 14)
-        val rsiHealthy = currentRsi != null && if (direction == "UP") {
-            currentRsi in 43.0..76.0
-        } else {
-            currentRsi in 24.0..57.0
-        }
-        if (!rsiHealthy) {
-            return scan(
-                diagnosticBase,
-                "اتجاه M5 والتصحيح وإشارة الشمعة متوافقة، لكن RSI متطرف أو لا يدعم التوقيت؛ تجنب مطاردة الحركة."
-            ).copy(
-                rsi = currentRsi,
-                marketRegime = regimeLabel(direction),
-                overallTrend = trendLabel(direction) + " (M5)"
-            )
-        }
-
+        // RSI is informational only; it is not an independent veto.
         val spreadBonus = (abs(spread) / m5Atr * 10.0).coerceIn(0.0, 10.0)
         val slopeBonus = (abs(slowSlope) / m5Atr * 8.0).coerceIn(0.0, 8.0)
         val consistencyBonus = if ((if (direction == "UP") upMoves else downMoves) >= 3) 4 else 2
