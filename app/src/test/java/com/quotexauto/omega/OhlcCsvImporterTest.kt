@@ -21,7 +21,7 @@ class OhlcCsvImporterTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsDuplicateTimestamps() {
-        val rows = (0 until 50).joinToString("\n") {
+        val rows = (0 until 60).joinToString("\n") {
             "1700000000000,1.0,1.2,0.9,1.1"
         }
         OhlcCsvImporter.parse("timestamp,open,high,low,close\n$rows", "EUR/USD")
