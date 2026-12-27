@@ -137,10 +137,12 @@ class AdvancedStatsActivity : ComponentActivity() {
                                 MetricRow("الأصل", history.asset)
                                 MetricRow("الإطار", history.timeframe)
                                 MetricRow("عدد الشموع الصالحة", history.bars.size.toString())
+                                MetricRow("فجوات زمنية في الملف", history.missingIntervalCount.toString())
                                 importedBacktest?.let { result ->
                                     MetricRow("نمط التحقق", "Expanding Walk-Forward")
                                     MetricRow("عدد الطيات الزمنية", result.folds.toString())
-                                    MetricRow("شموع الاختبار خارج العينة", result.holdoutSamples.toString())
+                                    MetricRow("شموع الاختبار المتصلة زمنياً", result.holdoutSamples.toString())
+                                    MetricRow("فجوات زمنية مستبعدة", result.excludedDataGaps.toString())
                                     MetricRow("التنبؤات الصادرة", result.predictions.toString())
                                     MetricRow("الدقة الاتجاهية", result.accuracyPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—")
                                     MetricRow("التغطية", result.coveragePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—")
@@ -159,7 +161,8 @@ class AdvancedStatsActivity : ComponentActivity() {
                                     val cover = row.coveragePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—"
                                     Text(
                                         row.asset + " · " + row.historyCandles + " شمعة · " +
-                                            row.folds + " طيات · نجاح " + row.wins + " / خطأ " + row.losses,
+                                            row.folds + " طيات · نجاح " + row.wins + " / خطأ " + row.losses +
+                                            " · فجوات مستبعدة " + row.excludedDataGaps,
                                         color = Color.White,
                                         fontSize = 11.sp
                                     )
