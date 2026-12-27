@@ -56,7 +56,7 @@ class AdvancedStatsActivity : ComponentActivity() {
             var importedHistory by remember { mutableStateOf<OhlcHistory?>(null) }
             var importedBacktest by remember { mutableStateOf<HistoricalBacktestResult?>(null) }
             var pairWalkForward by remember { mutableStateOf(PairBacktestStore.readAll(this@AdvancedStatsActivity)) }
-            var historyMessage by remember { mutableStateOf("استورد CSV يحتوي على Time,Open,High,Low,Close لتشغيل اختبار حتى 5,000 شمعة.") }
+            var historyMessage by remember { mutableStateOf("استورد CSV يحتوي على Time,Open,High,Low,Close؛ يلزم 60 شمعة على الأقل ويمكن اختبار حتى 5,000.") }
 
             val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {
@@ -122,7 +122,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Q-LENS 4.0 • PERFORMANCE CENTER", color = accent, fontSize = 21.sp)
+                        Text("Q-LENS 5.0 • PERFORMANCE CENTER", color = accent, fontSize = 21.sp)
                         Text("إحصاءات محلية من سجل الإشارات الورقية المحسومة، وليست نتائج تنفيذ حقيقية لدى الوسيط.", color = Color.LightGray, fontSize = 11.sp)
 
                         StatsCard("TRUSTED OHLC IMPORT • اختبار آلاف الشموع") {
