@@ -280,7 +280,8 @@ class ScreenAnalyzerService : Service() {
         lastCaptureLatencyMs = 0L
         maxCaptureLatencyMs = 0L
         latchedDecision = IndicatorEngine.waitDecision(
-            "يبدأ جمع القراءات قبل حد الدقيقة بثلاثين ثانية، ويُقفل القرار مرة واحدة عند بقاء خمس ثوانٍ.",
+            "يحلل التطبيق الرسم باستمرار، ويفحص فرص الدخول بين 40 و30 ثانية قبل افتتاح الدقيقة التالية. " +
+                "لا يصدر إشارة إلا بعد اجتياز شروط قوة واتفاق صارمة؛ قد ينتظر عدة دقائق دون إشارة.",
             0
         )
         lastFrameAt = 0L
@@ -468,11 +469,7 @@ class ScreenAnalyzerService : Service() {
 
                 if (inSignalWindow && !minuteLatch.isLockedFor(nextIntervalId) &&
                     finalizedTargetIntervalId != nextIntervalId) {
-                    val assessment = if (hasEnoughCandles && hasDirection) {
-                        StrongSignalPolicy.assess(liveCandidate, diagnostics)
-                    } else {
-                        StrongSignalPolicy.assess(liveCandidate, diagnostics)
-                    }
+                    val assessment = StrongSignalPolicy.assess(liveCandidate, diagnostics)
                     val consensusInput = if (assessment.eligible && hasEnoughCandles && hasDirection) {
                         liveCandidate
                     } else {
@@ -576,7 +573,7 @@ class ScreenAnalyzerService : Service() {
                     stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
                         "الإشارة مقفلة وثابتة للصفقة الحالية؛ التحليل الداخلي يجمع تأكيدات القرار القادم"
                     else ->
-                        "لم تكتمل بيانات صالحة لقفل أول إشارة؛ لا يتم اختراع اتجاه"
+                        "التحليل المستمر نشط. لا توجد فرصة تستوفي شروط القوة حالياً؛ قد يستغرق الانتظار عدة دقائق، ولن تُصدر إشارة ضعيفة."
                 }
                 VisionStateStore.write(
                     this@ScreenAnalyzerService,
