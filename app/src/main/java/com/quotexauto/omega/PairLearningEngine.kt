@@ -313,7 +313,6 @@ object PairLearningEngine {
 
         // Fit Platt calibration only on the separate calibration slice.
         val rawCalibration = calibrationComponents.map { combineProbabilities(it, ensembleWeights) }
-        val calibrationLabels = calibration.map { if (it.label > 0) 1.0 else 0.0 }
         val calibrator = fitCalibration(rawCalibration, calibrationLabels)
 
         // This later slice is not used for fitting weights or the calibrator.
