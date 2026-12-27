@@ -35,6 +35,14 @@ object MarketScreenMetadataDetector {
         RegexOption.IGNORE_CASE
     )
 
+    fun isSupportedPair(pairText: String): Boolean {
+        val compact = pairText.uppercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+            .removeSuffix("OTC")
+        if (compact.length != 6) return false
+        return compact.substring(0, 3) in validSymbols &&
+            compact.substring(3, 6) in validSymbols
+    }
+
     fun parse(ocrText: String): DetectedMarketMetadata {
         val normalized = ocrText.uppercase(Locale.ROOT)
             .replace("／", "/")

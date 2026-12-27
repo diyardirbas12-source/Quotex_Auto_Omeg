@@ -44,6 +44,17 @@ class StrongSignalQualificationTest {
         falseBreakout = falseBreakout
     )
 
+    private fun twoMinute(direction: String = "UP"): TwoMinuteTrendAssessment {
+        val candles = if (direction == "UP") listOf(
+            VisualCandle(0, 40.0, 42.0, 39.0, 41.0, true),
+            VisualCandle(1, 41.0, 44.0, 40.0, 43.0, true)
+        ) else listOf(
+            VisualCandle(0, 43.0, 44.0, 41.0, 42.0, false),
+            VisualCandle(1, 42.0, 43.0, 39.0, 40.0, false)
+        )
+        return TwoMinuteTrendConfirmation.evaluate(candles)
+    }
+
     private fun goodDiagnostics() = FrameDiagnostics(
         acceptedCandles = 61,
         detectionQuality = 0.95,
@@ -53,11 +64,19 @@ class StrongSignalQualificationTest {
         visualFreezeFrames = 0
     )
 
+    private fun assess(
+        decision: IndicatorDecision = strongDecision(),
+        diagnostics: FrameDiagnostics = goodDiagnostics(),
+        candleCount: Int = 60,
+        market: StructureContext = structure(),
+        recentTwoMinutes: TwoMinuteTrendAssessment = twoMinute()
+    ) = StrongSignalQualification.evaluate(
+        decision, diagnostics, candleCount, market, recentTwoMinutes
+    )
+
     @Test
     fun acceptsOnlyWhenAllStrongIndependentConditionsAgree() {
-        val result = StrongSignalQualification.evaluate(
-            strongDecision(), goodDiagnostics(), closedCandleCount = 60, structure = structure()
-        )
+        val result = assess()
         assertTrue(result.accepted)
         assertTrue(result.agreementPercent >= 80)
         assertTrue(result.reliabilityPercent >= 82)
@@ -66,41 +85,29 @@ class StrongSignalQualificationTest {
 
     @Test
     fun threeOfFourCoreGroupsCanPassButTwoCannot() {
-        val threeAligned = strongDecision().copy(secondaryFeature = 0.0)
-        val result = StrongSignalQualification.evaluate(
-            threeAligned, goodDiagnostics(), 60, structure()
-        )
-        assertTrue(result.accepted)
-        assertTrue(result.alignedCoreGroups == 3)
+        val threeAligned = assess(decision = strongDecision().copy(secondaryFeature = 0.0))
+        assertTrue(threeAligned.accepted)
+        assertTrue(threeAligned.alignedCoreGroups == 3)
 
-        val twoAligned = strongDecision().copy(
+        val twoAligned = assess(decision = strongDecision().copy(
             momentumFeature = 0.0,
             secondaryFeature = 0.0
-        )
-        val rejected = StrongSignalQualification.evaluate(
-            twoAligned, goodDiagnostics(), 60, structure()
-        )
-        assertFalse(rejected.accepted)
-        assertTrue(rejected.summary().contains("المجموعات الفنية"))
+        ))
+        assertFalse(twoAligned.accepted)
+        assertTrue(twoAligned.summary().contains("المجموعات الفنية"))
     }
 
     @Test
     fun rejectsWeakScoreEvenWhenDirectionIndicatorsAgree() {
-        val result = StrongSignalQualification.evaluate(
-            strongDecision(score = 80), goodDiagnostics(), 60, structure()
-        )
+        val result = assess(decision = strongDecision(score = 80))
         assertFalse(result.accepted)
         assertTrue(result.summary().contains("القوة الفنية"))
     }
 
     @Test
     fun rejectsSidewaysMarketAndInsufficientHistory() {
-        val sideways = StrongSignalQualification.evaluate(
-            strongDecision(regime = "عرضي"), goodDiagnostics(), 60, structure()
-        )
-        val short = StrongSignalQualification.evaluate(
-            strongDecision(), goodDiagnostics(), 49, structure()
-        )
+        val sideways = assess(decision = strongDecision(regime = "عرضي"))
+        val short = assess(candleCount = 49)
         assertFalse(sideways.accepted)
         assertFalse(short.accepted)
         assertTrue(short.summary().contains("50"))
@@ -108,12 +115,8 @@ class StrongSignalQualificationTest {
 
     @Test
     fun rejectsContradictoryOrWeakMarketStructure() {
-        val opposite = StrongSignalQualification.evaluate(
-            strongDecision(), goodDiagnostics(), 60, structure(direction = "DOWN")
-        )
-        val weak = StrongSignalQualification.evaluate(
-            strongDecision(), goodDiagnostics(), 60, structure(score = 0.18)
-        )
+        val opposite = assess(market = structure(direction = "DOWN"))
+        val weak = assess(market = structure(score = 0.18))
         assertFalse(opposite.accepted)
         assertFalse(weak.accepted)
         assertTrue(opposite.summary().contains("بنية السوق"))
@@ -121,45 +124,40 @@ class StrongSignalQualificationTest {
 
     @Test
     fun rejectsWeakeningOrReversingMarketStructure() {
-        val weakening = StrongSignalQualification.evaluate(
-            strongDecision(), goodDiagnostics(), 60,
-            structure().copy(momentumWeak = true)
-        )
-        val reversal = StrongSignalQualification.evaluate(
-            strongDecision(), goodDiagnostics(), 60,
-            structure().copy(reversalWarning = "تحذير انعكاس هابط")
-        )
+        val weakening = assess(market = structure().copy(momentumWeak = true))
+        val reversal = assess(market = structure().copy(reversalWarning = "تحذير انعكاس هابط"))
         assertFalse(weakening.accepted)
         assertFalse(reversal.accepted)
     }
 
     @Test
     fun rejectsFalseBreakoutsAndPoorVisualGeometry() {
-        val falseBreakout = StrongSignalQualification.evaluate(
-            strongDecision(), goodDiagnostics(), 60,
-            structure(falseBreakout = "اختراق صاعد كاذب")
-        )
+        val falseBreakout = assess(market = structure(falseBreakout = "اختراق صاعد كاذب"))
         val badVision = goodDiagnostics().copy(
             detectionQuality = 0.60,
             geometryQuality = 0.40,
             trackingContinuity = 0.30,
             visualFreezeFrames = 8
         )
-        val poorVision = StrongSignalQualification.evaluate(
-            strongDecision(), badVision, 60, structure()
-        )
+        val poorVision = assess(diagnostics = badVision)
         assertFalse(falseBreakout.accepted)
         assertFalse(poorVision.accepted)
         assertTrue(poorVision.summary().contains("جودة اكتشاف الشموع"))
     }
 
     @Test
+    fun rejectsTwoMinuteConfirmationOpposingTheM1Signal() {
+        val result = assess(recentTwoMinutes = twoMinute("DOWN"))
+        assertFalse(result.accepted)
+        assertTrue(result.summary().contains("آخر دقيقتين"))
+    }
+
+    @Test
     fun supportsDownDirectionWithMatchingIndependentIndicators() {
-        val result = StrongSignalQualification.evaluate(
-            strongDecision(direction = "DOWN", regime = "اتجاه هابط"),
-            goodDiagnostics(),
-            60,
-            structure(direction = "DOWN")
+        val result = assess(
+            decision = strongDecision(direction = "DOWN", regime = "اتجاه هابط"),
+            market = structure(direction = "DOWN"),
+            recentTwoMinutes = twoMinute("DOWN")
         )
         assertTrue(result.accepted)
     }

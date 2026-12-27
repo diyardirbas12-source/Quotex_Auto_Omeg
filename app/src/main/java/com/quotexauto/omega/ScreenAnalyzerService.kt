@@ -106,6 +106,7 @@ class ScreenAnalyzerService : Service() {
     private var activeIntervalId = Long.MIN_VALUE
     private val minuteLatch = MinuteSignalLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
+    @Volatile private var latchedTargetIntervalId: Long = Long.MIN_VALUE
     private var missedOpportunityMinutes = 0
     private var lastQualificationReason = "جارٍ تحليل السوق وانتظار أول فرصة تستوفي شروط الانتقاء القوي."
 
@@ -273,6 +274,7 @@ class ScreenAnalyzerService : Service() {
         marketRegimeTracker.reset()
         activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
         minuteLatch.reset()
+        latchedTargetIntervalId = Long.MIN_VALUE
         captureLatencySamples.clear()
         lastCaptureLatencyMs = 0L
         maxCaptureLatencyMs = 0L
@@ -440,9 +442,11 @@ class ScreenAnalyzerService : Service() {
                     val preparedForThisMinute = minuteLatch.decisionFor(intervalId)
                     if (preparedForThisMinute != null) {
                         missedOpportunityMinutes = 0
+                        latchedTargetIntervalId = intervalId
                         lastQualificationReason = "تم العثور على فرصة اجتازت شروط الانتقاء قبل افتتاح هذه الدقيقة."
                         latchedDecision = preparedForThisMinute
                     } else {
+                        latchedTargetIntervalId = Long.MIN_VALUE
                         missedOpportunityMinutes += 1
                         latchedDecision = IndicatorEngine.waitDecision(
                             "لم تظهر فرصة قوية في النافذة السابقة؛ تم تجاوز هذه الدقيقة. يستمر البحث دون إصدار إشارة ضعيفة.",
@@ -466,13 +470,16 @@ class ScreenAnalyzerService : Service() {
                 if (inSignalWindow && !minuteLatch.isLockedFor(nextIntervalId)) {
                     val hasEnoughCandles =
                         rawAnalysis.closedCandles.size >= StrongSignalQualification.MIN_CLOSED_CANDLES
-                    currentAssessment = if (hasEnoughCandles && hasDirection &&
+                    val pairIsKnown = MarketScreenMetadataDetector.isSupportedPair(activePair)
+                    val twoMinuteAssessment = TwoMinuteTrendConfirmation.evaluate(rawAnalysis.closedCandles)
+                    currentAssessment = if (pairIsKnown && hasEnoughCandles && hasDirection &&
                         diagnostics.visualFreezeFrames < 7) {
                         StrongSignalQualification.evaluate(
                             liveCandidate,
                             diagnostics,
                             rawAnalysis.closedCandles.size,
-                            MarketStructure.evaluate(rawAnalysis.closedCandles)
+                            MarketStructure.evaluate(rawAnalysis.closedCandles),
+                            twoMinuteAssessment
                         )
                     } else null
 
@@ -486,10 +493,13 @@ class ScreenAnalyzerService : Service() {
                     } else {
                         val rejection = currentAssessment?.summary()
                             ?: when {
+                                !pairIsKnown ->
+                                    "زوج التداول غير محدد أو غير صالح؛ لن أصدر إشارة قبل التعرف على الزوج أو تحديده."
                                 diagnostics.visualFreezeFrames >= 7 ->
                                     "تدفق صورة الشاشة متجمّد؛ تم استبعاد هذا الإطار."
                                 !hasEnoughCandles ->
-                                    "يلزم 34 شمعة مغلقة على الأقل؛ المتوفر " +
+                                    "يلزم " + StrongSignalQualification.MIN_CLOSED_CANDLES +
+                                        " شمعة مغلقة على الأقل؛ المتوفر " +
                                         rawAnalysis.closedCandles.size + "."
                                 !hasDirection ->
                                     liveCandidate.reason
@@ -519,6 +529,7 @@ class ScreenAnalyzerService : Service() {
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
+                                latchedTargetIntervalId = nextIntervalId
                                 publishSignalNow = true
                                 consensusGate.reset()
                             }
@@ -623,7 +634,10 @@ class ScreenAnalyzerService : Service() {
                     clockOffsetMillis
                 )
                 val untilBoundary = signalTimingGate.remainingMillis(now)
-                mainHandler.post { updateOverlay(analysis, untilBoundary, activePair) }
+                val displayTargetIntervalId = latchedTargetIntervalId
+                mainHandler.post {
+                    updateOverlay(analysis, untilBoundary, activePair, intervalId, displayTargetIntervalId)
+                }
             } finally {
                 bitmap.recycle()
             }
@@ -771,6 +785,7 @@ class ScreenAnalyzerService : Service() {
     private fun resetPredictionForMarketChange(reason: String) {
         consensusGate.reset()
         minuteLatch.reset()
+        latchedTargetIntervalId = Long.MIN_VALUE
         missedOpportunityMinutes = 0
         lastQualificationReason = "أُعيد بدء الانتقاء بسبب تغيير الزوج أو إطار الرسم."
         latchedDecision = IndicatorEngine.waitDecision(
@@ -986,14 +1001,32 @@ class ScreenAnalyzerService : Service() {
         }
     }
 
-    private fun updateOverlay(analysis: VisionAnalysis, untilBoundaryMillis: Long, pair: String) {
+    private fun updateOverlay(
+        analysis: VisionAnalysis,
+        untilBoundaryMillis: Long,
+        pair: String,
+        currentIntervalId: Long,
+        targetIntervalId: Long
+    ) {
         val decision = analysis.decision
         val quality = SignalQualityDiagnostics.evaluate(decision, analysis.diagnostics)
-        signalText?.text = decision.signal + "  ·  " + decision.strengthScore + "/100"
+        val hasDirection = decision.signal == "UP" || decision.signal == "DOWN"
+        val targetIsUpcoming = targetIntervalId == currentIntervalId + 1L
+        val targetAlreadyStarted = targetIntervalId == currentIntervalId
+        val entryMinute = if (targetIntervalId != Long.MIN_VALUE) {
+            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(targetIntervalId * 60_000L))
+        } else "—"
+        signalText?.text = when {
+            hasDirection && targetIsUpcoming -> decision.signal + "  ·  دخول " + entryMinute
+            hasDirection && targetAlreadyStarted -> decision.signal + "  ·  بدأت شمعة الهدف"
+            else -> "SCAN  ·  لا دخول مثبت"
+        }
         signalText?.setTextColor(
-            when (decision.signal) {
-                "UP" -> android.graphics.Color.rgb(65, 220, 145)
-                "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
+            when {
+                hasDirection && targetIsUpcoming && decision.signal == "UP" ->
+                    android.graphics.Color.rgb(65, 220, 145)
+                hasDirection && targetIsUpcoming && decision.signal == "DOWN" ->
+                    android.graphics.Color.rgb(255, 100, 110)
                 else -> android.graphics.Color.rgb(255, 200, 105)
             }
         )
@@ -1004,15 +1037,26 @@ class ScreenAnalyzerService : Service() {
         val macdLine = decision.macdLine?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
         val macdSignal = decision.macdSignal?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
         val histogram = decision.macdHistogram?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
+        val twoMinuteSummary = TwoMinuteTrendConfirmation.evaluate(analysis.closedCandles).summary
+        val entryStatus = when {
+            targetIsUpcoming ->
+                "دقيقة الدخول المستهدفة: $entryMinute عند افتتاح الشمعة التالية؛ القرار ثُبّت مسبقاً."
+            targetAlreadyStarted ->
+                "شمعة الهدف $entryMinute بدأت بالفعل؛ لا تدخل متأخراً، وانتظر إشارة جديدة."
+            else ->
+                "لا توجد دقيقة دخول مثبتة حالياً؛ لا تدخل اعتماداً على اتجاه السوق وحده."
+        }
         detailsText?.text = "شموع مرصودة " + analysis.detectedCandles + " (" + decision.closedCandles + " مستخدمة) • RSI " +
             (decision.rsi?.let { String.format(Locale.US, "%.1f", it) } ?: "—") +
             "\nالاتجاه اللحظي: " + decision.instantTrend + " • الاتجاه العام: " + decision.overallTrend +
+            "\nتحليل آخر دقيقتين (آخر شمعتين M1): " + twoMinuteSummary +
             "\nMACD " + macdLine + " • Signal " + macdSignal + " • Hist " + histogram +
             "\nFrames RX " + diag.frameNumber + " / Analyzed " + diag.analyzedFrameNumber + " • " + frameTime +
             "\nالزوج: " + pair + " • الإطار: " + MarketScreenMetadataStore.timeframe(this) +
-            " • المتبقي لافتتاح الشمعة: " +
+            " • المتبقي لافتتاح الدقيقة التالية: " +
             String.format(Locale.US, "%02d:%02d", untilBoundaryMillis / 60_000L, (untilBoundaryMillis / 1_000L) % 60L) +
-            " • نافذة الإشارة 00:40–00:30" +
+            " • نافذة القرار 00:40–00:30" +
+            "\n" + entryStatus +
             "\nالتعرف التلقائي: " + MarketScreenMetadataStore.status(this)
         reasonText?.text = decision.reason +
             "\nقوة الاتجاه: " + decision.strengthScore + "/100" +
@@ -1023,7 +1067,8 @@ class ScreenAnalyzerService : Service() {
             "\nحالة الإطار: " + diag.visualFreezeFrames + " إطارات متطابقة متتابعة؛ الشموع المرفوضة هندسياً: " + diag.rejectedCandles +
             "\nانتقاء الفرصة: يتجاوز التطبيق الدقائق غير المؤهلة (حتى لو استغرق الانتظار 3 أو 5 أو 10 دقائق) ولا يصدر إشارة إلا عند تحقق الشروط." +
             "\nدقائق الانتظار: " + missedOpportunityMinutes + " • آخر فحص: " + lastQualificationReason +
-            "\nيُقفل القرار قبل الدخول بنحو 30 ثانية وفق ساعة الهاتف الرتيبة؛ لا توجد مزامنة مؤكدة مع ساعة خادم Quotex."
+            "\nيُقفل القرار قبل الدخول بنحو 30 ثانية وفق ساعة الهاتف الرتيبة؛ لا توجد مزامنة مؤكدة مع ساعة خادم Quotex." +
+            "\nلا تدخل بعد افتتاح شمعة الهدف؛ وقت الجهاز ليس ساعة خادم Quotex."
         showOverlay()
     }
 

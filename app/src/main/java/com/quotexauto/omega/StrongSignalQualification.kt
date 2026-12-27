@@ -32,7 +32,8 @@ object StrongSignalQualification {
         decision: IndicatorDecision,
         diagnostics: FrameDiagnostics,
         closedCandleCount: Int,
-        structure: StructureContext
+        structure: StructureContext,
+        twoMinute: TwoMinuteTrendAssessment
     ): StrongSignalAssessment {
         val failures = mutableListOf<String>()
         val direction = decision.signal
@@ -81,6 +82,9 @@ object StrongSignalQualification {
         val expectedRegime = if (direction == "UP") "اتجاه صاعد" else "اتجاه هابط"
         if (!decision.marketRegime.contains(expectedRegime)) {
             failures.add("حالة السوق ليست ${expectedRegime}؛ الحالية: ${decision.marketRegime}")
+        }
+        if (!twoMinute.supports(direction)) {
+            failures.add("تأكيد آخر دقيقتين لا يدعم الاتجاه: ${twoMinute.summary}")
         }
         if (structure.direction != direction || abs(structure.score) < 0.25) {
             failures.add("بنية السوق المستقلة لا تؤكد الاتجاه أو قوتها أقل من 0.25؛ البنية: ${structure.direction ?: "محايد"}")
@@ -151,6 +155,7 @@ object StrongSignalQualification {
         val reasons = if (accepted) {
             buildList {
                 add("اجتازت الإشارة شروط الاتجاه والزخم والسوق والرؤية وبنية السوق المستقلة")
+                add(twoMinute.summary)
                 add("قوة فنية ${decision.strengthScore}/100؛ اتفاق ${quality.agreementPercent}%؛ موثوقية ${quality.reliabilityPercent}/100؛ مجموعات مؤيدة ${alignedCoreGroups}/4")
                 if (model == null) add("لا يوجد نموذج زوج اجتاز التحقق حالياً؛ استند القبول إلى المؤشرات وبنية السوق المستقلة")
             }
