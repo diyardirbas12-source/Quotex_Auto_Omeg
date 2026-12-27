@@ -111,8 +111,6 @@ object HistoricalBacktester {
             requiredWarmup,
             floor(bars.size * 0.70).toInt()
         ).coerceAtMost(bars.lastIndex)
-        val holdoutCount = bars.size - holdoutStart
-        val foldSize = max(1, ceil(holdoutCount / HistoricalBacktestResult.TARGET_FOLDS.toDouble()).toInt())
         var predictions = 0
         var wins = 0
         var losses = 0
