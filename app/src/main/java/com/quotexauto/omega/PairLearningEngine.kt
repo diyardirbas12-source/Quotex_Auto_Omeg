@@ -539,7 +539,7 @@ object PairLearningRepository {
         updateDrift(context.applicationContext, canonicalPair)
         val count = sampleCount(context.applicationContext, canonicalPair)
         if (count >= PairLearningEngine.MIN_TRAINING_SAMPLES &&
-            (count % 20 == 0 || approvedModel(context.applicationContext, canonicalPair) == null)
+            (count % 20 == 0)
         ) retrain(context.applicationContext, canonicalPair)
     }
 
