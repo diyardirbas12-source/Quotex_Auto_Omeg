@@ -30,6 +30,11 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -66,6 +71,13 @@ class ScreenAnalyzerService : Service() {
     private var cachedPairModelPair = ""
     private var cachedPairModel: PairModelSnapshot? = null
     private var lastPairModelRefreshAt = 0L
+    private var metadataRecognizer: TextRecognizer? = null
+    @Volatile private var metadataScanInFlight = false
+    private var lastMetadataScanAt = 0L
+    private var pairCandidate = ""
+    private var pairCandidateHits = 0
+    private var timeframeCandidate = ""
+    private var timeframeCandidateHits = 0
     private var shuttingDown = false
 
     private var windowManager: WindowManager? = null
@@ -271,6 +283,13 @@ class ScreenAnalyzerService : Service() {
         analyzedFrameNumber = 0L
         lastBacktestSignature = ""
         cachedBacktest = HistoricalBacktestResult()
+        lastMetadataScanAt = 0L
+        metadataScanInFlight = false
+        pairCandidate = ""
+        pairCandidateHits = 0
+        timeframeCandidate = ""
+        timeframeCandidateHits = 0
+        MarketScreenMetadataStore.setStatus(this, "جارٍ التعرف تلقائياً على الزوج والإطار من شاشة الرسم")
         VisionStateStore.reset(this, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
         VisionStateStore.setStatus(this, true, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
         showOverlay()
@@ -322,6 +341,7 @@ class ScreenAnalyzerService : Service() {
             val bitmap = imageToBitmap(image)
                 ?: throw IllegalStateException("وصل إطار فارغ أو غير صالح من Android")
             try {
+                maybeDetectScreenMetadata(bitmap, now)
                 val activePair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
                 val modelWeights = OnlineStrategyTrainer.weightsForPrediction(this@ScreenAnalyzerService, activePair)
                 if (activePair != cachedPairModelPair || now - lastPairModelRefreshAt >= 20_000L) {
@@ -329,9 +349,19 @@ class ScreenAnalyzerService : Service() {
                     cachedPairModelPair = activePair
                     lastPairModelRefreshAt = now
                 }
-                val rawAnalysis = ChartVisionAnalyzer.analyze(
+                val visionResult = ChartVisionAnalyzer.analyze(
                     bitmap, modelWeights, activePair, cachedPairModel
                 )
+                val activeTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
+                val rawAnalysis = if (activeTimeframe == "M1") {
+                    visionResult
+                } else {
+                    val blocked = IndicatorEngine.waitDecision(
+                        "تم التعرف على الإطار " + activeTimeframe + "؛ محرك الإشارة الحالي مضبوط على M1 فقط، لذلك أوقفت تثبيت إشارات الدقيقة الواحدة.",
+                        visionResult.closedCandles.size
+                    )
+                    visionResult.copy(decision = blocked, preCloseDecision = blocked)
+                }
                 val regimeTransition = if (rawAnalysis.closedCandles.size >= 24) {
                     marketRegimeTracker.observe(rawAnalysis.decision.marketRegime)
                 } else {
@@ -527,6 +557,134 @@ class ScreenAnalyzerService : Service() {
         if (captureLatencySamples.size > 60) captureLatencySamples.removeAt(0)
     }
 
+    private fun maybeDetectScreenMetadata(bitmap: Bitmap, now: Long) {
+        if (metadataScanInFlight || now - lastMetadataScanAt < 5_000L) return
+        lastMetadataScanAt = now
+        metadataScanInFlight = true
+        val maxDimension = 1_280
+        val scale = minOf(1.0, maxDimension.toDouble() / maxOf(bitmap.width, bitmap.height))
+        val targetWidth = maxOf(320, (bitmap.width * scale).toInt())
+        val targetHeight = maxOf(320, (bitmap.height * scale).toInt())
+        val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
+        val inputBitmap = if (scaled === bitmap) bitmap.copy(Bitmap.Config.ARGB_8888, false) else scaled
+        val recognizer = metadataRecognizer ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+            .also { metadataRecognizer = it }
+        val executor = ContextCompat.getMainExecutor(this)
+        try {
+            recognizer.process(InputImage.fromBitmap(inputBitmap, 0))
+                .addOnSuccessListener(executor) { recognized ->
+                    if (projection == null || shuttingDown) return@addOnSuccessListener
+                    val parsed = MarketScreenMetadataDetector.parse(recognized.text)
+                    val pairToApply = parsed.uniquePair?.let { detected ->
+                        if (pairCandidate == detected) pairCandidateHits++ else {
+                            pairCandidate = detected
+                            pairCandidateHits = 1
+                        }
+                        if (pairCandidateHits >= 2 &&
+                            detected != PaperSignalJournal.activePair(this@ScreenAnalyzerService)
+                        ) detected else null
+                    } ?: run {
+                        if (parsed.ambiguousPair) {
+                            pairCandidate = ""
+                            pairCandidateHits = 0
+                            MarketScreenMetadataStore.setStatus(
+                                this@ScreenAnalyzerService,
+                                "عُثر على عدة أزواج في الشاشة؛ لم أغيّر الزوج تلقائياً."
+                            )
+                        } else if (parsed.pairCandidates.isEmpty()) {
+                            pairCandidate = ""
+                            pairCandidateHits = 0
+                        }
+                        null
+                    }
+                    val timeframeToApply = parsed.uniqueTimeframe?.let { detected ->
+                        if (timeframeCandidate == detected) timeframeCandidateHits++ else {
+                            timeframeCandidate = detected
+                            timeframeCandidateHits = 1
+                        }
+                        if (timeframeCandidateHits >= 2 &&
+                            detected != MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
+                        ) detected else null
+                    } ?: run {
+                        if (parsed.ambiguousTimeframe) {
+                            timeframeCandidate = ""
+                            timeframeCandidateHits = 0
+                            MarketScreenMetadataStore.setStatus(
+                                this@ScreenAnalyzerService,
+                                "عُثر على عدة إطارات زمنية في الشاشة؛ لم أغيّر الإطار تلقائياً."
+                            )
+                        } else if (parsed.timeframeCandidates.isEmpty()) {
+                            timeframeCandidate = ""
+                            timeframeCandidateHits = 0
+                        }
+                        null
+                    }
+
+                    if (pairToApply != null || timeframeToApply != null) {
+                        workerHandler?.post {
+                            try {
+                                if (pairToApply != null) {
+                                    val old = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
+                                    val saved = PaperSignalJournal.setActivePair(this@ScreenAnalyzerService, pairToApply)
+                                    if (saved != old) resetPredictionForMarketChange("تغيّر الزوج المكتشف من " + old + " إلى " + saved)
+                                }
+                                if (timeframeToApply != null) {
+                                    MarketScreenMetadataStore.setTimeframe(this@ScreenAnalyzerService, timeframeToApply)
+                                    resetPredictionForMarketChange("تغيّر إطار الرسم المكتشف إلى " + timeframeToApply)
+                                }
+                                val pairNow = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
+                                val timeframeNow = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
+                                MarketScreenMetadataStore.setStatus(
+                                    this@ScreenAnalyzerService,
+                                    "تم تأكيد الزوج " + pairNow + " والإطار " + timeframeNow + " بعد قراءتين مستقلتين."
+                                )
+                            } catch (error: Exception) {
+                                MarketScreenMetadataStore.setStatus(
+                                    this@ScreenAnalyzerService,
+                                    error.message ?: "تعذر حفظ الزوج أو الإطار المكتشف."
+                                )
+                            }
+                        }
+                    } else if (parsed.uniquePair != null || parsed.uniqueTimeframe != null) {
+                        MarketScreenMetadataStore.setStatus(
+                            this@ScreenAnalyzerService,
+                            "تُراجع قراءة الزوج والإطار؛ يلزم تطابق قراءتين قبل تغيير الإعدادات."
+                        )
+                    }
+                }
+                .addOnFailureListener(executor) { error ->
+                    MarketScreenMetadataStore.setStatus(
+                        this@ScreenAnalyzerService,
+                        "تعذرت قراءة معلومات الرسم: " + (error.message ?: "خطأ OCR")
+                    )
+                }
+                .addOnCompleteListener(executor) {
+                    if (!inputBitmap.isRecycled) inputBitmap.recycle()
+                    metadataScanInFlight = false
+                }
+        } catch (error: Exception) {
+            if (!inputBitmap.isRecycled) inputBitmap.recycle()
+            metadataScanInFlight = false
+            MarketScreenMetadataStore.setStatus(
+                this,
+                "تعذر بدء التعرف النصي: " + (error.message ?: "خطأ OCR")
+            )
+        }
+    }
+
+    private fun resetPredictionForMarketChange(reason: String) {
+        consensusGate.reset()
+        minuteLatch.reset()
+        latchedDecision = IndicatorEngine.waitDecision(
+            reason + "؛ تم إلغاء الإشارة السابقة حتى لا تنتقل بين أزواج أو أطر مختلفة.",
+            0
+        )
+        cachedPairModel = null
+        cachedPairModelPair = ""
+        lastPairModelRefreshAt = 0L
+        marketRegimeTracker.reset()
+    }
+
     private fun imageToBitmap(image: Image): Bitmap? {
         val plane = image.planes.firstOrNull() ?: return null
         val pixelStride = plane.pixelStride
@@ -720,9 +878,11 @@ class ScreenAnalyzerService : Service() {
             "\nالاتجاه اللحظي: " + decision.instantTrend + " • الاتجاه العام: " + decision.overallTrend +
             "\nMACD " + macdLine + " • Signal " + macdSignal + " • Hist " + histogram +
             "\nFrames RX " + diag.frameNumber + " / Analyzed " + diag.analyzedFrameNumber + " • " + frameTime +
-            "\nالزوج: " + pair + " • المتبقي لافتتاح الشمعة: " +
+            "\nالزوج: " + pair + " • الإطار: " + MarketScreenMetadataStore.timeframe(this) +
+            " • المتبقي لافتتاح الشمعة: " +
             String.format(Locale.US, "%02d:%02d", untilBoundaryMillis / 60_000L, (untilBoundaryMillis / 1_000L) % 60L) +
-            " • قفل الإشارة عند 00:05"
+            " • قفل الإشارة عند 00:05" +
+            "\nالتعرف التلقائي: " + MarketScreenMetadataStore.status(this)
         reasonText?.text = decision.reason +
             "\nتوافق الشروط " + decision.strengthScore + "/100 — ليس احتمال ربح." +
             "\nهذا القرار ثابت طوال الصفقة؛ يجمع التطبيق الأدلة خلال آخر 30 ثانية ويقفلها عند 5 ثوانٍ وفق مرجع ساعة الهاتف، وليس مزامنة مؤكدة مع ساعة Quotex."
@@ -777,6 +937,10 @@ class ScreenAnalyzerService : Service() {
         cachedPairModel = null
         cachedPairModelPair = ""
         lastPairModelRefreshAt = 0L
+        metadataRecognizer?.close()
+        metadataRecognizer = null
+        metadataScanInFlight = false
+        lastMetadataScanAt = 0L
         hideOverlay()
 
         if (removeNotification) {
