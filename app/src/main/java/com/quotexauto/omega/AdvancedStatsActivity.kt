@@ -55,6 +55,7 @@ class AdvancedStatsActivity : ComponentActivity() {
             var message by remember { mutableStateOf("كل إشارة جديدة ستُسجل تحت الزوج المختار هنا.") }
             var importedHistory by remember { mutableStateOf<OhlcHistory?>(null) }
             var importedBacktest by remember { mutableStateOf<HistoricalBacktestResult?>(null) }
+            var pairWalkForward by remember { mutableStateOf(PairBacktestStore.readAll(this@AdvancedStatsActivity)) }
             var historyMessage by remember { mutableStateOf("استورد CSV يحتوي على Time,Open,High,Low,Close لتشغيل اختبار حتى 5,000 شمعة.") }
 
             val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -77,8 +78,10 @@ class AdvancedStatsActivity : ComponentActivity() {
                             val tested = withContext(Dispatchers.Default) {
                                 HistoricalBacktester.evaluateImported(parsed)
                             }
+                            PairBacktestStore.save(this@AdvancedStatsActivity, tested)
                             importedHistory = parsed
                             importedBacktest = tested
+                            pairWalkForward = PairBacktestStore.readAll(this@AdvancedStatsActivity)
                             historyMessage = "تم استيراد " + parsed.bars.size + " شمعة للزوج " + parsed.asset + "، وانتهى اختبار Walk-Forward."
                         } catch (error: Exception) {
                             historyMessage = error.message ?: "فشل استيراد ملف OHLC."
@@ -94,6 +97,8 @@ class AdvancedStatsActivity : ComponentActivity() {
                     importedBacktest = withContext(Dispatchers.Default) {
                         HistoricalBacktester.evaluateImported(savedHistory)
                     }
+                    importedBacktest?.let { PairBacktestStore.save(this@AdvancedStatsActivity, it) }
+                    pairWalkForward = PairBacktestStore.readAll(this@AdvancedStatsActivity)
                     historyMessage = "تم تحميل مجموعة OHLC المحلية المحفوظة للزوج " + savedHistory.asset + "."
                 }
                 while (true) {
@@ -141,6 +146,26 @@ class AdvancedStatsActivity : ComponentActivity() {
                                 }
                             }
                             Text("الملف يُقرأ محلياً فقط. تحقق من مصدره، والزوج، والإطار الزمني، والمنطقة الزمنية قبل الاعتماد على نتائجه. لا يوجد اتصال مباشر ببيانات Quotex.", color = Color(0xFFFFC56B), fontSize = 10.sp)
+                        }
+
+                        StatsCard("PAIR WALK-FORWARD HISTORY • نتائج كل زوج") {
+                            if (pairWalkForward.isEmpty()) {
+                                Text("لم تُسجل اختبارات OHLC مستقلة حسب الزوج بعد.", color = Color.LightGray, fontSize = 12.sp)
+                            } else {
+                                pairWalkForward.forEach { row ->
+                                    val rate = row.accuracyPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—"
+                                    val cover = row.coveragePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—"
+                                    Text(
+                                        row.asset + " · " + row.historyCandles + " شمعة · " +
+                                            row.folds + " طيات · نجاح " + row.wins + " / خطأ " + row.losses,
+                                        color = Color.White,
+                                        fontSize = 11.sp
+                                    )
+                                    MetricRow("دقة " + row.asset, rate)
+                                    MetricRow("تغطية " + row.asset, cover)
+                                }
+                            }
+                            Text("كل صف يمثل ملف OHLC مستورداً لزوج محدد. لا تُخلط نتائج زوج مع زوج آخر، ولا تُحسب النتائج غير المختبرة على أنها نجاح.", color = Color.LightGray, fontSize = 10.sp)
                         }
 
                         StatsCard("LIVE MARKET CONTEXT • حالة السوق الحالية") {
