@@ -32,7 +32,7 @@ object TinyCausalTcn {
     private val inputChannels = intArrayOf(INPUT_CHANNELS, CHANNELS, CHANNELS)
     const val WEIGHT_COUNT = 64 + 128 + 128
     const val BIAS_COUNT = 24
-    private const val EPOCHS = 55
+    private const val EPOCHS = 24
     private const val LEARNING_RATE = 0.012
 
     private data class ForwardPass(
@@ -64,7 +64,7 @@ object TinyCausalTcn {
             // ordering while keeping reproducible models and low allocation cost.
             val offset = (epoch * 17) % samples.size
             for (position in samples.indices) {
-                val sample = samples[(position * 37 + offset) % samples.size]
+                val sample = samples[(position + offset) % samples.size]
                 val pass = forward(sample.features.sequence, weights, biases, headWeights, headBias)
                 val target = if (sample.label > 0) 1.0 else 0.0
                 val outputError = pass.probability - target
