@@ -47,7 +47,7 @@ object PaperOutcomeEvaluator {
  */
 object PaperSignalJournal {
     private const val DB_NAME = "q_lens_paper_journal.db"
-    private const val DB_VERSION = 4
+    private const val DB_VERSION = 5
     private const val TABLE = "paper_signals"
     private const val SETTINGS = "q_lens_journal_settings"
 
@@ -73,7 +73,10 @@ object PaperSignalJournal {
         val trend: Double,
         val momentum: Double,
         val priceAction: Double,
-        val secondary: Double
+        val secondary: Double,
+        val pair: String,
+        val mlFeatures: String,
+        val mlProbabilityUp: Double
     )
 
     @Synchronized
@@ -86,9 +89,12 @@ object PaperSignalJournal {
         targetIntervalId: Long = Long.MIN_VALUE,
         entryValue: Double? = null,
         expiresAt: Long = now + 60_000L,
-        displayNow: Long = System.currentTimeMillis()
+        displayNow: Long = System.currentTimeMillis(),
+        closedCandles: List<VisualCandle> = emptyList()
     ) {
         if (closedCloses.size < 2) return
+        val selectedPair = activePair(context.applicationContext)
+        val mlFeatureJson = PairMlFeatureExtractor.extract(closedCandles)?.encode().orEmpty()
         val latestValue = closedCloses.last()
         val key = candleKey(closedCloses)
         val helper = JournalDb(context.applicationContext)
@@ -98,9 +104,10 @@ object PaperSignalJournal {
         try {
             val pending = db.rawQuery(
                 "SELECT id, direction, entry_value, entry_key, expires_at, " +
-                    "trend_feature, momentum_feature, price_feature, secondary_feature " +
-                    "FROM $TABLE WHERE status='PENDING'",
-                null
+                    "trend_feature, momentum_feature, price_feature, secondary_feature, " +
+                    "pair, ml_features, ml_probability_up FROM $TABLE " +
+                    "WHERE status='PENDING' AND pair=?",
+                arrayOf(selectedPair)
             )
             val records = mutableListOf<PendingRecord>()
             pending.use {
@@ -115,7 +122,10 @@ object PaperSignalJournal {
                             trend = it.getDouble(5),
                             momentum = it.getDouble(6),
                             priceAction = it.getDouble(7),
-                            secondary = it.getDouble(8)
+                            secondary = it.getDouble(8),
+                            pair = it.getString(9) ?: selectedPair,
+                            mlFeatures = it.getString(10) ?: "",
+                            mlProbabilityUp = it.getDouble(11)
                         )
                     )
                 }
@@ -142,7 +152,7 @@ object PaperSignalJournal {
                 val signalKey = "$key:$target"
                 val values = ContentValues().apply {
                     put("source_key", signalKey)
-                    put("pair", activePair(context.applicationContext))
+                    put("pair", selectedPair)
                     put("entry_key", key)
                     put("target_interval", target)
                     put("expires_at", expiresAt)
@@ -155,6 +165,8 @@ object PaperSignalJournal {
                     put("momentum_feature", decision.momentumFeature)
                     put("price_feature", decision.priceActionFeature)
                     put("secondary_feature", decision.secondaryFeature)
+                    put("ml_features", mlFeatureJson)
+                    put("ml_probability_up", decision.modelPrediction?.probabilityUp ?: -1.0)
                     put("status", "PENDING")
                 }
                 db.insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_IGNORE)
@@ -180,7 +192,18 @@ object PaperSignalJournal {
                     record.priceAction,
                     record.secondary,
                     outcome,
-                    record.direction
+                    record.direction,
+                    record.pair
+                )
+            }
+            if (record.mlFeatures.isNotBlank()) {
+                PairLearningRepository.recordMaturedOutcome(
+                    context.applicationContext,
+                    record.pair,
+                    record.mlFeatures,
+                    outcome,
+                    record.mlProbabilityUp,
+                    displayNow
                 )
             }
         }
@@ -298,7 +321,10 @@ object PaperSignalJournal {
             }
 
             val decisive = wins + losses
-            val trainer = OnlineStrategyTrainer.read(context.applicationContext)
+            val trainer = OnlineStrategyTrainer.read(
+                context.applicationContext,
+                activePair(context.applicationContext)
+            )
             return PaperJournalSummary(
                 total = total,
                 resolved = resolved,
@@ -347,6 +373,8 @@ object PaperSignalJournal {
                     "momentum_feature REAL NOT NULL DEFAULT 0," +
                     "price_feature REAL NOT NULL DEFAULT 0," +
                     "secondary_feature REAL NOT NULL DEFAULT 0," +
+                    "ml_features TEXT NOT NULL DEFAULT ''," +
+                    "ml_probability_up REAL NOT NULL DEFAULT -1," +
                     "status TEXT NOT NULL," +
                     "outcome TEXT," +
                     "exit_value REAL," +
@@ -354,6 +382,7 @@ object PaperSignalJournal {
             )
             db.execSQL("CREATE INDEX idx_paper_status ON $TABLE(status)")
             db.execSQL("CREATE INDEX idx_paper_interval ON $TABLE(target_interval)")
+            db.execSQL("CREATE INDEX idx_paper_pair_status ON $TABLE(pair,status)")
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -377,6 +406,11 @@ object PaperSignalJournal {
             }
             if (oldVersion < 4) {
                 db.execSQL("ALTER TABLE $TABLE ADD COLUMN pair TEXT NOT NULL DEFAULT 'غير محدد'")
+            }
+            if (oldVersion < 5) {
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN ml_features TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN ml_probability_up REAL NOT NULL DEFAULT -1")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_paper_pair_status ON $TABLE(pair,status)")
             }
         }
     }
