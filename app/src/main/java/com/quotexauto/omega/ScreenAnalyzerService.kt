@@ -71,6 +71,7 @@ class ScreenAnalyzerService : Service() {
     private var cachedPairModelPair = ""
     private var cachedPairModel: PairModelSnapshot? = null
     private var lastPairModelRefreshAt = 0L
+    private var lastArchivedScreenMinuteKey = ""
     private var metadataRecognizer: TextRecognizer? = null
     @Volatile private var metadataScanInFlight = false
     private var lastMetadataScanAt = 0L
@@ -283,6 +284,7 @@ class ScreenAnalyzerService : Service() {
         analyzedFrameNumber = 0L
         lastBacktestSignature = ""
         cachedBacktest = HistoricalBacktestResult()
+        lastArchivedScreenMinuteKey = ""
         lastMetadataScanAt = 0L
         metadataScanInFlight = false
         pairCandidate = ""
@@ -361,6 +363,29 @@ class ScreenAnalyzerService : Service() {
                         visionResult.closedCandles.size
                     )
                     visionResult.copy(decision = blocked, preCloseDecision = blocked)
+                }
+                if (activeTimeframe == "M1") {
+                    val latestClosed = rawAnalysis.closedCandles.lastOrNull()
+                    if (latestClosed != null) {
+                        // This minute boundary is estimated from Android's clock.
+                        // Values remain SCREEN_RELATIVE and are not used as broker prices.
+                        val estimatedOpenTime = Math.floorDiv(now, 60_000L) * 60_000L - 60_000L
+                        val archiveKey = activePair + "|" + estimatedOpenTime
+                        if (archiveKey != lastArchivedScreenMinuteKey) {
+                            runCatching {
+                                PairLearningRepository.recordScreenClosedCandle(
+                                    this@ScreenAnalyzerService,
+                                    activePair,
+                                    "M1",
+                                    estimatedOpenTime,
+                                    latestClosed
+                                )
+                            }
+                            lastArchivedScreenMinuteKey = archiveKey
+                        }
+                    }
+                } else {
+                    lastArchivedScreenMinuteKey = ""
                 }
                 val regimeTransition = if (rawAnalysis.closedCandles.size >= 24) {
                     marketRegimeTracker.observe(rawAnalysis.decision.marketRegime)
