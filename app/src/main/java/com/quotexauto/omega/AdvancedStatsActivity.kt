@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -57,6 +58,13 @@ class AdvancedStatsActivity : ComponentActivity() {
             var importedBacktest by remember { mutableStateOf<HistoricalBacktestResult?>(null) }
             var pairWalkForward by remember { mutableStateOf(PairBacktestStore.readAll(this@AdvancedStatsActivity)) }
             var historyMessage by remember { mutableStateOf("استورد CSV يحتوي على Time,Open,High,Low,Close؛ يلزم 60 شمعة على الأقل ويمكن اختبار حتى 5,000.") }
+            var feedApiKey by remember { mutableStateOf("") }
+            var feedKeySaved by remember { mutableStateOf(FeedApiKeyVault.read(this@AdvancedStatsActivity) != null) }
+            var feedMessage by remember { mutableStateOf("مصدر اختياري مستقل لبيانات الشموع؛ لا يمثل واجهة Quotex الرسمية.") }
+            var feedResult by remember { mutableStateOf<MarketFeedResult?>(null) }
+            var feedComparison by remember { mutableStateOf<MarketFeedComparison?>(null) }
+            var modelReport by remember { mutableStateOf<PairModelTrainingReport?>(null) }
+            var feedLoading by remember { mutableStateOf(false) }
 
             val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {
@@ -80,11 +88,17 @@ class AdvancedStatsActivity : ComponentActivity() {
                             val tested = withContext(Dispatchers.Default) {
                                 HistoricalBacktester.evaluateImported(parsed)
                             }
+                            val fitted = withContext(Dispatchers.Default) {
+                                PairLearningRepository.importHistory(this@AdvancedStatsActivity, parsed)
+                            }
                             PairBacktestStore.save(this@AdvancedStatsActivity, tested)
                             importedHistory = parsed
                             importedBacktest = tested
+                            modelReport = fitted
                             pairWalkForward = PairBacktestStore.readAll(this@AdvancedStatsActivity)
-                            historyMessage = "تم استيراد " + parsed.bars.size + " شمعة للزوج " + parsed.asset + "، وانتهى اختبار Walk-Forward."
+                            historyMessage = "تم استيراد " + parsed.bars.size + " شمعة للزوج " + parsed.asset +
+                                "؛ Walk-Forward: " + (tested.accuracyPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "غير كافٍ") +
+                                "؛ اعتماد نموذج ML: " + if (fitted.approved) "اجتاز" else "لم يجتز"
                         } catch (error: Exception) {
                             historyMessage = error.message ?: "فشل استيراد ملف OHLC."
                         }
@@ -124,7 +138,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Q-LENS 5.0 • PERFORMANCE CENTER", color = accent, fontSize = 21.sp)
+                        Text("Q-LENS 5.1 • ML + MARKET ENGINE", color = accent, fontSize = 21.sp)
                         Text("إحصاءات محلية من سجل الإشارات الورقية المحسومة، وليست نتائج تنفيذ حقيقية لدى الوسيط.", color = Color.LightGray, fontSize = 11.sp)
 
                         StatsCard("TRUSTED OHLC IMPORT • اختبار آلاف الشموع") {
@@ -149,7 +163,120 @@ class AdvancedStatsActivity : ComponentActivity() {
                                     MetricRow("صحيحة / خاطئة / متعادلة / فائتة", result.wins.toString() + " / " + result.losses + " / " + result.draws + " / " + result.missed)
                                 }
                             }
-                            Text("الملف يُقرأ محلياً فقط. تحقق من مصدره، والزوج، والإطار الزمني، والمنطقة الزمنية قبل الاعتماد على نتائجه. لا يوجد اتصال مباشر ببيانات Quotex.", color = Color(0xFFFFC56B), fontSize = 10.sp)
+                            modelReport?.let { report ->
+                                MetricRow("عينات تدريب النموذج", report.trainingSamples.toString())
+                                MetricRow("عينات التحقق/الاختبار", report.holdoutSamples.toString())
+                                MetricRow("دقة النموذج الاتجاهية", report.accuracyPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—")
+                                MetricRow("خطأ LogLoss", report.logLoss?.let { String.format(Locale.US, "%.4f", it) } ?: "—")
+                                MetricRow("حالة الاعتماد المستقل", if (report.approved) "APPROVED" else "NOT APPROVED")
+                                Text(report.message, color = if (report.approved) accent else Color(0xFFFFC56B), fontSize = 11.sp)
+                            }
+                            Text("الملف يُقرأ محلياً فقط. تحقق من مصدره، والزوج، والإطار الزمني، والمنطقة الزمنية قبل الاعتماد على نتائجه.", color = Color(0xFFFFC56B), fontSize = 10.sp)
+                        }
+
+                        StatsCard("OTCFEED • OPTIONAL QUOTEX CANDLE DATA") {
+                            Text(
+                                "يحفظ مفتاح API مشفراً باستخدام Android Keystore. لا تشارك المفتاح أو ملف التطبيق على جهاز غير موثوق.",
+                                color = Color.LightGray, fontSize = 10.sp
+                            )
+                            OutlinedTextField(
+                                value = feedApiKey,
+                                onValueChange = { feedApiKey = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("OTCFeed API key") },
+                                placeholder = { Text("otcf_...") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    try {
+                                        FeedApiKeyVault.save(this@AdvancedStatsActivity, feedApiKey)
+                                        feedApiKey = ""
+                                        feedKeySaved = true
+                                        feedMessage = "تم حفظ المفتاح محلياً مشفراً."
+                                    } catch (error: Exception) {
+                                        feedMessage = error.message ?: "تعذر حفظ المفتاح."
+                                    }
+                                }, enabled = feedApiKey.isNotBlank()) { Text("حفظ المفتاح") }
+                                Button(onClick = {
+                                    FeedApiKeyVault.clear(this@AdvancedStatsActivity)
+                                    feedApiKey = ""
+                                    feedKeySaved = false
+                                    feedMessage = "تم حذف المفتاح المحفوظ من هذا الجهاز."
+                                }) { Text("حذف المفتاح") }
+                            }
+                            MetricRow("حالة المفتاح", if (feedKeySaved) "محفوظ" else "غير محفوظ")
+                            Button(
+                                onClick = {
+                                    lifecycleScope.launch {
+                                        feedLoading = true
+                                        feedMessage = "جارٍ طلب الشموع من المزود الخارجي..."
+                                        try {
+                                            val selectedPair = PaperSignalJournal.setActivePair(
+                                                this@AdvancedStatsActivity,
+                                                pairInput.ifBlank { PaperSignalJournal.activePair(this@AdvancedStatsActivity) }
+                                            )
+                                            pairInput = selectedPair
+                                            val result = withContext(Dispatchers.IO) {
+                                                OtcFeedClient.fetchCandles(this@AdvancedStatsActivity, selectedPair, "M1", 5_000)
+                                            }
+                                            val previous = withContext(Dispatchers.IO) {
+                                                OhlcHistoryStore.load(this@AdvancedStatsActivity, selectedPair)
+                                            }
+                                            val comparison = MarketFeedQuality.compare(previous, result.history)
+                                            val csv = MarketFeedQuality.toCsv(result.history)
+                                            withContext(Dispatchers.IO) {
+                                                OhlcHistoryStore.save(this@AdvancedStatsActivity, csv, result.history)
+                                            }
+                                            val tested = withContext(Dispatchers.Default) {
+                                                HistoricalBacktester.evaluateImported(result.history)
+                                            }
+                                            val fitted = withContext(Dispatchers.Default) {
+                                                PairLearningRepository.importHistory(this@AdvancedStatsActivity, result.history)
+                                            }
+                                            withContext(Dispatchers.IO) {
+                                                PairBacktestStore.save(this@AdvancedStatsActivity, tested)
+                                            }
+                                            feedResult = result
+                                            feedComparison = comparison
+                                            importedHistory = result.history
+                                            importedBacktest = tested
+                                            modelReport = fitted
+                                            pairWalkForward = PairBacktestStore.readAll(this@AdvancedStatsActivity)
+                                            feedMessage = "وصلت بيانات " + result.history.asset + "؛ حداثة " +
+                                                result.freshness + "؛ عمر آخر شمعة " + result.ageSeconds + " ثانية."
+                                        } catch (error: Exception) {
+                                            feedMessage = error.message ?: "فشل جلب بيانات المصدر."
+                                        } finally {
+                                            feedLoading = false
+                                        }
+                                    }
+                                },
+                                enabled = feedKeySaved && !feedLoading && pairInput.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (feedLoading) "FETCHING..." else "FETCH M1 HISTORY • 5000 MAX") }
+                            Text(feedMessage, color = Color.White, fontSize = 11.sp)
+                            feedResult?.let { result ->
+                                MetricRow("مزود البيانات", result.source)
+                                MetricRow("حالة آخر شمعة", result.freshness)
+                                MetricRow("عمر آخر شمعة مغلقة", result.ageSeconds.toString() + " sec")
+                                MetricRow("زمن الطلب", result.requestLatencyMillis.toString() + " ms")
+                                MetricRow("انحراف وقت HTTP Date", result.serverClockOffsetMillis?.let { it.toString() + " ms" } ?: "غير متاح")
+                                MetricRow("الطلبات اليومية المتبقية", result.dailyRequestsRemaining?.toString() ?: "غير معلن")
+                                MetricRow("فجوات M1", result.missingIntervals.toString())
+                                MetricRow("الشموع المستلمة", result.history.bars.size.toString())
+                            }
+                            feedComparison?.let { comparison ->
+                                MetricRow("شموع متطابقة زمنياً للمقارنة", comparison.matchedCandles.toString())
+                                MetricRow("متوسط اختلاف الإغلاق", comparison.meanDifferencePercent?.let { String.format(Locale.US, "%.4f%%", it) } ?: "—")
+                                MetricRow("أقصى اختلاف للإغلاق", comparison.maxDifferencePercent?.let { String.format(Locale.US, "%.4f%%", it) } ?: "—")
+                                Text(comparison.assessment, color = Color(0xFFFFC56B), fontSize = 10.sp)
+                            }
+                            Text(
+                                "المصدر طرف ثالث وليس Quotex. الحد المجاني المعلن محدود بعدد أزواج وطلبات وتاريخ؛ الجلب يدوي ولا يُستخدم كتغذية موثوقة لتنفيذ صفقة. لا تخلط سعره مع السعر المعروض في منصة الوسيط.",
+                                color = Color(0xFFFFC56B), fontSize = 10.sp
+                            )
                         }
 
                         StatsCard("PAIR WALK-FORWARD HISTORY • نتائج كل زوج") {
