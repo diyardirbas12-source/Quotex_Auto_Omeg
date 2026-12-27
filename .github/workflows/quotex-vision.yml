@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - quotex-vision-indicators
+      - q-lens-v6-ml-market-engine
   workflow_dispatch:
 permissions:
   contents: read
