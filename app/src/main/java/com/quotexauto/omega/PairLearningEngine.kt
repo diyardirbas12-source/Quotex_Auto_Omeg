@@ -267,28 +267,41 @@ object PairLearningEngine {
                 it.features.technical.size != PairMlFeatureExtractor.TECHNICAL_SIZE ||
                     it.features.sequence.size != PairMlFeatureExtractor.SEQUENCE_SIZE
             }) return null
-        val split = (samples.size * 0.80).toInt().coerceIn(150, samples.size - MIN_VALIDATION_SAMPLES)
-        val train = samples.take(split)
-        val validation = samples.drop(split)
-        if (validation.size < MIN_VALIDATION_SAMPLES) return null
+        val trainEnd = (samples.size * 0.70).toInt().coerceAtLeast(150)
+        val calibrationEnd = (samples.size * 0.85).toInt()
+        val train = samples.take(trainEnd)
+        val calibration = samples.subList(trainEnd, calibrationEnd)
+        val validation = samples.drop(calibrationEnd)
+        if (calibration.size < MIN_VALIDATION_SAMPLES ||
+            validation.size < MIN_VALIDATION_SAMPLES) return null
 
         val positives = train.count { it.label > 0 }
         val prevalence = (positives.toDouble() / train.size).coerceIn(0.02, 0.98)
         val baseLogit = logit(prevalence)
         val tree = fitBoostedStumps(train, baseLogit)
         val sequence = fitSequenceModel(train)
-        val rawValidation = validation.map { sample ->
+
+        // Fit Platt calibration only on a separate chronological calibration slice.
+        val rawCalibration = calibration.map { sample ->
             rawProbability(sample.features, baseLogit, tree, sequence.first, sequence.second)
         }
+        val calibrationLabels = calibration.map { if (it.label > 0) 1.0 else 0.0 }
+        val calibrator = fitCalibration(rawCalibration, calibrationLabels)
+
+        // This later slice is not used for fitting weights or the calibrator.
+        val calibrated = validation.map { sample ->
+            val raw = rawProbability(sample.features, baseLogit, tree, sequence.first, sequence.second)
+            calibrate(raw, calibrator.first, calibrator.second)
+        }
         val labels = validation.map { if (it.label > 0) 1.0 else 0.0 }
-        val calibrator = fitCalibration(rawValidation, labels)
-        val calibrated = rawValidation.map { calibrate(it, calibrator.first, calibrator.second) }
         val modelLogLoss = logLoss(calibrated, labels)
         val modelBrier = brier(calibrated, labels)
         val modelAccuracy = accuracy(calibrated, labels)
+        val baselineAccuracy = max(labels.count { it >= 0.5 }, labels.count { it < 0.5 }).toDouble() / labels.size
         val baselineLogLoss = logLoss(List(validation.size) { prevalence }, labels)
         val approved = validation.size >= MIN_VALIDATION_SAMPLES &&
-            modelLogLoss < baselineLogLoss * 0.985 && modelAccuracy >= 0.50
+            modelLogLoss < baselineLogLoss * 0.985 &&
+            modelAccuracy >= max(0.50, baselineAccuracy - 0.03)
 
         return PairModelSnapshot(
             pair = pair, baseLogit = baseLogit, stumps = tree,
