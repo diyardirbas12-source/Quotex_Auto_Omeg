@@ -746,12 +746,24 @@ class ScreenAnalyzerService : Service() {
     private fun visualFingerprint(bitmap: Bitmap): Long {
         if (bitmap.width <= 0 || bitmap.height <= 0) return 0L
         var hash = -3750763034362895579L
-        // Sparse full-screen sampling keeps this check cheap on mid-range phones.
-        for (row in 0..10) {
-            val y = ((row + 0.5) * bitmap.height / 11.0).toInt().coerceIn(0, bitmap.height - 1)
-            for (column in 0..14) {
-                val x = ((column + 0.5) * bitmap.width / 15.0).toInt().coerceIn(0, bitmap.width - 1)
-                hash = (hash xor (bitmap.getPixel(x, y).toLong() and 0x00FFFFFFL)) * 1099511628211L
+        // Sample the chart body, not the clock/status/toolbars. RGB555 quantization
+        // tolerates harmless anti-aliasing noise while still detecting candle movement.
+        val left = (bitmap.width * 0.08f).toInt()
+        val right = (bitmap.width * 0.94f).toInt().coerceAtLeast(left + 1)
+        val top = (bitmap.height * 0.14f).toInt()
+        val bottom = (bitmap.height * 0.74f).toInt().coerceAtLeast(top + 1)
+        for (row in 0 until 9) {
+            val y = (top + (row + 0.5) * (bottom - top) / 9.0)
+                .toInt().coerceIn(0, bitmap.height - 1)
+            for (column in 0 until 13) {
+                val x = (left + (column + 0.5) * (right - left) / 13.0)
+                    .toInt().coerceIn(0, bitmap.width - 1)
+                val color = bitmap.getPixel(x, y)
+                val red = (color shr 19) and 0x1F
+                val green = (color shr 11) and 0x1F
+                val blue = (color shr 3) and 0x1F
+                val quantized = (red shl 10) or (green shl 5) or blue
+                hash = (hash xor quantized.toLong()) * 1099511628211L
             }
         }
         hash = (hash xor bitmap.width.toLong()) * 1099511628211L
