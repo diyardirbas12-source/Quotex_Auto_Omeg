@@ -119,7 +119,7 @@ object OtcFeedClient {
         val tf = apiTimeframe(timeframe)
         val safeLimit = limit.coerceIn(60, 5_000)
         val query = "symbol=" + encode(symbol) + "&tf=" + encode(tf) +
-            "&limit=" + safeLimit + "&broker=quotex"
+            "&limit=" + safeLimit
         val connection = (URL("https://otcfeed.com/v1/candles?$query").openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10_000
