@@ -51,13 +51,11 @@ class AdvancedMarketAnalyticsTest {
         }
 
         val context = AdvancedMarketAnalytics.evaluate(bars)
-        val support = context.support
-        val resistance = context.resistance
+        val support = context.support ?: error("No support zone was detected")
+        val resistance = context.resistance ?: error("No resistance zone was detected")
 
-        assertTrue(support != null)
-        assertTrue(resistance != null)
-        assertTrue(support!!.touches >= 2)
-        assertTrue(resistance!!.touches >= 2)
+        assertTrue(support.touches >= 2)
+        assertTrue(resistance.touches >= 2)
         assertTrue(support.lowerBound < support.price)
         assertTrue(support.upperBound > support.price)
         assertTrue(resistance.lowerBound < resistance.price)
