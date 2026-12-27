@@ -429,6 +429,11 @@ object ChartVisionAnalyzer {
         }
     }
 
+    @Synchronized
+    fun resetTracking() {
+        candleTracker.reset()
+    }
+
     internal fun candleColorKind(color: Int): Int {
         val r = (color shr 16) and 0xFF
         val g = (color shr 8) and 0xFF
