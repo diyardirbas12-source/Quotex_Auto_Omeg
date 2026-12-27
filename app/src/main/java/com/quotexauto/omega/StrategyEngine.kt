@@ -162,6 +162,7 @@ object StrategyEngine {
         // Independent fourth strategy family: trend, momentum, breakout and
         // support/resistance. The analytics receives only the closed prefix.
         val marketContext = AdvancedMarketAnalytics.evaluate(candles)
+        val structure = MarketStructure.evaluate(candles)
         val marketSigned = when (marketContext.fusedDirection) {
             "UP" -> marketContext.fusedStrength
             "DOWN" -> -marketContext.fusedStrength
@@ -177,7 +178,7 @@ object StrategyEngine {
             safeWeights.momentum * momentumGroup +
             safeWeights.priceAction * priceActionGroup +
             safeWeights.secondary * secondarySigned
-        val fusedCombined = (coreCombined * 0.86 + marketSigned * 0.14).coerceIn(-1.0, 1.0)
+        val fusedCombined = (coreCombined * 0.80 + marketSigned * 0.14 + structure.score * 0.06).coerceIn(-1.0, 1.0)
         val combined = fusedCombined
 
         val baseDirection = when {
@@ -275,6 +276,7 @@ object StrategyEngine {
         if (!priceActionAligned) warnings.add("شمعة السعر الأخيرة لا تقدم تأكيدًا كافيًا")
         if (metrics.adx == null) warnings.add("ADX لم يكتمل بعد؛ استُخدم تقدير DI أولي")
         if (marketContext.falseBreakout != null) warnings.add(marketContext.falseBreakout)
+        warnings.add("البنية: " + structure.regime + "؛ " + listOfNotNull(structure.event, structure.sweep, structure.fvg, structure.zone, if (structure.momentumWeak) "ضعف الزخم" else null).joinToString("، "))
         if (marketContext.regime.isNotBlank()) warnings.add("حالة السوق: " + marketContext.regime)
         if (closes.size < 20) warnings.add("العينة قصيرة جدًا؛ خُفضت درجة التأكيد")
         else if (closes.size < 34) warnings.add("عدد الشموع لا يكفي لتأكيد EMA34 وEMA50؛ خُفضت الدرجة")
@@ -314,7 +316,7 @@ object StrategyEngine {
             resistanceZoneLow = marketContext.resistance?.lowerBound,
             resistanceZoneHigh = marketContext.resistance?.upperBound,
             falseBreakout = marketContext.falseBreakout,
-            strategyConsensus = marketContext.voteSummary,
+            strategyConsensus = marketContext.voteSummary + " | " + (structure.event ?: structure.regime),
             volatilityRatio = marketContext.volatilityRatio
         )
     }
