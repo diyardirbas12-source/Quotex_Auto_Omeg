@@ -34,7 +34,7 @@ class HistoricalBacktesterTest {
         assertEquals(1_200, result.historyCandles)
         assertEquals(840, result.holdoutStart)
         assertEquals(360, result.holdoutSamples)
-        assertTrue(result.folds in 1..HistoricalBacktester.Companion.TARGET_FOLDS)
+        assertTrue(result.folds in 1..HistoricalBacktestResult.TARGET_FOLDS)
     }
 
     @Test
