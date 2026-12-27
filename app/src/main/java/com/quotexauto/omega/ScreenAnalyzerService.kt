@@ -441,6 +441,8 @@ class ScreenAnalyzerService : Service() {
                 if (intervalId != activeIntervalId) {
                     activeIntervalId = intervalId
                     consensusGate.reset()
+                    lastStrongQualificationStatus =
+                        "بدأت دقيقة جديدة؛ يواصل فحص الاتجاهات ولا يصدر إشارة إلا عند ظهور إعداد قوي."
                     // Keep the signal already prepared for this minute. If no fresh
                     // signal was locked for this interval, fail visibly instead of
                     // carrying an expired direction forward.
@@ -993,7 +995,8 @@ class ScreenAnalyzerService : Service() {
             "\nمؤشر مخاطر الاستخراج: " + quality.visionRiskPercent + "/100 (ليس خطأً مرجعياً مقاساً)." +
             "\nأسباب الترجيح: " + quality.reasons.joinToString("؛ ") +
             "\nحالة الإطار: " + diag.visualFreezeFrames + " إطارات متطابقة متتابعة؛ الشموع المرفوضة هندسياً: " + diag.rejectedCandles +
-            "\nهذا القرار ثابت طوال الصفقة؛ يجمع التطبيق الأدلة خلال آخر 30 ثانية ويقفلها عند 5 ثوانٍ وفق مرجع ساعة الهاتف، وليس مزامنة مؤكدة مع ساعة Quotex."
+            "\nحالة البحث: " + lastStrongQualificationStatus +
+            "\nلا يصدر التطبيق إشارة إلا بعد توافق 5/7 قراءات واجتياز شروط القوة والرؤية؛ قد ينتظر عدة دقائق أو أكثر. التوقيت مقدّر بساعة الهاتف لا بساعة خادم Quotex."
         showOverlay()
     }
 
