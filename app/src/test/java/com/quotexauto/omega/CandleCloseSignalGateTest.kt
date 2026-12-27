@@ -7,18 +7,18 @@ import org.junit.Test
 
 class CandleCloseSignalGateTest {
     @Test
-    fun collectsForTwentySecondsAndFinalizesTenSecondsBeforeBoundary() {
+    fun collectsForThirtySecondsAndFinalizesFiveSecondsBeforeBoundary() {
         val gate = CandleCloseSignalGate()
-        assertFalse(gate.isInPublishWindow(39_999L))
-        assertTrue(gate.isInPublishWindow(40_000L))
-        assertTrue(gate.isInPublishWindow(49_999L))
+        assertFalse(gate.isInPublishWindow(29_999L))
+        assertTrue(gate.isInPublishWindow(30_000L))
+        assertTrue(gate.isInPublishWindow(54_999L))
         assertTrue(gate.isInPublishWindow(58_500L))
         assertTrue(gate.isInPublishWindow(59_999L))
         assertFalse(gate.isInPublishWindow(60_000L))
         assertTrue(gate.isInPublishWindow(100_000L))
 
         assertFalse(gate.isFinalizationTime(49_999L))
-        assertTrue(gate.isFinalizationTime(50_000L))
+        assertTrue(gate.isFinalizationTime(57_000L))
         assertTrue(gate.isFinalizationTime(59_999L))
     }
 
@@ -26,7 +26,7 @@ class CandleCloseSignalGateTest {
     fun allowsConsensusToBeCollectedAcrossSeveralFrames() {
         val gate = CandleCloseSignalGate()
         assertTrue(gate.isInPublishWindow(50_000L))
-        assertTrue(gate.isInPublishWindow(52_000L))
+        assertTrue(gate.isInPublishWindow(56_000L))
         assertTrue(gate.isInPublishWindow(55_000L))
         assertTrue(gate.isInPublishWindow(58_000L))
     }
@@ -34,9 +34,9 @@ class CandleCloseSignalGateTest {
     @Test
     fun finalizationStartsExactlyWhenTenSecondsRemain() {
         val gate = CandleCloseSignalGate()
-        assertFalse(gate.isFinalizationTime(49_999L))
-        assertTrue(gate.isFinalizationTime(50_000L))
-        assertTrue(gate.isFinalizationTime(52_501L))
+        assertFalse(gate.isFinalizationTime(54_999L))
+        assertTrue(gate.isFinalizationTime(55_000L))
+        assertTrue(gate.isFinalizationTime(57_501L))
         assertTrue(gate.isFinalizationTime(59_999L))
         assertFalse(gate.isFinalizationTime(60_000L))
     }
@@ -52,8 +52,8 @@ class CandleCloseSignalGateTest {
     @Test
     fun remainingTimeIsExactForMinuteWindow() {
         val gate = CandleCloseSignalGate()
-        assertEquals(20_000L, gate.remainingMillis(40_000L))
-        assertEquals(10_000L, gate.remainingMillis(50_000L))
+        assertEquals(30_000L, gate.remainingMillis(30_000L))
+        assertEquals(5_000L, gate.remainingMillis(55_000L))
         assertEquals(1L, gate.remainingMillis(59_999L))
         assertEquals(60_000L, gate.remainingMillis(60_000L))
     }
