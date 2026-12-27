@@ -22,11 +22,39 @@ data class OhlcHistory(
     val timeframe: String,
     val bars: List<OhlcBar>,
     val importedAtMillis: Long = System.currentTimeMillis()
-)
+) {
+    val expectedIntervalMillis: Long?
+        get() = OhlcCsvImporter.expectedIntervalMillis(timeframe)
+
+    /** Number of adjacent rows that are not approximately one timeframe apart. */
+    val missingIntervalCount: Int
+        get() {
+            val expected = expectedIntervalMillis ?: return 0
+            return bars.zipWithNext().count { (previous, next) ->
+                val delta = next.timestampMillis - previous.timestampMillis
+                delta < expected * 0.5 || delta > expected * 1.5
+            }
+        }
+}
 
 object OhlcCsvImporter {
     const val MAX_BARS = 10_000
     const val MIN_BARS = 60
+
+    fun expectedIntervalMillis(timeframe: String): Long? =
+        when (timeframe.trim().uppercase(Locale.ROOT)) {
+            "M1" -> 60_000L
+            "M2" -> 120_000L
+            "M3" -> 180_000L
+            "M5" -> 300_000L
+            "M10" -> 600_000L
+            "M15" -> 900_000L
+            "M30" -> 1_800_000L
+            "H1" -> 3_600_000L
+            "H4" -> 14_400_000L
+            "D1" -> 86_400_000L
+            else -> null
+        }
 
     fun parse(
         rawCsv: String,
