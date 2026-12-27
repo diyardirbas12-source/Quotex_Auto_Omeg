@@ -29,6 +29,7 @@ data class HistoricalBacktestResult(
 
     companion object {
         const val MIN_WARMUP_CANDLES = 20
+        const val MIN_OHLC_WARMUP_CANDLES = 50
         const val MIN_HOLDOUT_SAMPLES = 10
         const val MAX_HISTORY_CANDLES = 5_000
         const val TARGET_FOLDS = 5
@@ -47,7 +48,10 @@ object HistoricalBacktester {
             .filter { valid(it) }
             .sortedBy { it.x }
             .takeLast(HistoricalBacktestResult.MAX_HISTORY_CANDLES)
-        return evaluateOrdered(bars, "لقطات الشاشة المرئية", "غير محدد", null)
+        return evaluateOrdered(
+            bars, "لقطات الشاشة المرئية", "غير محدد", null,
+            HistoricalBacktestResult.MIN_WARMUP_CANDLES
+        )
     }
 
     fun evaluateImported(history: OhlcHistory): HistoricalBacktestResult {
@@ -67,7 +71,8 @@ object HistoricalBacktester {
             "CSV OHLC مستورد من المستخدم",
             history.asset,
             history.bars.takeLast(HistoricalBacktestResult.MAX_HISTORY_CANDLES)
-                .map { it.timestampMillis }
+                .map { it.timestampMillis },
+            HistoricalBacktestResult.MIN_OHLC_WARMUP_CANDLES
         )
     }
 
@@ -85,10 +90,10 @@ object HistoricalBacktester {
         bars: List<VisualCandle>,
         dataSource: String,
         asset: String,
-        timestamps: List<Long>?
+        timestamps: List<Long>?,
+        requiredWarmup: Int
     ): HistoricalBacktestResult {
-        val minimum = HistoricalBacktestResult.MIN_WARMUP_CANDLES +
-            HistoricalBacktestResult.MIN_HOLDOUT_SAMPLES
+        val minimum = requiredWarmup + HistoricalBacktestResult.MIN_HOLDOUT_SAMPLES
         if (bars.size < minimum) {
             return HistoricalBacktestResult(
                 historyCandles = bars.size,
@@ -100,7 +105,7 @@ object HistoricalBacktester {
         }
 
         val holdoutStart = maxOf(
-            HistoricalBacktestResult.MIN_WARMUP_CANDLES,
+            requiredWarmup,
             floor(bars.size * 0.70).toInt()
         ).coerceAtMost(bars.lastIndex)
         val holdoutCount = bars.size - holdoutStart
