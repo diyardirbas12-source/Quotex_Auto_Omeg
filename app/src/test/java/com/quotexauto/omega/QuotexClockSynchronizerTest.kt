@@ -13,8 +13,8 @@ class QuotexClockSynchronizerTest {
         val sync = QuotexClockSynchronizer()
         val base = LocalDateTime.of(2026, 12, 28, 22, 36, 50)
             .toInstant(ZoneOffset.UTC).toEpochMilli()
-        assertFalse(sync.observe("22:36:50\\nUTC", base))
-        assertTrue(sync.observe("22:36:55\\nUTC", base + 5_000L))
+        assertFalse(sync.observe("22:36:50\nUTC", base))
+        assertTrue(sync.observe("22:36:55\nUTC", base + 5_000L))
         assertEquals(base + 5_000L, sync.now(base + 5_000L))
     }
 
