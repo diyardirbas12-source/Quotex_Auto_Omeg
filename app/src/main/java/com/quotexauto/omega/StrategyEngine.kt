@@ -262,9 +262,13 @@ object StrategyEngine {
         }
         if (marketContext.falseBreakout != null) score -= 4
         if (modelPrediction != null) {
+            val modelAdjustment = (modelBlendWeight * 20.0).roundToInt().coerceIn(1, 6)
             if ((modelPrediction.probabilityUp >= 0.5 && direction == "UP") ||
-                (modelPrediction.probabilityDown > 0.5 && direction == "DOWN")) score += 4
-            else score -= 5
+                (modelPrediction.probabilityDown > 0.5 && direction == "DOWN")) {
+                score += modelAdjustment
+            } else {
+                score -= modelAdjustment
+            }
         }
 
         // Risk penalties affect strength, not the existence of the directional read.
