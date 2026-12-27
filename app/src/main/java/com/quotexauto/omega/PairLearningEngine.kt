@@ -23,20 +23,30 @@ data class CandleLearningFeatures(val technical: List<Double>, val sequence: Lis
     }
 
     companion object {
-        fun decode(raw: String): CandleLearningFeatures? = try {
-            val fields = raw.split('#', limit = 3)
-            if (fields.size != 3) return null
-            val technical = fields[0].split(',').map { it.toDouble() }
-            val sequence = fields[1].split(',').map { it.toDouble() }
-            if (technical.size != PairMlFeatureExtractor.TECHNICAL_SIZE ||
-                sequence.size != PairMlFeatureExtractor.SEQUENCE_SIZE ||
-                technical.any { !it.isFinite() } || sequence.any { !it.isFinite() }) null
-            else CandleLearningFeatures(
-                technical,
-                sequence,
-                fields[2].replace("%23", "#").replace("%25", "%")
-            )
-        } catch (_: Exception) { null }
+        fun decode(raw: String): CandleLearningFeatures? {
+            return try {
+                val fields = raw.split('#', limit = 3)
+                if (fields.size != 3) {
+                    null
+                } else {
+                    val technical = fields[0].split(',').map { it.toDouble() }
+                    val sequence = fields[1].split(',').map { it.toDouble() }
+                    if (technical.size != PairMlFeatureExtractor.TECHNICAL_SIZE ||
+                        sequence.size != PairMlFeatureExtractor.SEQUENCE_SIZE ||
+                        technical.any { !it.isFinite() } || sequence.any { !it.isFinite() }) {
+                        null
+                    } else {
+                        CandleLearningFeatures(
+                            technical,
+                            sequence,
+                            fields[2].replace("%23", "#").replace("%25", "%")
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 }
 
