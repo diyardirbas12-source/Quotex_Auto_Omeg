@@ -99,6 +99,26 @@ class SignalConsensusGateTest {
         assertTrue(fallback!!.reason.contains("أغلبية UP"))
     }
 
+    @Test
+    fun strictEntryConsensusNeedsFiveHighQualityReadsInSevenFrames() {
+        val gate = SignalConsensusGate(windowSize = 7, requiredMatches = 5, minimumScore = 85)
+        repeat(4) { assertNull(gate.observe(decision("UP", 90))) }
+        val confirmed = gate.observe(decision("UP", 90))
+        assertNotNull(confirmed)
+        assertEquals("UP", confirmed?.signal)
+        assertTrue(confirmed!!.strengthScore >= 85)
+    }
+
+    @Test
+    fun opposingFramesReduceConsensusStrengthBelowStrictEntryFloor() {
+        val gate = SignalConsensusGate(windowSize = 7, requiredMatches = 5, minimumScore = 85)
+        repeat(5) { gate.observe(decision("UP", 86)) }
+        gate.observe(decision("DOWN", 86))
+        val confirmed = gate.observe(decision("UP", 86))
+        assertNotNull(confirmed)
+        assertTrue(confirmed!!.strengthScore < 85)
+    }
+
     private fun decision(signal: String, score: Int) = IndicatorDecision(
         signal = signal,
         rsi = 60.0,
