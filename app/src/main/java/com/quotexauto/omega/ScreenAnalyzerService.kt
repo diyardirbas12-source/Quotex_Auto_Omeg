@@ -93,16 +93,20 @@ class ScreenAnalyzerService : Service() {
     private var overlayExpanded = false
     private var overlayParams: WindowManager.LayoutParams? = null
 
-    // Start collecting pre-close candidates 30 seconds ahead; lock once with 5 seconds to the next M1 boundary.
+    // Collect strong candidates from 45s to 30s before the entry minute.
+    // Publish only inside the 30–35s pre-entry band.
     private val signalTimingGate = CandleCloseSignalGate(
-        leadMillis = 30_000L,
-        finalizationMillis = 5_000L
+        leadMillis = 45_000L,
+        finalizationMillis = 35_000L,
+        finalizationFloorMillis = 30_000L
     )
     private val consensusGate = SignalConsensusGate(
         windowSize = 7,
-        requiredMatches = 4,
-        minimumScore = 60
+        requiredMatches = 5,
+        minimumScore = StrongSignalGate.MIN_DIRECTION_SCORE
     )
+    @Volatile private var lastStrongQualificationStatus =
+        "يبحث عن إعداد قوي؛ لن يصدر إشارة لمجرد بدء دقيقة جديدة."
     private val minuteClock = MonotonicMinuteClock()
     private val marketRegimeTracker = MarketRegimeTracker()
     private var activeIntervalId = Long.MIN_VALUE
@@ -276,8 +280,10 @@ class ScreenAnalyzerService : Service() {
         captureLatencySamples.clear()
         lastCaptureLatencyMs = 0L
         maxCaptureLatencyMs = 0L
+        lastStrongQualificationStatus =
+            "يبحث عن إعداد قوي؛ قد تمر عدة دقائق دون إشارة إذا لم تتوافق الشروط."
         latchedDecision = IndicatorEngine.waitDecision(
-            "يبدأ جمع القراءات قبل حد الدقيقة بثلاثين ثانية، ويُقفل القرار مرة واحدة عند بقاء خمس ثوانٍ.",
+            "يحلل الشموع باستمرار؛ يجمع تأكيد الإعداد القوي قبل الدخول بـ45 إلى 30 ثانية، ويصدر الإشارة فقط عند اجتياز جميع الشروط.",
             0
         )
         lastFrameAt = 0L
@@ -444,9 +450,8 @@ class ScreenAnalyzerService : Service() {
                     )
                 }
 
-                // Internal analysis updates from each screen frame. During the final
-                // 30 seconds the forming candle contributes provisional evidence;
-                // publication is latched once when 5 seconds remain.
+                // Scan continuously, but publish only a strong setup 30–35 seconds
+                // before the next M1 entry minute. Otherwise keep searching next minutes.
                 val inSignalWindow = signalTimingGate.isInPublishWindow(now)
                 val liveCandidate = if (inSignalWindow) {
                     rawAnalysis.preCloseDecision ?: rawAnalysis.decision
@@ -455,46 +460,56 @@ class ScreenAnalyzerService : Service() {
                 }
                 var publishSignalNow = false
                 val hasDirection = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
-                val hasEnoughCandles = rawAnalysis.closedCandles.size >= StrategyEngine.MIN_CANDLES
+                val hasEnoughCandles =
+                    rawAnalysis.closedCandles.size >= StrongSignalGate.MIN_CLOSED_CANDLES
                 val nextIntervalId = intervalId + 1L
 
                 if (inSignalWindow && !minuteLatch.isLockedFor(nextIntervalId)) {
-                    val consensusInput = if (hasEnoughCandles && hasDirection) {
-                        liveCandidate
+                    val qualification = if (hasEnoughCandles && hasDirection) {
+                        StrongSignalGate.evaluate(liveCandidate, rawAnalysis.decision, diagnostics)
                     } else {
-                        // Never let a provisional UP/DOWN based on an incomplete candle
-                        // count as a vote in the final fixed decision.
+                        null
+                    }
+                    val consensusInput = if (qualification?.accepted == true) {
+                        liveCandidate.copy(
+                            reason = liveCandidate.reason + " • اجتاز بوابة جودة الإشارة: " +
+                                qualification.confirmationReasons.joinToString("؛ ")
+                        )
+                    } else {
+                        val rejection = qualification?.rejectionReasons?.take(4)
+                            ?.joinToString("؛ ")
+                            ?: "يلزم 50 شمعة مغلقة واتجاه قابل للتقييم"
                         liveCandidate.copy(
                             signal = "SCAN",
                             strengthScore = 0,
-                            reason = "إطار غير صالح للتصويت النهائي؛ يلزم شمعتان مغلقتان قابلتان للقراءة."
+                            reason = "لم يجتز شروط الصفقة القوية: " + rejection
                         )
+                    }
+                    lastStrongQualificationStatus = if (qualification?.accepted == true) {
+                        "إعداد مرشح " + qualification.direction + " — جودة " +
+                            qualification.qualityScore + "/100؛ يجري انتظار توافق 5 من 7 قراءات."
+                    } else {
+                        "لا دخول الآن: " + (qualification?.rejectionReasons?.take(3)
+                            ?.joinToString("؛ ") ?: "التاريخ السعري غير كافٍ") +
+                            " — يستمر البحث للدقيقة التالية."
                     }
                     val confirmedCandidate = consensusGate.observe(consensusInput)
 
-                    if (signalTimingGate.isFinalizationTime(now)) {
-                        val majorityFallback = if (hasEnoughCandles && hasDirection) {
-                            consensusGate.bestAvailable(minimumMatches = 3)
-                        } else {
-                            null
+                    if (signalTimingGate.isFinalizationTime(now) &&
+                        qualification?.accepted == true && confirmedCandidate != null) {
+                        val locked = confirmedCandidate.copy(
+                            reason = confirmedCandidate.reason +
+                                " • إعداد قوي اجتاز فحوص الاتجاه والزخم والسعر وجودة الرؤية، وثُبّت قبل الدخول بـ30–35 ثانية. " +
+                                "الدرجة الفنية ليست احتمال ربح ولا ضماناً للنتيجة."
+                        )
+                        // No majority fallback: insufficient confluence means no entry.
+                        if (minuteLatch.lock(nextIntervalId, locked)) {
+                            latchedDecision = locked
+                            publishSignalNow = true
+                            lastStrongQualificationStatus =
+                                "تم تأكيد إعداد " + locked.signal + " بجودة مرتفعة قبل الدخول بنحو 30–35 ثانية."
+                            consensusGate.reset()
                         }
-                        val finalCandidate = confirmedCandidate ?: majorityFallback
-
-                        if (finalCandidate != null) {
-                            val locked = finalCandidate.copy(
-                                reason = finalCandidate.reason +
-                                    " • قفل نهائي لموعد الدقيقة التالية: لا يمكن لأي إطار لاحق استبدال هذا الاتجاه خلال الدقيقة المستهدفة."
-                            )
-                            // Lock once per target interval. Even a later conflicting
-                            // frame or a higher score cannot overwrite this decision.
-                            if (minuteLatch.lock(nextIntervalId, locked)) {
-                                latchedDecision = locked
-                                publishSignalNow = true
-                                consensusGate.reset()
-                            }
-                        }
-                        // With unreadable data no new direction is invented. The current
-                        // locked signal remains displayed until its interval expires.
                     }
                 }
 
@@ -546,17 +561,18 @@ class ScreenAnalyzerService : Service() {
                     analysis.detectedCandles == 0 ->
                         "الإطار وصل؛ لم أتعرف على شموع. بكسلات اللون: " + diagnostics.colorPixels +
                             "، مجموعات مرشحة: " + diagnostics.candidateGroups
-                    analysis.detectedCandles <= StrategyEngine.MIN_CANDLES ->
-                        "اكتُشفت " + analysis.detectedCandles + " شمعة مرئية؛ يلزم " +
-                            (StrategyEngine.MIN_CANDLES + 1) + " شموع على الأقل (2 مغلقتان وواحدة جارية)"
+                    analysis.detectedCandles <= StrongSignalGate.MIN_CLOSED_CANDLES ->
+                        "اكتُشفت " + analysis.detectedCandles + " شمعة مرئية؛ يلزم نحو " +
+                            (StrongSignalGate.MIN_CLOSED_CANDLES + 1) +
+                            " شمعة (50 مغلقة وواحدة جارية) قبل تقييم إعداد قوي"
                     publishSignalNow ->
-                        "ثُبّت قرار الصفقة التالية قبل بداية الدقيقة بنحو 5 ثوانٍ؛ لن يتغير المؤشر أثناء الصفقة"
+                        "تم العثور على إعداد قوي وثُبّتت الإشارة قبل موعد الدخول بنحو 30–35 ثانية."
                     inSignalWindow && !minuteLatch.isLockedFor(intervalId + 1L) ->
-                        "تُجمع قراءات التأكيد في آخر 30 ثانية؛ يُقفل قرار واحد عند بقاء 5 ثوانٍ"
+                        lastStrongQualificationStatus
                     stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
-                        "الإشارة مقفلة وثابتة للصفقة الحالية؛ التحليل الداخلي يجمع تأكيدات القرار القادم"
+                        "الإشارة القوية مقفلة للصفقة الحالية؛ يواصل التطبيق البحث عن إعداد مستقل جديد."
                     else ->
-                        "لم تكتمل بيانات صالحة لقفل أول إشارة؛ لا يتم اختراع اتجاه"
+                        "لا توجد صفقة قوية حالياً؛ يواصل التحليل وقد ينتظر عدة دقائق أو أكثر دون إصدار إشارة."
                 }
                 VisionStateStore.write(
                     this@ScreenAnalyzerService,
@@ -968,7 +984,7 @@ class ScreenAnalyzerService : Service() {
             "\nالزوج: " + pair + " • الإطار: " + MarketScreenMetadataStore.timeframe(this) +
             " • المتبقي لافتتاح الشمعة: " +
             String.format(Locale.US, "%02d:%02d", untilBoundaryMillis / 60_000L, (untilBoundaryMillis / 1_000L) % 60L) +
-            " • قفل الإشارة عند 00:05" +
+            " • الإشعار قبل الدخول بـ30–35 ثانية" +
             "\nالتعرف التلقائي: " + MarketScreenMetadataStore.status(this)
         reasonText?.text = decision.reason +
             "\nقوة الاتجاه: " + decision.strengthScore + "/100" +
