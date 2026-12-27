@@ -79,16 +79,19 @@ object StrategyWeightMath {
 object OnlineStrategyTrainer {
     const val MIN_ACTIVE_EXAMPLES = 25
     private const val PREFS = "q_lens_online_trainer"
+    private fun pairKey(pair: String): String = pair.trim().uppercase(java.util.Locale.ROOT)
+        .map { if (it.isLetterOrDigit()) it else '_' }.joinToString("").ifBlank { "GLOBAL" }
+    private fun pref(name: String, pair: String): String = name + "_" + pairKey(pair)
 
     @Synchronized
-    fun read(context: Context): StrategyWeights {
+    fun read(context: Context, pair: String = "GLOBAL"): StrategyWeights {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val examples = prefs.getInt("examples", 0)
+        val examples = prefs.getInt(pref("examples", pair), 0)
         val loaded = StrategyWeights(
-            trend = prefs.getFloat("trend", StrategyWeights.DEFAULT.trend.toFloat()).toDouble(),
-            momentum = prefs.getFloat("momentum", StrategyWeights.DEFAULT.momentum.toFloat()).toDouble(),
-            priceAction = prefs.getFloat("price", StrategyWeights.DEFAULT.priceAction.toFloat()).toDouble(),
-            secondary = prefs.getFloat("secondary", StrategyWeights.DEFAULT.secondary.toFloat()).toDouble(),
+            trend = prefs.getFloat(pref("trend", pair), StrategyWeights.DEFAULT.trend.toFloat()).toDouble(),
+            momentum = prefs.getFloat(pref("momentum", pair), StrategyWeights.DEFAULT.momentum.toFloat()).toDouble(),
+            priceAction = prefs.getFloat(pref("price", pair), StrategyWeights.DEFAULT.priceAction.toFloat()).toDouble(),
+            secondary = prefs.getFloat(pref("secondary", pair), StrategyWeights.DEFAULT.secondary.toFloat()).toDouble(),
             trainedExamples = examples
         )
         return if (StrategyWeightMath.areValid(loaded)) loaded else StrategyWeights.DEFAULT.copy(trainedExamples = examples)
@@ -103,7 +106,8 @@ object OnlineStrategyTrainer {
         priceAction: Double,
         secondary: Double,
         outcome: String,
-        predictedDirection: String
+        predictedDirection: String,
+        pair: String = "GLOBAL"
     ): StrategyWeights? {
         if (outcome != "WIN" && outcome != "LOSS") return null
         val label = when {
@@ -113,23 +117,23 @@ object OnlineStrategyTrainer {
             outcome == "LOSS" && predictedDirection == "DOWN" -> 1
             else -> return null
         }
-        val current = read(context)
+        val current = read(context, pair)
         val next = StrategyWeightMath.update(
             current, trend, momentum, priceAction, secondary, label
         )
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putFloat("trend", next.trend.toFloat())
-            .putFloat("momentum", next.momentum.toFloat())
-            .putFloat("price", next.priceAction.toFloat())
-            .putFloat("secondary", next.secondary.toFloat())
-            .putInt("examples", next.trainedExamples)
+            .putFloat(pref("trend", pair), next.trend.toFloat())
+            .putFloat(pref("momentum", pair), next.momentum.toFloat())
+            .putFloat(pref("price", pair), next.priceAction.toFloat())
+            .putFloat(pref("secondary", pair), next.secondary.toFloat())
+            .putInt(pref("examples", pair), next.trainedExamples)
             .apply()
         return next
     }
 
     /** Until 25 matured examples, the prediction engine uses the fixed baseline. */
-    fun weightsForPrediction(context: Context): StrategyWeights {
-        val learned = read(context)
+    fun weightsForPrediction(context: Context, pair: String = "GLOBAL"): StrategyWeights {
+        val learned = read(context, pair)
         return if (learned.isAdaptive) learned else StrategyWeights.DEFAULT
     }
 }
