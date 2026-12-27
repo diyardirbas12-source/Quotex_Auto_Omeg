@@ -625,6 +625,9 @@ object PairLearningEngine {
         if (probabilities.isEmpty()) 0.0 else probabilities.indices.count {
             (probabilities[it] >= 0.5) == (labels[it] >= 0.5)
         }.toDouble() / probabilities.size
+
+    private fun canonicalPair(pair: String): String =
+        pair.trim().uppercase(Locale.ROOT).replace(Regex("\\s+"), " ")
 }
 
 /**
