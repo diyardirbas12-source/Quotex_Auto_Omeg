@@ -70,8 +70,11 @@ object SignalQualityDiagnostics {
         else {
             reasons.add("تحقق النموذج على " + model.modelSamples + " عينة؛ دقة التحقق التاريخية " +
                 (model.validationAccuracy * 100.0).toInt() + "%، وليست توقعاً لنجاح الصفقة")
-            reasons.add("اتفاق مكونات النموذج " + model.modelAgreementPercent + "%؛ أوزان الشجرة/التسلسل/TCN " +
+            reasons.add("اتفاق مكونات النموذج " + model.modelAgreementPercent + "%؛ أوزان GBDT/التسلسل/TCN " +
                 model.ensembleWeights.map { (it * 100.0).toInt() }.joinToString("/") + "%")
+            reasons.add("LogLoss للنموذج " + String.format(java.util.Locale.US, "%.4f", model.validationLogLoss) +
+                " مقابل خط أساس " + String.format(java.util.Locale.US, "%.4f", model.baselineLogLoss) +
+                "؛ Brier " + String.format(java.util.Locale.US, "%.4f", model.validationBrier))
         }
         reasons.add("جودة اكتشاف الصورة " + visionQuality + "%؛ هندسة OHLC " +
             (geometryQuality * 100.0).toInt() + "%؛ استمرارية التتبع " +
