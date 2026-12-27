@@ -63,6 +63,9 @@ class ScreenAnalyzerService : Service() {
     private var maxCaptureLatencyMs = 0L
     private var lastBacktestSignature = ""
     private var cachedBacktest = HistoricalBacktestResult()
+    private var cachedPairModelPair = ""
+    private var cachedPairModel: PairModelSnapshot? = null
+    private var lastPairModelRefreshAt = 0L
     private var shuttingDown = false
 
     private var windowManager: WindowManager? = null
@@ -75,11 +78,10 @@ class ScreenAnalyzerService : Service() {
     private var overlayExpanded = false
     private var overlayParams: WindowManager.LayoutParams? = null
 
-    // A direction is published once, 10 seconds before the next M1 boundary,
-    // and remains unchanged throughout the following minute.
+    // Start collecting pre-close candidates 30 seconds ahead; lock once with 5 seconds to the next M1 boundary.
     private val signalTimingGate = CandleCloseSignalGate(
-        leadMillis = 20_000L,
-        finalizationMillis = 10_000L
+        leadMillis = 30_000L,
+        finalizationMillis = 5_000L
     )
     private val consensusGate = SignalConsensusGate(
         windowSize = 7,
@@ -260,7 +262,7 @@ class ScreenAnalyzerService : Service() {
         lastCaptureLatencyMs = 0L
         maxCaptureLatencyMs = 0L
         latchedDecision = IndicatorEngine.waitDecision(
-            "تُجمع القراءات في نافذة ما قبل الإغلاق، وتُثبت إشارة الصفقة التالية قبل الحد الزمني بعشر ثوانٍ.",
+            "يبدأ جمع القراءات قبل حد الدقيقة بثلاثين ثانية، ويُقفل القرار مرة واحدة عند بقاء خمس ثوانٍ.",
             0
         )
         lastFrameAt = 0L
@@ -320,8 +322,16 @@ class ScreenAnalyzerService : Service() {
             val bitmap = imageToBitmap(image)
                 ?: throw IllegalStateException("وصل إطار فارغ أو غير صالح من Android")
             try {
-                val modelWeights = OnlineStrategyTrainer.weightsForPrediction(this@ScreenAnalyzerService)
-                val rawAnalysis = ChartVisionAnalyzer.analyze(bitmap, modelWeights)
+                val activePair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
+                val modelWeights = OnlineStrategyTrainer.weightsForPrediction(this@ScreenAnalyzerService, activePair)
+                if (activePair != cachedPairModelPair || now - lastPairModelRefreshAt >= 20_000L) {
+                    cachedPairModel = PairLearningRepository.approvedModel(this@ScreenAnalyzerService, activePair)
+                    cachedPairModelPair = activePair
+                    lastPairModelRefreshAt = now
+                }
+                val rawAnalysis = ChartVisionAnalyzer.analyze(
+                    bitmap, modelWeights, activePair, cachedPairModel
+                )
                 val regimeTransition = if (rawAnalysis.closedCandles.size >= 24) {
                     marketRegimeTracker.observe(rawAnalysis.decision.marketRegime)
                 } else {
@@ -353,10 +363,9 @@ class ScreenAnalyzerService : Service() {
                     )
                 }
 
-                // Internal analysis may update every frame, but the displayed decision
-                // is never replaced until the next one-shot lock. In the last 20 seconds
-                // the forming candle is used to gather independent reads; publication
-                // occurs once when 10 seconds remain before the next minute boundary.
+                // Internal analysis updates from each screen frame. During the final
+                // 30 seconds the forming candle contributes provisional evidence;
+                // publication is latched once when 5 seconds remain.
                 val inSignalWindow = signalTimingGate.isInPublishWindow(now)
                 val liveCandidate = if (inSignalWindow) {
                     rawAnalysis.preCloseDecision ?: rawAnalysis.decision
@@ -445,7 +454,8 @@ class ScreenAnalyzerService : Service() {
                     } else {
                         now + 60_000L
                     },
-                    displayNow = wallNow
+                    displayNow = wallNow,
+                    closedCandles = rawAnalysis.closedCandles
                 )
 
                 val status = when {
@@ -456,9 +466,9 @@ class ScreenAnalyzerService : Service() {
                         "اكتُشفت " + analysis.detectedCandles + " شمعة مرئية؛ يلزم " +
                             (StrategyEngine.MIN_CANDLES + 1) + " شموع على الأقل (2 مغلقتان وواحدة جارية)"
                     publishSignalNow ->
-                        "ثُبّت قرار الصفقة التالية قبل بداية الدقيقة بنحو 10 ثوانٍ؛ لن يتغير المؤشر أثناء الصفقة"
+                        "ثُبّت قرار الصفقة التالية قبل بداية الدقيقة بنحو 5 ثوانٍ؛ لن يتغير المؤشر أثناء الصفقة"
                     inSignalWindow && !minuteLatch.isLockedFor(intervalId + 1L) ->
-                        "تُجمع قراءات التأكيد في آخر 20 ثانية؛ يُقفل قرار واحد عند بقاء 10 ثوانٍ"
+                        "تُجمع قراءات التأكيد في آخر 30 ثانية؛ يُقفل قرار واحد عند بقاء 5 ثوانٍ"
                     stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
                         "الإشارة مقفلة وثابتة للصفقة الحالية؛ التحليل الداخلي يجمع تأكيدات القرار القادم"
                     else ->
@@ -472,7 +482,7 @@ class ScreenAnalyzerService : Service() {
                     displayDecision,
                     diagnostics,
                     holdoutResult,
-                    OnlineStrategyTrainer.read(this@ScreenAnalyzerService),
+                    OnlineStrategyTrainer.read(this@ScreenAnalyzerService, activePair),
                     if (minuteClock.hasWallClockChanged()) {
                         "تحذير: ساعة Android تغيّرت عن مرجع بدء الجلسة؛ الانحراف " + clockOffsetMillis + " ms. لم يتم قياس فرق ساعة خادم Quotex."
                     } else {
@@ -486,7 +496,8 @@ class ScreenAnalyzerService : Service() {
                     ),
                     clockOffsetMillis
                 )
-                mainHandler.post { updateOverlay(analysis) }
+                val untilBoundary = signalTimingGate.remainingMillis(now)
+                mainHandler.post { updateOverlay(analysis, untilBoundary, activePair) }
             } finally {
                 bitmap.recycle()
             }
@@ -687,7 +698,7 @@ class ScreenAnalyzerService : Service() {
         }
     }
 
-    private fun updateOverlay(analysis: VisionAnalysis) {
+    private fun updateOverlay(analysis: VisionAnalysis, untilBoundaryMillis: Long, pair: String) {
         val decision = analysis.decision
         signalText?.text = decision.signal + "  ·  " + decision.strengthScore + "/100"
         signalText?.setTextColor(
@@ -708,10 +719,13 @@ class ScreenAnalyzerService : Service() {
             (decision.rsi?.let { String.format(Locale.US, "%.1f", it) } ?: "—") +
             "\nالاتجاه اللحظي: " + decision.instantTrend + " • الاتجاه العام: " + decision.overallTrend +
             "\nMACD " + macdLine + " • Signal " + macdSignal + " • Hist " + histogram +
-            "\nFrames RX " + diag.frameNumber + " / Analyzed " + diag.analyzedFrameNumber + " • " + frameTime
+            "\nFrames RX " + diag.frameNumber + " / Analyzed " + diag.analyzedFrameNumber + " • " + frameTime +
+            "\nالزوج: " + pair + " • المتبقي لافتتاح الشمعة: " +
+            String.format(Locale.US, "%02d:%02d", untilBoundaryMillis / 60_000L, (untilBoundaryMillis / 1_000L) % 60L) +
+            " • قفل الإشارة عند 00:05"
         reasonText?.text = decision.reason +
             "\nتوافق الشروط " + decision.strengthScore + "/100 — ليس احتمال ربح." +
-            "\nهذا القرار ثابت طوال الصفقة؛ يُحدّث مرة واحدة فقط قبل بداية الدقيقة التالية بعشر ثوانٍ وفق ساعة الهاتف، وقد يختلف ذلك عن ساعة خادم Quotex."
+            "\nهذا القرار ثابت طوال الصفقة؛ يجمع التطبيق الأدلة خلال آخر 30 ثانية ويقفلها عند 5 ثوانٍ وفق مرجع ساعة الهاتف، وليس مزامنة مؤكدة مع ساعة Quotex."
         showOverlay()
     }
 
@@ -760,6 +774,9 @@ class ScreenAnalyzerService : Service() {
         lastCaptureLatencyMs = 0L
         maxCaptureLatencyMs = 0L
         latchedDecision = null
+        cachedPairModel = null
+        cachedPairModelPair = ""
+        lastPairModelRefreshAt = 0L
         hideOverlay()
 
         if (removeNotification) {
