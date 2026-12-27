@@ -43,6 +43,35 @@ class CandleCloseSignalGateTest {
     }
 
     @Test
+    fun strongSignalWindowCollectsAndPublishesThirtyToThirtyFiveSecondsBeforeEntry() {
+        val gate = CandleCloseSignalGate(
+            intervalMillis = 60_000L,
+            leadMillis = 45_000L,
+            finalizationMillis = 35_000L,
+            finalizationFloorMillis = 30_000L
+        )
+        assertTrue(gate.isInPublishWindow(15_000L)) // 45 seconds left
+        assertTrue(gate.isInPublishWindow(20_000L)) // 40 seconds left
+        assertTrue(gate.isInPublishWindow(25_000L)) // 35 seconds left
+        assertTrue(gate.isFinalizationTime(25_000L))
+        assertTrue(gate.isFinalizationTime(30_000L)) // 30 seconds left
+        assertFalse(gate.isInPublishWindow(30_001L)) // under 30 seconds: too late
+        assertFalse(gate.isFinalizationTime(30_001L))
+    }
+
+    @Test
+    fun lateCandidateIsNotPublishedAfterPreEntryWindowCloses() {
+        val gate = CandleCloseSignalGate(
+            intervalMillis = 60_000L,
+            leadMillis = 45_000L,
+            finalizationMillis = 35_000L,
+            finalizationFloorMillis = 30_000L
+        )
+        assertFalse(gate.isInPublishWindow(35_000L)) // 25 seconds left
+        assertFalse(gate.isFinalizationTime(35_000L))
+    }
+
+    @Test
     fun intervalIdsChangeAtMinuteBoundaries() {
         val gate = CandleCloseSignalGate()
         assertEquals(0L, gate.intervalId(59_999L))
