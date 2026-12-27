@@ -87,6 +87,7 @@ class ScreenAnalyzerService : Service() {
         minimumScore = 60
     )
     private val minuteClock = MonotonicMinuteClock()
+    private val marketRegimeTracker = MarketRegimeTracker()
     private var activeIntervalId = Long.MIN_VALUE
     private val minuteLatch = MinuteSignalLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
@@ -252,6 +253,7 @@ class ScreenAnalyzerService : Service() {
         signalTimingGate.reset()
         consensusGate.reset()
         ChartVisionAnalyzer.resetTracking()
+        marketRegimeTracker.reset()
         activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
         minuteLatch.reset()
         captureLatencySamples.clear()
@@ -320,6 +322,11 @@ class ScreenAnalyzerService : Service() {
             try {
                 val modelWeights = OnlineStrategyTrainer.weightsForPrediction(this@ScreenAnalyzerService)
                 val rawAnalysis = ChartVisionAnalyzer.analyze(bitmap, modelWeights)
+                val regimeTransition = if (rawAnalysis.closedCandles.size >= 24) {
+                    marketRegimeTracker.observe(rawAnalysis.decision.marketRegime)
+                } else {
+                    null
+                }
                 val backtestSignature = rawAnalysis.closedCandles.takeLast(180).joinToString(";") {
                     String.format(Locale.US, "%.2f,%.2f,%.2f,%.2f", it.open, it.high, it.low, it.close)
                 }
@@ -405,9 +412,21 @@ class ScreenAnalyzerService : Service() {
                     "بانتظار اكتمال قراءات كافية لتثبيت أول إشارة.",
                     0
                 )
+                // Regime annotations update independently of direction: they never
+                // mutate the latched UP/DOWN signal or its target-minute identity.
+                val displayDecision = regimeTransition?.let { transition ->
+                    stableDecision.copy(
+                        marketRegime = transition.displayLabel + " · تغيرات الجلسة: " + transition.changeCount,
+                        reason = if (transition.changed) {
+                            stableDecision.reason + " • رُصد انتقال حالة السوق من " +
+                                (transition.previous ?: "غير محدد") + " إلى " + transition.current +
+                                "؛ لم يتغير اتجاه الدقيقة المقفلة."
+                        } else stableDecision.reason
+                    )
+                } ?: stableDecision
                 val analysis = rawAnalysis.copy(
                     diagnostics = diagnostics,
-                    decision = stableDecision
+                    decision = displayDecision
                 )
 
                 // Journal a new paper signal only once at the lock event, never on
@@ -450,7 +469,7 @@ class ScreenAnalyzerService : Service() {
                     true,
                     status,
                     analysis.detectedCandles,
-                    stableDecision,
+                    displayDecision,
                     diagnostics,
                     holdoutResult,
                     OnlineStrategyTrainer.read(this@ScreenAnalyzerService),
@@ -733,6 +752,7 @@ class ScreenAnalyzerService : Service() {
         signalTimingGate.reset()
         consensusGate.reset()
         ChartVisionAnalyzer.resetTracking()
+        marketRegimeTracker.reset()
         minuteClock.reset()
         activeIntervalId = Long.MIN_VALUE
         minuteLatch.reset()
