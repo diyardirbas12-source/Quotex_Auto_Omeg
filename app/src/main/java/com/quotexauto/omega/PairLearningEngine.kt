@@ -1,0 +1,790 @@
+package com.quotexauto.omega
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.content.ContentValues
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+
+data class CandleLearningFeatures(val technical: List<Double>, val sequence: List<Double>, val pattern: String) {
+    fun encode(): String = JSONObject().apply {
+        put("technical", JSONArray(technical.map { it.finiteOrZero() }))
+        put("sequence", JSONArray(sequence.map { it.finiteOrZero() }))
+        put("pattern", pattern)
+    }.toString()
+
+    companion object {
+        fun decode(raw: String): CandleLearningFeatures? = try {
+            val root = JSONObject(raw)
+            val technical = root.getJSONArray("technical").toDoubleList()
+            val sequence = root.getJSONArray("sequence").toDoubleList()
+            if (technical.size != PairMlFeatureExtractor.TECHNICAL_SIZE ||
+                sequence.size != PairMlFeatureExtractor.SEQUENCE_SIZE ||
+                technical.any { !it.isFinite() } || sequence.any { !it.isFinite() }) null
+            else CandleLearningFeatures(technical, sequence, root.optString("pattern", ""))
+        } catch (_: Exception) { null }
+    }
+}
+
+private fun Double.finiteOrZero(): Double = if (isFinite()) this else 0.0
+private fun JSONArray.toDoubleList(): List<Double> =
+    (0 until length()).map { optDouble(it, 0.0).finiteOrZero() }
+
+/** Fixed feature contract. Only the supplied candle prefix is inspected. */
+object PairMlFeatureExtractor {
+    const val TECHNICAL_SIZE = 32
+    const val SEQUENCE_SIZE = 48
+    const val SEQUENCE_CANDLES = 12
+
+    fun extract(input: List<VisualCandle>): CandleLearningFeatures? {
+        val bars = input.takeLast(180)
+        if (bars.size < 30 || bars.any { !valid(it) }) return null
+        val closes = bars.map { it.close }
+        val last = bars.lastIndex
+        val current = bars.last()
+        val atrSeries = bars.mapIndexed { index, bar ->
+            if (index == 0) bar.high - bar.low
+            else max(bar.high - bar.low, max(abs(bar.high - bars[index - 1].close), abs(bar.low - bars[index - 1].close)))
+        }
+        val atr = atrSeries.takeLast(14).average().coerceAtLeast(1e-10)
+        val longAtr = atrSeries.takeLast(50).average().coerceAtLeast(1e-10)
+        val range = (current.high - current.low).coerceAtLeast(1e-10)
+        val body = current.close - current.open
+        val upperWick = (current.high - max(current.open, current.close)) / range
+        val lowerWick = (min(current.open, current.close) - current.low) / range
+        val closePosition = ((current.close - current.low) / range).coerceIn(0.0, 1.0)
+        val ema9 = ema(closes, 9)
+        val ema21 = ema(closes, 21)
+        val ema50 = ema(closes, 50)
+        val rsi = rsi(closes, 14)
+        val efficiency20 = efficiency(closes, 20)
+        val highest20 = bars.takeLast(20).dropLast(1).maxOf { it.high }
+        val lowest20 = bars.takeLast(20).dropLast(1).minOf { it.low }
+        val previous = bars.takeLast(21).dropLast(1)
+        val channelHigh = previous.maxOf { it.high }
+        val channelLow = previous.minOf { it.low }
+        val falseUp = current.high > channelHigh && current.close < channelHigh && upperWick > 0.28
+        val falseDown = current.low < channelLow && current.close > channelLow && lowerWick > 0.28
+        val pattern = discoverPattern(bars)
+        val swingHigh = lastPivot(bars, highs = true)
+        val swingLow = lastPivot(bars, highs = false)
+        val structureScore = when {
+            swingHigh != null && current.close > swingHigh -> 1.0
+            swingLow != null && current.close < swingLow -> -1.0
+            else -> 0.0
+        }
+        val recent5 = bars.takeLast(5)
+        val recent12 = bars.takeLast(12)
+        val recentRange = recent5.map { it.high - it.low }.average()
+        val previousRange = bars.dropLast(5).takeLast(10).map { it.high - it.low }.average().coerceAtLeast(1e-10)
+        val fvgUp = current.low > bars[last - 2].high
+        val fvgDown = current.high < bars[last - 2].low
+        val priorMove = abs(closes[last - 3] - closes[last - 6])
+        val recentMove = abs(closes[last] - closes[last - 3])
+        val weakMomentum = if (priorMove > atr * 0.05 && recentMove < priorMove * 0.60) 1.0 else 0.0
+        val highTouches = bars.takeLast(70).count { abs(it.high - highest20) <= atr * 0.18 }
+        val lowTouches = bars.takeLast(70).count { abs(it.low - lowest20) <= atr * 0.18 }
+        val nearestHighDistance = (highest20 - current.close) / atr
+        val nearestLowDistance = (current.close - lowest20) / atr
+        val bullishRatio5 = recent5.count { it.close >= it.open }.toDouble() / recent5.size
+        val bullishRatio12 = recent12.count { it.close >= it.open }.toDouble() / recent12.size
+
+        val tech = listOf(
+            normalizedReturn(closes, 1, atr), normalizedReturn(closes, 2, atr),
+            normalizedReturn(closes, 3, atr), normalizedReturn(closes, 5, atr),
+            (body / range).coerceIn(-1.0, 1.0), (closePosition * 2.0 - 1.0).coerceIn(-1.0, 1.0),
+            upperWick.coerceIn(0.0, 1.0), lowerWick.coerceIn(0.0, 1.0),
+            (range / atr).coerceIn(0.0, 8.0) / 8.0,
+            ((rsi - 50.0) / 50.0).coerceIn(-1.0, 1.0),
+            ((ema9 - ema21) / atr).coerceIn(-4.0, 4.0) / 4.0,
+            ((ema21 - ema50) / atr).coerceIn(-4.0, 4.0) / 4.0,
+            efficiency20.coerceIn(0.0, 1.0),
+            ((atr / longAtr) - 1.0).coerceIn(-1.0, 3.0) / 3.0,
+            bullishRatio5 * 2.0 - 1.0, bullishRatio12 * 2.0 - 1.0,
+            (nearestHighDistance / 8.0).coerceIn(-1.0, 1.0),
+            (nearestLowDistance / 8.0).coerceIn(-1.0, 1.0),
+            if (current.close > highest20) 1.0 else 0.0,
+            if (current.close < lowest20) 1.0 else 0.0,
+            if (falseUp) 1.0 else 0.0, if (falseDown) 1.0 else 0.0,
+            (highTouches / 8.0).coerceIn(0.0, 1.0),
+            (lowTouches / 8.0).coerceIn(0.0, 1.0),
+            structureScore, if (fvgUp) 1.0 else 0.0, if (fvgDown) 1.0 else 0.0,
+            weakMomentum, (pattern.matches / 12.0).coerceIn(0.0, 1.0),
+            pattern.nextDirectionBias.coerceIn(-1.0, 1.0),
+            (recentRange / previousRange - 1.0).coerceIn(-1.0, 3.0) / 3.0,
+            (lowerWick - upperWick).coerceIn(-1.0, 1.0)
+        ).map { if (it.isFinite()) it else 0.0 }
+
+        val sequence = ArrayList<Double>(SEQUENCE_SIZE)
+        for (index in bars.size - SEQUENCE_CANDLES until bars.size) {
+            val bar = bars[index]
+            val previousClose = bars[(index - 1).coerceAtLeast(0)].close
+            val candleRange = (bar.high - bar.low).coerceAtLeast(1e-10)
+            sequence.addAll(listOf(
+                ((bar.close - previousClose) / atr).coerceIn(-4.0, 4.0) / 4.0,
+                ((bar.close - bar.open) / candleRange).coerceIn(-1.0, 1.0),
+                (((bar.close - bar.low) / candleRange) * 2.0 - 1.0).coerceIn(-1.0, 1.0),
+                ((candleRange / atr).coerceIn(0.0, 8.0) / 4.0) - 1.0
+            ))
+        }
+        if (tech.size != TECHNICAL_SIZE || sequence.size != SEQUENCE_SIZE) return null
+        return CandleLearningFeatures(tech, sequence, pattern.label)
+    }
+
+    private data class PatternInsight(val label: String, val matches: Int, val nextDirectionBias: Double)
+
+    private fun discoverPattern(bars: List<VisualCandle>): PatternInsight {
+        val width = 6
+        if (bars.size < width + 3) return PatternInsight("نمط غير كافٍ", 0, 0.0)
+        fun signature(endExclusive: Int): String {
+            val start = endExclusive - width
+            return (start until endExclusive).joinToString("") { index ->
+                val bar = bars[index]
+                when {
+                    bar.close > bar.open -> "U"
+                    bar.close < bar.open -> "D"
+                    else -> "N"
+                }
+            }
+        }
+        val current = signature(bars.size)
+        var matches = 0
+        var signedNextMove = 0.0
+        for (end in width until bars.size - 1) {
+            if (signature(end) == current) {
+                val move = bars[end + 1].close - bars[end].close
+                val scale = (bars[end].high - bars[end].low).coerceAtLeast(1e-10)
+                signedNextMove += (move / scale).coerceIn(-1.0, 1.0)
+                matches++
+            }
+        }
+        val bias = if (matches == 0) 0.0 else (signedNextMove / matches).coerceIn(-1.0, 1.0)
+        val label = when {
+            matches >= 3 && bias >= 0.18 -> "نمط متكرر بميل صاعد"
+            matches >= 3 && bias <= -0.18 -> "نمط متكرر بميل هابط"
+            matches >= 2 -> "نمط متكرر بلا ميل تاريخي واضح"
+            else -> "لا يوجد تكرار كافٍ للنمط"
+        }
+        return PatternInsight(label, matches, bias)
+    }
+
+    private fun lastPivot(bars: List<VisualCandle>, highs: Boolean): Double? {
+        for (index in bars.lastIndex - 2 downTo max(2, bars.size - 70)) {
+            val value = if (highs) bars[index].high else bars[index].low
+            val confirmed = (index - 2..index + 2).all { other ->
+                other == index || if (highs) value > bars[other].high else value < bars[other].low
+            }
+            if (confirmed) return value
+        }
+        return null
+    }
+
+    private fun normalizedReturn(closes: List<Double>, periods: Int, atr: Double): Double {
+        val index = (closes.lastIndex - periods).coerceAtLeast(0)
+        return ((closes.last() - closes[index]) / atr).coerceIn(-4.0, 4.0) / 4.0
+    }
+
+    private fun efficiency(values: List<Double>, period: Int): Double {
+        val start = (values.lastIndex - period).coerceAtLeast(0)
+        val path = (start + 1..values.lastIndex).sumOf { abs(values[it] - values[it - 1]) }
+        return if (path <= 0.0) 0.0 else abs(values.last() - values[start]) / path
+    }
+
+    private fun ema(values: List<Double>, period: Int): Double {
+        val alpha = 2.0 / (period + 1.0)
+        var value = values.first()
+        for (i in 1 until values.size) value = values[i] * alpha + value * (1.0 - alpha)
+        return value
+    }
+
+    private fun rsi(values: List<Double>, period: Int): Double {
+        if (values.size <= period) return 50.0
+        var gain = 0.0
+        var loss = 0.0
+        for (i in values.size - period until values.size) {
+            val delta = values[i] - values[i - 1]
+            if (delta > 0.0) gain += delta else loss -= delta
+        }
+        return when {
+            gain + loss <= 0.0 -> 50.0
+            loss <= 0.0 -> 100.0
+            else -> 100.0 - 100.0 / (1.0 + gain / loss)
+        }
+    }
+
+    private fun valid(bar: VisualCandle): Boolean =
+        bar.open.isFinite() && bar.high.isFinite() && bar.low.isFinite() && bar.close.isFinite() &&
+            bar.high > bar.low && bar.high >= max(bar.open, bar.close) && bar.low <= min(bar.open, bar.close)
+}
+
+data class PairModelSample(
+    val pair: String, val createdAt: Long, val features: CandleLearningFeatures,
+    val label: Int, val predictedProbability: Double = -1.0
+)
+
+data class DecisionStump(val featureIndex: Int, val threshold: Double, val leftValue: Double, val rightValue: Double)
+
+data class PairModelSnapshot(
+    val pair: String, val baseLogit: Double, val stumps: List<DecisionStump>,
+    val sequenceWeights: List<Double>, val sequenceBias: Double,
+    val calibrationSlope: Double, val calibrationIntercept: Double,
+    val validationAccuracy: Double, val validationLogLoss: Double,
+    val baselineLogLoss: Double, val validationBrier: Double,
+    val validationSamples: Int, val trainedSamples: Int, val approved: Boolean,
+    val externalAccuracy: Double = 0.0, val externalLogLoss: Double = 0.0, val externalSamples: Int = 0
+)
+
+data class PairModelPrediction(
+    val probabilityUp: Double, val probabilityDown: Double, val confidence: Double,
+    val patternLabel: String, val validationAccuracy: Double, val modelSamples: Int
+)
+
+data class PairModelTrainingReport(
+    val pair: String, val trainingSamples: Int, val holdoutSamples: Int,
+    val accuracyPercent: Double?, val baselineAccuracyPercent: Double?,
+    val logLoss: Double?, val approved: Boolean, val message: String
+)
+
+object PairLearningEngine {
+    const val MIN_TRAINING_SAMPLES = 240
+    private const val MIN_VALIDATION_SAMPLES = 30
+    private const val TREE_ROUNDS = 36
+    private const val TREE_LEARNING_RATE = 0.075
+    private const val TREE_MIN_LEAF = 8
+    private const val SEQUENCE_EPOCHS = 260
+
+    fun train(pair: String, input: List<PairModelSample>): PairModelSnapshot? {
+        val samples = input.filter { it.label == -1 || it.label == 1 }.sortedBy { it.createdAt }
+        if (samples.size < MIN_TRAINING_SAMPLES) return null
+        if (samples.any {
+                it.features.technical.size != PairMlFeatureExtractor.TECHNICAL_SIZE ||
+                    it.features.sequence.size != PairMlFeatureExtractor.SEQUENCE_SIZE
+            }) return null
+        val split = (samples.size * 0.80).toInt().coerceIn(150, samples.size - MIN_VALIDATION_SAMPLES)
+        val train = samples.take(split)
+        val validation = samples.drop(split)
+        if (validation.size < MIN_VALIDATION_SAMPLES) return null
+
+        val positives = train.count { it.label > 0 }
+        val prevalence = (positives.toDouble() / train.size).coerceIn(0.02, 0.98)
+        val baseLogit = logit(prevalence)
+        val tree = fitBoostedStumps(train, baseLogit)
+        val sequence = fitSequenceModel(train)
+        val rawValidation = validation.map { sample ->
+            rawProbability(sample.features, baseLogit, tree, sequence.first, sequence.second)
+        }
+        val labels = validation.map { if (it.label > 0) 1.0 else 0.0 }
+        val calibrator = fitCalibration(rawValidation, labels)
+        val calibrated = rawValidation.map { calibrate(it, calibrator.first, calibrator.second) }
+        val modelLogLoss = logLoss(calibrated, labels)
+        val modelBrier = brier(calibrated, labels)
+        val modelAccuracy = accuracy(calibrated, labels)
+        val baselineLogLoss = logLoss(List(validation.size) { prevalence }, labels)
+        val approved = validation.size >= MIN_VALIDATION_SAMPLES &&
+            modelLogLoss < baselineLogLoss * 0.985 && modelAccuracy >= 0.50
+
+        return PairModelSnapshot(
+            pair = pair, baseLogit = baseLogit, stumps = tree,
+            sequenceWeights = sequence.first.toList(), sequenceBias = sequence.second,
+            calibrationSlope = calibrator.first, calibrationIntercept = calibrator.second,
+            validationAccuracy = modelAccuracy, validationLogLoss = modelLogLoss,
+            baselineLogLoss = baselineLogLoss, validationBrier = modelBrier,
+            validationSamples = validation.size, trainedSamples = samples.size, approved = approved
+        )
+    }
+
+    fun predict(features: CandleLearningFeatures, model: PairModelSnapshot): PairModelPrediction? {
+        if (!model.approved || features.technical.size != PairMlFeatureExtractor.TECHNICAL_SIZE ||
+            features.sequence.size != PairMlFeatureExtractor.SEQUENCE_SIZE) return null
+        val raw = rawProbability(features, model.baseLogit, model.stumps,
+            model.sequenceWeights.toDoubleArray(), model.sequenceBias)
+        val up = calibrate(raw, model.calibrationSlope, model.calibrationIntercept).coerceIn(0.01, 0.99)
+        return PairModelPrediction(
+            probabilityUp = up, probabilityDown = 1.0 - up, confidence = max(up, 1.0 - up),
+            patternLabel = features.pattern, validationAccuracy = model.validationAccuracy,
+            modelSamples = model.trainedSamples
+        )
+    }
+
+    fun evaluateExternal(model: PairModelSnapshot, samples: List<PairModelSample>): PairModelTrainingReport {
+        val valid = samples.filter { it.label == -1 || it.label == 1 }
+        if (valid.size < MIN_VALIDATION_SAMPLES) {
+            return PairModelTrainingReport(model.pair, model.trainedSamples, valid.size, null, null, null, false,
+                "الاختبار الخارجي يحتاج إلى 30 عينة حاسمة على الأقل.")
+        }
+        val probabilities = valid.map { sample ->
+            predict(sample.features, model)?.probabilityUp ?: return PairModelTrainingReport(
+                model.pair, model.trainedSamples, valid.size, null, null, null, false,
+                "تعذّر حساب تنبؤات الاختبار الخارجي."
+            )
+        }
+        val labels = valid.map { if (it.label > 0) 1.0 else 0.0 }
+        val modelLoss = logLoss(probabilities, labels)
+        val positiveRate = valid.count { it.label > 0 }.toDouble() / valid.size
+        val baseLoss = logLoss(List(valid.size) { positiveRate.coerceIn(0.01, 0.99) }, labels)
+        val acc = accuracy(probabilities, labels)
+        val baselineAcc = max(labels.count { it >= 0.5 }, labels.count { it < 0.5 }).toDouble() / labels.size
+        val approved = model.approved && modelLoss < baseLoss * 0.99 && acc >= 0.50
+        return PairModelTrainingReport(
+            pair = model.pair, trainingSamples = model.trainedSamples, holdoutSamples = valid.size,
+            accuracyPercent = acc * 100.0, baselineAccuracyPercent = baselineAcc * 100.0,
+            logLoss = modelLoss, approved = approved,
+            message = if (approved) "اجتاز الاختبار الخارجي ولم يستخدم عينات الاختبار في التدريب."
+                else "لم يجتز الاختبار الخارجي؛ لن يُفعّل هذا النموذج."
+        )
+    }
+
+    private fun fitBoostedStumps(train: List<PairModelSample>, baseLogit: Double): List<DecisionStump> {
+        val matrix = train.map { it.features.technical }
+        val labels = train.map { if (it.label > 0) 1.0 else 0.0 }
+        val logits = DoubleArray(train.size) { baseLogit }
+        val stumps = mutableListOf<DecisionStump>()
+        repeat(TREE_ROUNDS) {
+            val probabilities = logits.map { sigmoid(it) }
+            val gradients = labels.indices.map { labels[it] - probabilities[it] }
+            val hessians = probabilities.map { max(0.02, it * (1.0 - it)) }
+            var bestGain = 0.0
+            var best: DecisionStump? = null
+            for (feature in 0 until PairMlFeatureExtractor.TECHNICAL_SIZE) {
+                val ordered = matrix.indices.sortedBy { matrix[it][feature] }
+                var gradLeft = 0.0
+                var hessLeft = 0.0
+                val totalGrad = gradients.sum()
+                val totalHess = hessians.sum()
+                for (cut in 1 until ordered.size) {
+                    val previousIndex = ordered[cut - 1]
+                    gradLeft += gradients[previousIndex]
+                    hessLeft += hessians[previousIndex]
+                    if (cut < TREE_MIN_LEAF || ordered.size - cut < TREE_MIN_LEAF) continue
+                    val leftValue = matrix[previousIndex][feature]
+                    val rightValue = matrix[ordered[cut]][feature]
+                    if (rightValue - leftValue < 1e-8) continue
+                    val gradRight = totalGrad - gradLeft
+                    val hessRight = totalHess - hessLeft
+                    val gain = gradLeft * gradLeft / (hessLeft + 2.0) +
+                        gradRight * gradRight / (hessRight + 2.0) -
+                        totalGrad * totalGrad / (totalHess + 2.0)
+                    if (gain > bestGain) {
+                        bestGain = gain
+                        val leftLeaf = (TREE_LEARNING_RATE * gradLeft / (hessLeft + 2.0)).coerceIn(-0.65, 0.65)
+                        val rightLeaf = (TREE_LEARNING_RATE * gradRight / (hessRight + 2.0)).coerceIn(-0.65, 0.65)
+                        best = DecisionStump(feature, (leftValue + rightValue) / 2.0, leftLeaf, rightLeaf)
+                    }
+                }
+            }
+            val chosen = best ?: return@repeat
+            stumps.add(chosen)
+            for (i in logits.indices) {
+                val value = matrix[i][chosen.featureIndex]
+                logits[i] += if (value <= chosen.threshold) chosen.leftValue else chosen.rightValue
+            }
+        }
+        return stumps
+    }
+
+    private fun fitSequenceModel(train: List<PairModelSample>): Pair<DoubleArray, Double> {
+        val weights = DoubleArray(PairMlFeatureExtractor.SEQUENCE_SIZE)
+        var bias = 0.0
+        val learningRate = 0.035
+        repeat(SEQUENCE_EPOCHS) {
+            val gradients = DoubleArray(weights.size)
+            var biasGradient = 0.0
+            train.forEach { sample ->
+                val p = sigmoid(dot(weights, sample.features.sequence) + bias)
+                val target = if (sample.label > 0) 1.0 else 0.0
+                val error = target - p
+                for (j in weights.indices) gradients[j] += error * sample.features.sequence[j]
+                biasGradient += error
+            }
+            val scale = learningRate / train.size
+            for (j in weights.indices) {
+                weights[j] = (weights[j] + scale * gradients[j] - 0.002 * weights[j]).coerceIn(-2.5, 2.5)
+            }
+            bias = (bias + scale * biasGradient).coerceIn(-3.0, 3.0)
+        }
+        return weights to bias
+    }
+
+    private fun fitCalibration(raw: List<Double>, labels: List<Double>): Pair<Double, Double> {
+        var slope = 1.0
+        var intercept = 0.0
+        repeat(240) {
+            var gradA = 0.0
+            var gradB = 0.0
+            raw.indices.forEach { i ->
+                val x = logit(raw[i])
+                val prediction = sigmoid(slope * x + intercept)
+                val error = prediction - labels[i]
+                gradA += error * x
+                gradB += error
+            }
+            val scale = 0.035 / raw.size
+            slope = (slope - scale * gradA).coerceIn(0.15, 3.5)
+            intercept = (intercept - scale * gradB).coerceIn(-2.5, 2.5)
+        }
+        return slope to intercept
+    }
+
+    private fun rawProbability(
+        features: CandleLearningFeatures, baseLogit: Double, stumps: List<DecisionStump>,
+        sequenceWeights: DoubleArray, sequenceBias: Double
+    ): Double {
+        var treeLogit = baseLogit
+        stumps.forEach { stump ->
+            val value = features.technical[stump.featureIndex]
+            treeLogit += if (value <= stump.threshold) stump.leftValue else stump.rightValue
+        }
+        val treeProbability = sigmoid(treeLogit)
+        val sequenceProbability = sigmoid(dot(sequenceWeights, features.sequence) + sequenceBias)
+        return (0.55 * treeProbability + 0.45 * sequenceProbability).coerceIn(0.001, 0.999)
+    }
+
+    private fun calibrate(raw: Double, slope: Double, intercept: Double): Double =
+        sigmoid(slope * logit(raw) + intercept)
+    private fun dot(weights: DoubleArray, features: List<Double>): Double {
+        var result = 0.0
+        for (i in weights.indices) result += weights[i] * features[i]
+        return result
+    }
+    private fun sigmoid(x: Double): Double = 1.0 / (1.0 + exp(-x.coerceIn(-18.0, 18.0)))
+    private fun logit(p: Double): Double {
+        val safe = p.coerceIn(0.001, 0.999)
+        return ln(safe / (1.0 - safe))
+    }
+    private fun logLoss(probabilities: List<Double>, labels: List<Double>): Double {
+        if (probabilities.isEmpty()) return 1.0
+        return probabilities.indices.map { i ->
+            val p = probabilities[i].coerceIn(0.001, 0.999)
+            -(labels[i] * ln(p) + (1.0 - labels[i]) * ln(1.0 - p))
+        }.average()
+    }
+    private fun brier(probabilities: List<Double>, labels: List<Double>): Double =
+        if (probabilities.isEmpty()) 1.0 else probabilities.indices.map { i ->
+            val d = probabilities[i] - labels[i]
+            d * d
+        }.average()
+    private fun accuracy(probabilities: List<Double>, labels: List<Double>): Double =
+        if (probabilities.isEmpty()) 0.0 else probabilities.indices.count {
+            (probabilities[it] >= 0.5) == (labels[it] >= 0.5)
+        }.toDouble() / probabilities.size
+}
+
+/**
+ * Per-symbol training store. Only matured labels or the first 70% of an imported
+ * history are retained as supervised examples. The final 30% remains an external holdout.
+ */
+object PairLearningRepository {
+    private const val DATABASE = "q_lens_pair_learning.db"
+    private const val DATABASE_VERSION = 1
+    private const val TABLE = "pair_samples"
+    private const val PREFS = "q_lens_pair_models"
+    private const val MODEL_PREFIX = "approved_model_"
+    private const val DEGRADED_PREFIX = "degraded_"
+    private const val MAX_SAMPLES_PER_PAIR = 10_000
+
+    @Synchronized
+    fun approvedModel(context: Context, pair: String): PairModelSnapshot? {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = modelKey(pair)
+        if (prefs.getBoolean(DEGRADED_PREFIX + key, false)) return null
+        val raw = prefs.getString(MODEL_PREFIX + key, null) ?: return null
+        return decodeModel(raw)?.takeIf { it.approved && it.pair == pair }
+    }
+
+    @Synchronized
+    fun recordMaturedOutcome(
+        context: Context, pair: String, featureJson: String, outcome: String,
+        predictedProbabilityUp: Double, timestampMillis: Long
+    ) {
+        val features = CandleLearningFeatures.decode(featureJson) ?: return
+        val label = when (outcome) { "WIN" -> 1; "LOSS" -> -1; else -> return }
+        val canonicalPair = canonicalPair(pair)
+        if (canonicalPair.isBlank()) return
+        val db = Database(context.applicationContext).writableDatabase
+        val key = "LIVE|" + canonicalPair + "|" + timestampMillis + "|" + featureJson.hashCode()
+        val values = ContentValues().apply {
+            put("sample_key", key)
+            put("pair", canonicalPair)
+            put("created_at", timestampMillis)
+            put("technical", encodeArray(features.technical))
+            put("sequence", encodeArray(features.sequence))
+            put("pattern", features.pattern)
+            put("label", label)
+            put("predicted_up", predictedProbabilityUp.takeIf { it.isFinite() && it in 0.0..1.0 } ?: -1.0)
+            put("source", "LIVE")
+        }
+        db.insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_IGNORE)
+        trimPair(db, canonicalPair)
+        db.close()
+        updateDrift(context.applicationContext, canonicalPair)
+        val count = sampleCount(context.applicationContext, canonicalPair)
+        if (count >= PairLearningEngine.MIN_TRAINING_SAMPLES &&
+            (count % 20 == 0 || approvedModel(context.applicationContext, canonicalPair) == null)
+        ) retrain(context.applicationContext, canonicalPair)
+    }
+
+    /** Train on first 70%; test on frozen last 30%. Features stop before each target. */
+    @Synchronized
+    fun importHistory(context: Context, history: OhlcHistory): PairModelTrainingReport {
+        val bars = history.bars.mapIndexed { index, bar ->
+            VisualCandle(index, bar.open, bar.high, bar.low, bar.close, bar.close >= bar.open)
+        }
+        if (bars.size < 300) return PairModelTrainingReport(
+            history.asset, 0, 0, null, null, null, false,
+            "تدريب النموذج يحتاج 300 شمعة على الأقل؛ استوردت " + bars.size + " فقط."
+        )
+        val cut = (bars.size * 0.70).toInt().coerceAtLeast(100)
+        val samples = ArrayList<PairModelSample>()
+        for (targetIndex in 51 until cut) {
+            val previous = bars[targetIndex - 1]
+            val target = bars[targetIndex]
+            if (abs(target.close - previous.close) <= max(1e-10, (previous.high - previous.low) * 0.005)) continue
+            val features = PairMlFeatureExtractor.extract(bars.subList(0, targetIndex)) ?: continue
+            samples.add(PairModelSample(
+                pair = canonicalPair(history.asset), createdAt = history.bars[targetIndex].timestampMillis,
+                features = features, label = if (target.close > previous.close) 1 else -1
+            ))
+        }
+        if (samples.size < PairLearningEngine.MIN_TRAINING_SAMPLES) return PairModelTrainingReport(
+            history.asset, samples.size, 0, null, null, null, false,
+            "بعد استبعاد العينات غير الصالحة، لم يتبقّ عدد كافٍ للتدريب."
+        )
+        insertSamples(context.applicationContext, samples,
+            "CSV|" + canonicalPair(history.asset) + "|" + history.importedAtMillis)
+        val model = PairLearningEngine.train(history.asset, samples)
+            ?: return PairModelTrainingReport(history.asset, samples.size, 0, null, null, null, false,
+                "لم يتمكن النموذج من تكوين اختبار تحقق زمني صالح.")
+        val holdout = ArrayList<PairModelSample>()
+        for (targetIndex in cut until bars.size) {
+            val previous = bars[targetIndex - 1]
+            val target = bars[targetIndex]
+            if (abs(target.close - previous.close) <= max(1e-10, (previous.high - previous.low) * 0.005)) continue
+            val features = PairMlFeatureExtractor.extract(bars.subList(0, targetIndex)) ?: continue
+            holdout.add(PairModelSample(
+                pair = canonicalPair(history.asset), createdAt = history.bars[targetIndex].timestampMillis,
+                features = features, label = if (target.close > previous.close) 1 else -1
+            ))
+        }
+        val external = PairLearningEngine.evaluateExternal(model, holdout)
+        val qualified = model.copy(
+            approved = external.approved,
+            externalAccuracy = external.accuracyPercent?.div(100.0) ?: 0.0,
+            externalLogLoss = external.logLoss ?: 0.0,
+            externalSamples = external.holdoutSamples
+        )
+        if (external.approved) saveBestModel(context.applicationContext, qualified)
+        return external.copy(
+            pair = history.asset, trainingSamples = samples.size,
+            message = external.message + " · تدريب زمني على أول 70% واختبار مستقل على آخر 30%."
+        )
+    }
+
+    @Synchronized
+    fun retrain(context: Context, pair: String): PairModelTrainingReport {
+        val samples = readSamples(context.applicationContext, pair)
+        val candidate = PairLearningEngine.train(pair, samples)
+            ?: return PairModelTrainingReport(pair, samples.size, 0, null, null, null, false,
+                "العينات غير كافية لإعادة تدريب النموذج.")
+        if (!candidate.approved) return PairModelTrainingReport(
+            pair, candidate.trainedSamples, candidate.validationSamples,
+            candidate.validationAccuracy * 100.0, null, candidate.validationLogLoss, false,
+            "فشل اختبار التحقق الزمني؛ بقي النموذج السابق دون تغيير."
+        )
+        val saved = saveBestModel(context.applicationContext, candidate)
+        return PairModelTrainingReport(
+            pair, candidate.trainedSamples, candidate.validationSamples,
+            candidate.validationAccuracy * 100.0, null, candidate.validationLogLoss, saved,
+            if (saved) "اجتاز النموذج التحقق الزمني وتم حفظ أفضل نسخة للزوج."
+            else "لم يتحسن النموذج الجديد عن أفضل نسخة محفوظة؛ لم يتم استبدالها."
+        )
+    }
+
+    @Synchronized
+    fun sampleCount(context: Context, pair: String): Int {
+        val db = Database(context.applicationContext).readableDatabase
+        val count = db.rawQuery("SELECT COUNT(*) FROM $TABLE WHERE pair=?", arrayOf(canonicalPair(pair))).use {
+            if (it.moveToFirst()) it.getInt(0) else 0
+        }
+        db.close()
+        return count
+    }
+
+    private fun readSamples(context: Context, pair: String): List<PairModelSample> {
+        val db = Database(context).readableDatabase
+        val result = mutableListOf<PairModelSample>()
+        db.rawQuery(
+            "SELECT created_at, technical, sequence, pattern, label, predicted_up FROM $TABLE WHERE pair=? ORDER BY created_at ASC LIMIT ?",
+            arrayOf(canonicalPair(pair), MAX_SAMPLES_PER_PAIR.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val technical = decodeArray(cursor.getString(1), PairMlFeatureExtractor.TECHNICAL_SIZE) ?: continue
+                val sequence = decodeArray(cursor.getString(2), PairMlFeatureExtractor.SEQUENCE_SIZE) ?: continue
+                result.add(PairModelSample(
+                    pair = canonicalPair(pair), createdAt = cursor.getLong(0),
+                    features = CandleLearningFeatures(technical, sequence, cursor.getString(3) ?: ""),
+                    label = cursor.getInt(4), predictedProbability = cursor.getDouble(5)
+                ))
+            }
+        }
+        db.close()
+        return result
+    }
+
+    private fun insertSamples(context: Context, samples: List<PairModelSample>, sourcePrefix: String) {
+        val db = Database(context).writableDatabase
+        db.beginTransaction()
+        try {
+            samples.forEachIndexed { index, sample ->
+                val values = ContentValues().apply {
+                    put("sample_key", sourcePrefix + "|" + index)
+                    put("pair", canonicalPair(sample.pair))
+                    put("created_at", sample.createdAt)
+                    put("technical", encodeArray(sample.features.technical))
+                    put("sequence", encodeArray(sample.features.sequence))
+                    put("pattern", sample.features.pattern)
+                    put("label", sample.label)
+                    put("predicted_up", -1.0)
+                    put("source", "CSV")
+                }
+                db.insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            samples.map { canonicalPair(it.pair) }.distinct().forEach { trimPair(db, it) }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+            db.close()
+        }
+    }
+
+    private fun trimPair(db: SQLiteDatabase, pair: String) {
+        db.execSQL(
+            "DELETE FROM $TABLE WHERE pair=? AND id NOT IN (SELECT id FROM $TABLE WHERE pair=? ORDER BY created_at DESC LIMIT ?)",
+            arrayOf(pair, pair, MAX_SAMPLES_PER_PAIR)
+        )
+    }
+
+    private fun updateDrift(context: Context, pair: String) {
+        val db = Database(context).readableDatabase
+        val probabilities = mutableListOf<Pair<Double, Int>>()
+        db.rawQuery(
+            "SELECT predicted_up,label FROM $TABLE WHERE pair=? AND source='LIVE' AND predicted_up>=0 ORDER BY created_at DESC LIMIT 50",
+            arrayOf(pair)
+        ).use {
+            while (it.moveToNext()) probabilities.add(it.getDouble(0) to it.getInt(1))
+        }
+        db.close()
+        if (probabilities.size < 30) return
+        val brier = probabilities.map { (p, label) ->
+            val target = if (label > 0) 1.0 else 0.0
+            (p - target) * (p - target)
+        }.average()
+        val accuracy = probabilities.count { (p, label) -> (p >= 0.5) == (label > 0) }.toDouble() / probabilities.size
+        val degraded = brier > 0.30 || accuracy < 0.46
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putBoolean(DEGRADED_PREFIX + modelKey(pair), degraded).apply()
+    }
+
+    private fun saveBestModel(context: Context, candidate: PairModelSnapshot): Boolean {
+        if (!candidate.approved) return false
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = modelKey(candidate.pair)
+        val current = decodeModel(prefs.getString(MODEL_PREFIX + key, null) ?: "")
+        val isBetter = current == null || !current.approved ||
+            candidate.validationLogLoss < current.validationLogLoss * 0.995
+        if (!isBetter) return false
+        prefs.edit().putString(MODEL_PREFIX + key, encodeModel(candidate))
+            .putBoolean(DEGRADED_PREFIX + key, false).apply()
+        return true
+    }
+
+    private fun modelKey(pair: String): String =
+        canonicalPair(pair).map { if (it.isLetterOrDigit()) it else '_' }.joinToString("")
+    private fun canonicalPair(pair: String): String =
+        pair.trim().uppercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+    private fun encodeArray(values: List<Double>): String =
+        values.joinToString(",") { String.format(Locale.US, "%.6f", it) }
+    private fun decodeArray(raw: String, expected: Int): List<Double>? {
+        val values = raw.split(',').mapNotNull { it.toDoubleOrNull() }
+        return values.takeIf { it.size == expected && it.all(Double::isFinite) }
+    }
+
+    private fun encodeModel(model: PairModelSnapshot): String = JSONObject().apply {
+        put("pair", model.pair)
+        put("base", model.baseLogit)
+        put("stumps", JSONArray().apply {
+            model.stumps.forEach { stump ->
+                put(JSONArray().put(stump.featureIndex).put(stump.threshold).put(stump.leftValue).put(stump.rightValue))
+            }
+        })
+        put("sequenceWeights", JSONArray(model.sequenceWeights))
+        put("sequenceBias", model.sequenceBias)
+        put("calibrationSlope", model.calibrationSlope)
+        put("calibrationIntercept", model.calibrationIntercept)
+        put("validationAccuracy", model.validationAccuracy)
+        put("validationLogLoss", model.validationLogLoss)
+        put("baselineLogLoss", model.baselineLogLoss)
+        put("validationBrier", model.validationBrier)
+        put("validationSamples", model.validationSamples)
+        put("trainedSamples", model.trainedSamples)
+        put("approved", model.approved)
+        put("externalAccuracy", model.externalAccuracy)
+        put("externalLogLoss", model.externalLogLoss)
+        put("externalSamples", model.externalSamples)
+    }.toString()
+
+    private fun decodeModel(raw: String): PairModelSnapshot? = try {
+        val root = JSONObject(raw)
+        val stumpsJson = root.getJSONArray("stumps")
+        val stumps = (0 until stumpsJson.length()).map { i ->
+            val row = stumpsJson.getJSONArray(i)
+            DecisionStump(row.getInt(0), row.getDouble(1), row.getDouble(2), row.getDouble(3))
+        }
+        val weightsJson = root.getJSONArray("sequenceWeights")
+        val weights = (0 until weightsJson.length()).map { weightsJson.getDouble(it) }
+        if (weights.size != PairMlFeatureExtractor.SEQUENCE_SIZE ||
+            stumps.any { it.featureIndex !in 0 until PairMlFeatureExtractor.TECHNICAL_SIZE }) return null
+        PairModelSnapshot(
+            pair = root.getString("pair"), baseLogit = root.getDouble("base"),
+            stumps = stumps, sequenceWeights = weights,
+            sequenceBias = root.getDouble("sequenceBias"),
+            calibrationSlope = root.getDouble("calibrationSlope"),
+            calibrationIntercept = root.getDouble("calibrationIntercept"),
+            validationAccuracy = root.getDouble("validationAccuracy"),
+            validationLogLoss = root.getDouble("validationLogLoss"),
+            baselineLogLoss = root.getDouble("baselineLogLoss"),
+            validationBrier = root.getDouble("validationBrier"),
+            validationSamples = root.getInt("validationSamples"),
+            trainedSamples = root.getInt("trainedSamples"), approved = root.getBoolean("approved"),
+            externalAccuracy = root.optDouble("externalAccuracy", 0.0),
+            externalLogLoss = root.optDouble("externalLogLoss", 0.0),
+            externalSamples = root.optInt("externalSamples", 0)
+        )
+    } catch (_: Exception) { null }
+
+    private class Database(context: Context) : SQLiteOpenHelper(context, DATABASE, null, DATABASE_VERSION) {
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE $TABLE (" +
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                    "sample_key TEXT NOT NULL UNIQUE," +
+                    "pair TEXT NOT NULL," +
+                    "created_at INTEGER NOT NULL," +
+                    "technical TEXT NOT NULL," +
+                    "sequence TEXT NOT NULL," +
+                    "pattern TEXT NOT NULL," +
+                    "label INTEGER NOT NULL," +
+                    "predicted_up REAL NOT NULL DEFAULT -1," +
+                    "source TEXT NOT NULL)"
+            )
+            db.execSQL("CREATE INDEX idx_pair_samples ON $TABLE(pair,created_at)")
+        }
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    }
+}
