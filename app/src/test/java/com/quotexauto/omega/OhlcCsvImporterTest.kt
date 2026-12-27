@@ -19,6 +19,24 @@ class OhlcCsvImporterTest {
         assertTrue(history.bars.all { it.high >= it.open && it.high >= it.close && it.low <= it.open && it.low <= it.close })
     }
 
+    @Test
+    fun walkForwardExcludesTargetsSeparatedByMissingM1Intervals() {
+        val rows = (0 until 60).joinToString("\\n") { i ->
+            val gapAdjustedIndex = i + if (i >= 55) 1 else 0
+            val time = 1_700_000_000L + gapAdjustedIndex * 60L
+            val close = 1.1000 + i * 0.0001
+            "$time," + (close - 0.00005) + "," + (close + 0.00008) + "," + (close - 0.00009) + "," + close
+        }
+        val history = OhlcCsvImporter.parse("timestamp,open,high,low,close\\n" + rows, "EUR/USD", "M1")
+        assertEquals(1, history.missingIntervalCount)
+
+        val result = HistoricalBacktester.evaluateImported(history)
+        assertEquals(10, result.holdoutSamples + result.excludedDataGaps)
+        assertEquals(9, result.holdoutSamples)
+        assertEquals(1, result.excludedDataGaps)
+        assertTrue(!result.isReady)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsDuplicateTimestamps() {
         val rows = (0 until 60).joinToString("\n") {
