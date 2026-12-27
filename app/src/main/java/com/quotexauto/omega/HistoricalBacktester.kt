@@ -14,6 +14,7 @@ data class HistoricalBacktestResult(
     val losses: Int = 0,
     val draws: Int = 0,
     val missed: Int = 0,
+    val excludedDataGaps: Int = 0,
     val folds: Int = 0,
     val dataSource: String = "لقطات الشاشة",
     val asset: String = "غير محدد",
@@ -72,7 +73,8 @@ object HistoricalBacktester {
             history.asset,
             history.bars.takeLast(HistoricalBacktestResult.MAX_HISTORY_CANDLES)
                 .map { it.timestampMillis },
-            HistoricalBacktestResult.MIN_OHLC_WARMUP_CANDLES
+            HistoricalBacktestResult.MIN_OHLC_WARMUP_CANDLES,
+            history.expectedIntervalMillis
         )
     }
 
@@ -91,7 +93,8 @@ object HistoricalBacktester {
         dataSource: String,
         asset: String,
         timestamps: List<Long>?,
-        requiredWarmup: Int
+        requiredWarmup: Int,
+        expectedIntervalMillis: Long? = null
     ): HistoricalBacktestResult {
         val minimum = requiredWarmup + HistoricalBacktestResult.MIN_HOLDOUT_SAMPLES
         if (bars.size < minimum) {
@@ -115,8 +118,18 @@ object HistoricalBacktester {
         var losses = 0
         var draws = 0
         var missed = 0
+        var excludedDataGaps = 0
+        var eligibleHoldoutSamples = 0
 
         for (targetIndex in holdoutStart until bars.size) {
+            if (timestamps != null && expectedIntervalMillis != null) {
+                val elapsed = timestamps[targetIndex] - timestamps[targetIndex - 1]
+                if (elapsed < expectedIntervalMillis * 0.5 || elapsed > expectedIntervalMillis * 1.5) {
+                    excludedDataGaps++
+                    continue
+                }
+            }
+            eligibleHoldoutSamples++
             val prediction = predictUsingPastOnly(bars, targetIndex)
             val previous = bars[targetIndex - 1]
             val target = bars[targetIndex]
@@ -139,16 +152,20 @@ object HistoricalBacktester {
             if (correct) wins++ else losses++
         }
 
-        val foldCount = ceil(holdoutCount / foldSize.toDouble()).toInt()
+        val foldCount = if (eligibleHoldoutSamples > 0) {
+            val eligibleFoldSize = max(1, ceil(eligibleHoldoutSamples / HistoricalBacktestResult.TARGET_FOLDS.toDouble()).toInt())
+            ceil(eligibleHoldoutSamples / eligibleFoldSize.toDouble()).toInt()
+        } else 0
         return HistoricalBacktestResult(
             historyCandles = bars.size,
             holdoutStart = holdoutStart,
-            holdoutSamples = holdoutCount,
+            holdoutSamples = eligibleHoldoutSamples,
             predictions = predictions,
             wins = wins,
             losses = losses,
             draws = draws,
             missed = missed,
+            excludedDataGaps = excludedDataGaps,
             folds = foldCount,
             dataSource = dataSource,
             asset = asset,
