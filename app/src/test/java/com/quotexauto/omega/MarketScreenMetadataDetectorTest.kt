@@ -39,6 +39,14 @@ class MarketScreenMetadataDetectorTest {
     }
 
     @Test
+    fun recognizesM4SoM1SignalEngineCannotMistakeItForM1() {
+        val result = MarketScreenMetadataDetector.parse("EUR/USD OTC M4")
+        assertEquals("EUR/USD OTC", result.uniquePair)
+        assertEquals("M4", result.uniqueTimeframe)
+        assertEquals("M4", MarketScreenMetadataStoreTestAdapter.normalize("M4"))
+    }
+
+    @Test
     fun rejectsOrdinaryTextThatLooksLikeNoCurrencyPair() {
         val result = MarketScreenMetadataDetector.parse("CALL PUT UP DOWN M1")
         assertNull(result.uniquePair)

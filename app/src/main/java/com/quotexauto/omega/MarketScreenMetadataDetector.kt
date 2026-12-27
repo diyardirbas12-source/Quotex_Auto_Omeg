@@ -31,7 +31,7 @@ object MarketScreenMetadataDetector {
         RegexOption.IGNORE_CASE
     )
     private val timeframeRegex = Regex(
-        "\\bM\\s*(1|2|3|5|10|15|30)\\b|\\b(1|2|3|5|10|15|30)\\s*(?:MIN|MINUTE)S?\\b",
+        "\\bM\\s*(1|2|3|4|5|10|15|30)\\b|\\b(1|2|3|4|5|10|15|30)\\s*(?:MIN|MINUTE)S?\\b",
         RegexOption.IGNORE_CASE
     )
 
@@ -82,7 +82,7 @@ object MarketScreenMetadataStore {
 
     fun setTimeframe(context: Context, timeframe: String): String {
         val clean = timeframe.trim().uppercase(Locale.ROOT)
-        require(clean in setOf("M1", "M2", "M3", "M5", "M10", "M15", "M30")) {
+        require(clean in setOf("M1", "M2", "M3", "M4", "M5", "M10", "M15", "M30")) {
             "الإطار الزمني المستخرج غير مدعوم."
         }
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
