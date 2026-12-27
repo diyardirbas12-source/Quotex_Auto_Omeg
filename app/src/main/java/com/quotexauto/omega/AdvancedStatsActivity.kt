@@ -58,7 +58,16 @@ class AdvancedStatsActivity : ComponentActivity() {
             var pairWalkForward by remember { mutableStateOf(PairBacktestStore.readAll(this@AdvancedStatsActivity)) }
             var historyMessage by remember { mutableStateOf("استورد CSV يحتوي على Time,Open,High,Low,Close؛ يلزم 60 شمعة على الأقل ويمكن اختبار حتى 5,000.") }
             var modelReport by remember { mutableStateOf<PairModelTrainingReport?>(null) }
-            var archivedBars by remember { mutableStateOf(0) }
+            var archivedBars by remember {
+                mutableStateOf(
+                    PairLearningRepository.archiveCount(
+                        this@AdvancedStatsActivity,
+                        PaperSignalJournal.activePair(this@AdvancedStatsActivity)
+                    )
+                )
+            }
+            var csvArchivedBars by remember { mutableStateOf(0) }
+            var screenArchivedBars by remember { mutableStateOf(0) }
             var metadataStatus by remember { mutableStateOf(MarketScreenMetadataStore.status(this@AdvancedStatsActivity)) }
             var detectedTimeframe by remember { mutableStateOf(MarketScreenMetadataStore.timeframe(this@AdvancedStatsActivity)) }
 
@@ -92,6 +101,8 @@ class AdvancedStatsActivity : ComponentActivity() {
                             importedBacktest = tested
                             modelReport = fitted
                             archivedBars = PairLearningRepository.archiveCount(this@AdvancedStatsActivity, parsed.asset, parsed.timeframe)
+                            csvArchivedBars = PairLearningRepository.archiveCount(this@AdvancedStatsActivity, parsed.asset, parsed.timeframe, "CSV_IMPORT")
+                            screenArchivedBars = PairLearningRepository.archiveCount(this@AdvancedStatsActivity, parsed.asset, "M1", "SCREEN_ESTIMATED_M1")
                             pairWalkForward = PairBacktestStore.readAll(this@AdvancedStatsActivity)
                             historyMessage = "تم استيراد " + parsed.bars.size + " شمعة للزوج " + parsed.asset +
                                 "؛ Walk-Forward: " + (tested.accuracyPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "غير كافٍ") +
@@ -119,6 +130,12 @@ class AdvancedStatsActivity : ComponentActivity() {
                     vision = VisionStateStore.read(this@AdvancedStatsActivity)
                     metadataStatus = MarketScreenMetadataStore.status(this@AdvancedStatsActivity)
                     detectedTimeframe = MarketScreenMetadataStore.timeframe(this@AdvancedStatsActivity)
+                    val archivePair = PaperSignalJournal.activePair(this@AdvancedStatsActivity)
+                    if (archivePair != "غير محدد") {
+                        archivedBars = PairLearningRepository.archiveCount(this@AdvancedStatsActivity, archivePair)
+                        csvArchivedBars = PairLearningRepository.archiveCount(this@AdvancedStatsActivity, archivePair, "M1", "CSV_IMPORT")
+                        screenArchivedBars = PairLearningRepository.archiveCount(this@AdvancedStatsActivity, archivePair, "M1", "SCREEN_ESTIMATED_M1")
+                    }
                     delay(1_000L)
                 }
             }
@@ -150,8 +167,11 @@ class AdvancedStatsActivity : ComponentActivity() {
                                 MetricRow("الأصل", history.asset)
                                 MetricRow("الإطار", history.timeframe)
                                 MetricRow("عدد الشموع الصالحة", history.bars.size.toString())
-                                MetricRow("الشموع المؤرشفة لهذا الزوج/الإطار", archivedBars.toString())
+                                MetricRow("إجمالي الشموع المؤرشفة", archivedBars.toString())
+                                MetricRow("شموع CSV المستوردة", csvArchivedBars.toString())
+                                MetricRow("شموع الشاشة المحفوظة تقديرياً M1", screenArchivedBars.toString())
                                 MetricRow("فجوات زمنية في الملف", history.missingIntervalCount.toString())
+                                Text("شموع الشاشة محفوظة كقيم هندسية نسبية مع طابع زمني تقديري من ساعة Android. لا تُخلط مع OHLC الحقيقي في ملفات CSV ولا تُستخدم وحدها لاعتماد نموذج تاريخي.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                                 importedBacktest?.let { result ->
                                     MetricRow("نمط التحقق", "Expanding Walk-Forward")
                                     MetricRow("عدد الطيات الزمنية", result.folds.toString())
