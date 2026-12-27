@@ -82,6 +82,15 @@ object MarketScreenMetadataStore {
         return clean
     }
 
+    fun status(context: Context): String =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("status", "بانتظار قراءة الزوج والإطار من شاشة الرسم") ?: "بانتظار قراءة الزوج والإطار من شاشة الرسم"
+
+    fun setStatus(context: Context, value: String) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString("status", value.take(180)).apply()
+    }
+
     fun clear(context: Context) {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .clear().apply()
