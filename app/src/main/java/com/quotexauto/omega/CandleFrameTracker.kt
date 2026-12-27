@@ -50,9 +50,11 @@ class CandleFrameTracker {
             // body and wick geometry when the chart autoscale changes because a new
             // extreme entered the visible window.
             val candleRange = (candle.high - candle.low).coerceAtLeast(1e-8)
+            val bodyTop = max(candle.open, candle.close)
+            val bodyBottom = kotlin.math.min(candle.open, candle.close)
             val normalizedOpen = (candle.open - candle.low) / candleRange
-            val normalizedHigh = 1.0
-            val normalizedLow = 0.0
+            val normalizedHigh = (candle.high - bodyTop) / candleRange
+            val normalizedLow = (bodyBottom - candle.low) / candleRange
             val normalizedClose = (candle.close - candle.low) / candleRange
             var bestIndex = -1
             var bestCost = Double.MAX_VALUE
