@@ -360,7 +360,9 @@ object PairLearningEngine {
         val acc = accuracy(probabilities, labels)
         val baselinePredictUp = trainingPrevalence >= 0.5
         val baselineAcc = labels.count { (it >= 0.5) == baselinePredictUp }.toDouble() / labels.size
-        val approved = model.approved && modelLoss < baseLoss * 0.99 && acc >= 0.50
+        val approved = model.approved &&
+            modelLoss < baseLoss * 0.99 &&
+            acc >= max(0.50, baselineAcc - 0.03)
         return PairModelTrainingReport(
             pair = model.pair, trainingSamples = model.trainedSamples, holdoutSamples = valid.size,
             accuracyPercent = acc * 100.0, baselineAccuracyPercent = baselineAcc * 100.0,
@@ -561,14 +563,27 @@ object PairLearningRepository {
             put("predicted_up", predictedProbabilityUp.takeIf { it.isFinite() && it in 0.0..1.0 } ?: -1.0)
             put("source", "LIVE")
         }
-        db.insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_IGNORE)
-        trimPair(db, canonicalPair)
-        db.close()
+        val insertedId = try {
+            val result = db.insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_IGNORE)
+            trimPair(db, canonicalPair)
+            result
+        } finally {
+            db.close()
+        }
+        // Duplicate outcomes are ignored and must not advance the retraining cadence.
+        if (insertedId == -1L) return
         updateDrift(context.applicationContext, canonicalPair)
         val count = sampleCount(context.applicationContext, canonicalPair)
-        if (count >= PairLearningEngine.MIN_TRAINING_SAMPLES && count % 20 == 0) {
-            trainingExecutor.execute {
-                runCatching { retrain(context.applicationContext, canonicalPair) }
+        if (count >= PairLearningEngine.MIN_TRAINING_SAMPLES) {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val cadenceKey = "new_labels_since_retrain_" + modelKey(canonicalPair)
+            val pendingNewLabels = prefs.getInt(cadenceKey, 0) + 1
+            val shouldRetrain = pendingNewLabels >= 20
+            prefs.edit().putInt(cadenceKey, if (shouldRetrain) 0 else pendingNewLabels).apply()
+            if (shouldRetrain) {
+                trainingExecutor.execute {
+                    runCatching { retrain(context.applicationContext, canonicalPair) }
+                }
             }
         }
     }
