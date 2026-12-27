@@ -488,7 +488,7 @@ class ScreenAnalyzerService : Service() {
                                 diagnostics.visualFreezeFrames >= 7 ->
                                     "تدفق صورة الشاشة متجمّد؛ تم استبعاد هذا الإطار."
                                 !hasEnoughCandles ->
-                                    "يلزم 50 شمعة مغلقة على الأقل؛ المتوفر " +
+                                    "يلزم 34 شمعة مغلقة على الأقل؛ المتوفر " +
                                         rawAnalysis.closedCandles.size + "."
                                 !hasDirection ->
                                     liveCandidate.reason
