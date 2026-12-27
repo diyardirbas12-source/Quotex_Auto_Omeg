@@ -7,6 +7,7 @@ import android.content.ContentValues
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
@@ -510,13 +511,16 @@ object PairLearningEngine {
  */
 object PairLearningRepository {
     private const val DATABASE = "q_lens_pair_learning.db"
-    private const val DATABASE_VERSION = 1
+    private const val DATABASE_VERSION = 2
     private const val TABLE = "pair_samples"
     private const val ARCHIVE_TABLE = "market_candles"
     private const val PREFS = "q_lens_pair_models"
     private const val MODEL_PREFIX = "approved_model_"
     private const val DEGRADED_PREFIX = "degraded_"
     private const val MAX_SAMPLES_PER_PAIR = 10_000
+    private val trainingExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "q-lens-pair-training").apply { isDaemon = true }
+    }
 
     @Synchronized
     fun approvedModel(context: Context, pair: String): PairModelSnapshot? {
@@ -557,15 +561,17 @@ object PairLearningRepository {
         db.close()
         updateDrift(context.applicationContext, canonicalPair)
         val count = sampleCount(context.applicationContext, canonicalPair)
-        if (count >= PairLearningEngine.MIN_TRAINING_SAMPLES &&
-            (count % 20 == 0)
-        ) retrain(context.applicationContext, canonicalPair)
+        if (count >= PairLearningEngine.MIN_TRAINING_SAMPLES && count % 20 == 0) {
+            trainingExecutor.execute {
+                runCatching { retrain(context.applicationContext, canonicalPair) }
+            }
+        }
     }
 
     /** Train on first 70%; test on frozen last 30%. Features stop before each target. */
     @Synchronized
     fun importHistory(context: Context, history: OhlcHistory): PairModelTrainingReport {
-        archiveHistory(context.applicationContext, history, "EXTERNAL_FEED_OR_CSV")
+        archiveHistory(context.applicationContext, history, "CSV_IMPORT")
         val bars = history.bars.mapIndexed { index, bar ->
             VisualCandle(index, bar.open, bar.high, bar.low, bar.close, bar.close >= bar.open)
         }
@@ -887,8 +893,16 @@ object PairLearningRepository {
                     "source TEXT NOT NULL)"
             )
             db.execSQL("CREATE INDEX idx_pair_samples ON $TABLE(pair,created_at)")
+            createArchiveTable(db)
+        }
+
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) createArchiveTable(db)
+        }
+
+        private fun createArchiveTable(db: SQLiteDatabase) {
             db.execSQL(
-                "CREATE TABLE $ARCHIVE_TABLE (" +
+                "CREATE TABLE IF NOT EXISTS $ARCHIVE_TABLE (" +
                     "id INTEGER PRIMARY KEY AUTOINCREMENT," +
                     "pair TEXT NOT NULL," +
                     "timeframe TEXT NOT NULL," +
@@ -900,12 +914,13 @@ object PairLearningRepository {
                     "source TEXT NOT NULL)"
             )
             db.execSQL(
-                "CREATE UNIQUE INDEX idx_market_candle_unique ON $ARCHIVE_TABLE(pair,timeframe,timestamp_ms)"
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_market_candle_unique " +
+                    "ON $ARCHIVE_TABLE(pair,timeframe,timestamp_ms)"
             )
             db.execSQL(
-                "CREATE INDEX idx_market_candle_time ON $ARCHIVE_TABLE(pair,timeframe,timestamp_ms)"
+                "CREATE INDEX IF NOT EXISTS idx_market_candle_time " +
+                    "ON $ARCHIVE_TABLE(pair,timeframe,timestamp_ms)"
             )
         }
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
     }
 }
