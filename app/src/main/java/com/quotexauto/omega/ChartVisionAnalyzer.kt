@@ -293,8 +293,8 @@ object ChartVisionAnalyzer {
                     bodyHeight = bodyHeight,
                     colorPurity = colorPurity,
                     detectionConfidence = confidence,
-                    bodyTopPixel = scanTop + bestTop,
-                    bodyBottomPixel = scanTop + bestBottom
+                    bodyTopPixel = bestTop,
+                    bodyBottomPixel = bestBottom
                 )
             )
         }
