@@ -17,7 +17,8 @@ class CandleCloseSignalGateTest {
         assertFalse(gate.isInPublishWindow(60_000L))
         assertTrue(gate.isInPublishWindow(100_000L))
 
-        assertFalse(gate.isFinalizationTime(49_999L))
+        assertFalse(gate.isFinalizationTime(54_999L))
+        assertTrue(gate.isFinalizationTime(55_000L))
         assertTrue(gate.isFinalizationTime(57_000L))
         assertTrue(gate.isFinalizationTime(59_999L))
     }
@@ -25,14 +26,14 @@ class CandleCloseSignalGateTest {
     @Test
     fun allowsConsensusToBeCollectedAcrossSeveralFrames() {
         val gate = CandleCloseSignalGate()
-        assertTrue(gate.isInPublishWindow(50_000L))
+        assertTrue(gate.isInPublishWindow(30_000L))
         assertTrue(gate.isInPublishWindow(56_000L))
         assertTrue(gate.isInPublishWindow(55_000L))
         assertTrue(gate.isInPublishWindow(58_000L))
     }
 
     @Test
-    fun finalizationStartsExactlyWhenTenSecondsRemain() {
+    fun finalizationStartsExactlyWhenFiveSecondsRemain() {
         val gate = CandleCloseSignalGate()
         assertFalse(gate.isFinalizationTime(54_999L))
         assertTrue(gate.isFinalizationTime(55_000L))
