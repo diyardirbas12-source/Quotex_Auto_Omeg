@@ -65,6 +65,9 @@ class AdvancedStatsActivity : ComponentActivity() {
             var feedComparison by remember { mutableStateOf<MarketFeedComparison?>(null) }
             var modelReport by remember { mutableStateOf<PairModelTrainingReport?>(null) }
             var feedLoading by remember { mutableStateOf(false) }
+            var archivedBars by remember { mutableStateOf(0) }
+            var metadataStatus by remember { mutableStateOf(MarketScreenMetadataStore.status(this@AdvancedStatsActivity)) }
+            var detectedTimeframe by remember { mutableStateOf(MarketScreenMetadataStore.timeframe(this@AdvancedStatsActivity)) }
 
             val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {
@@ -95,6 +98,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                             importedHistory = parsed
                             importedBacktest = tested
                             modelReport = fitted
+                            archivedBars = PairLearningRepository.archiveCount(this@AdvancedStatsActivity, parsed.asset, parsed.timeframe)
                             pairWalkForward = PairBacktestStore.readAll(this@AdvancedStatsActivity)
                             historyMessage = "تم استيراد " + parsed.bars.size + " شمعة للزوج " + parsed.asset +
                                 "؛ Walk-Forward: " + (tested.accuracyPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "غير كافٍ") +
@@ -120,6 +124,8 @@ class AdvancedStatsActivity : ComponentActivity() {
                 while (true) {
                     journal = PaperSignalJournal.readSummary(this@AdvancedStatsActivity)
                     vision = VisionStateStore.read(this@AdvancedStatsActivity)
+                    metadataStatus = MarketScreenMetadataStore.status(this@AdvancedStatsActivity)
+                    detectedTimeframe = MarketScreenMetadataStore.timeframe(this@AdvancedStatsActivity)
                     delay(1_000L)
                 }
             }
@@ -151,6 +157,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                                 MetricRow("الأصل", history.asset)
                                 MetricRow("الإطار", history.timeframe)
                                 MetricRow("عدد الشموع الصالحة", history.bars.size.toString())
+                                MetricRow("الشموع المؤرشفة لهذا الزوج/الإطار", archivedBars.toString())
                                 MetricRow("فجوات زمنية في الملف", history.missingIntervalCount.toString())
                                 importedBacktest?.let { result ->
                                     MetricRow("نمط التحقق", "Expanding Walk-Forward")
@@ -243,6 +250,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                                             importedHistory = result.history
                                             importedBacktest = tested
                                             modelReport = fitted
+                                            archivedBars = PairLearningRepository.archiveCount(this@AdvancedStatsActivity, result.history.asset, result.history.timeframe)
                                             pairWalkForward = PairBacktestStore.readAll(this@AdvancedStatsActivity)
                                             feedMessage = "وصلت بيانات " + result.history.asset + "؛ حداثة " +
                                                 result.freshness + "؛ عمر آخر شمعة " + result.ageSeconds + " ثانية."
@@ -335,7 +343,9 @@ class AdvancedStatsActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("حفظ الزوج النشط") }
                             Text(message, color = Color(0xFFFFC56B), fontSize = 11.sp)
-                            Text("التطبيق لا يستطيع معرفة رمز الزوج من رسم الشاشة بصورة موثوقة؛ أدخل الرمز الظاهر في Quotex قبل بدء تسجيله.", color = Color.LightGray, fontSize = 10.sp)
+                            MetricRow("إطار الرسم الذي تعرّف عليه OCR", detectedTimeframe)
+                            Text(metadataStatus, color = Color.LightGray, fontSize = 10.sp)
+                            Text("يستخدم OCR قراءة محلية كل عدة ثوانٍ، ويغير الزوج أو الإطار فقط بعد قراءتين متطابقتين ووجود اختيار وحيد. عند وجود عدة أزواج في قائمة جانبية لن يخمّن الزوج؛ راجع العنوان وحدد الزوج يدوياً.", color = Color.LightGray, fontSize = 10.sp)
                         }
 
                         StatsCard("LIVE CAPTURE • قياس وصول الإطار") {
