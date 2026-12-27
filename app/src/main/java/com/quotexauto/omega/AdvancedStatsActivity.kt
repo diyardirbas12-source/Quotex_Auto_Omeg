@@ -173,8 +173,10 @@ class AdvancedStatsActivity : ComponentActivity() {
                         StatsCard("LIVE MARKET CONTEXT • حالة السوق الحالية") {
                             MetricRow("حالة السوق", vision.marketRegime)
                             MetricRow("نسبة التذبذب ATR", vision.volatilityRatio)
-                            MetricRow("منطقة الدعم", vision.supportLevel)
-                            MetricRow("منطقة المقاومة", vision.resistanceLevel)
+                            MetricRow("نطاق الدعم", vision.supportZone)
+                            MetricRow("مركز الدعم", vision.supportLevel)
+                            MetricRow("نطاق المقاومة", vision.resistanceZone)
+                            MetricRow("مركز المقاومة", vision.resistanceLevel)
                             MetricRow("الاختراق الكاذب", vision.falseBreakout)
                             Text("الأصوات المستقلة: " + vision.strategyConsensus, color = Color.LightGray, fontSize = 10.sp)
                         }
