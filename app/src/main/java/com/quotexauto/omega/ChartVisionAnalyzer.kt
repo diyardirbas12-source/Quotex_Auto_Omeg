@@ -17,7 +17,10 @@ data class VisualCandle(
     val pixelHeight: Int = 0,
     val bodyHeight: Int = 0,
     val colorPurity: Double = 1.0,
-    val detectionConfidence: Double = 1.0
+    val detectionConfidence: Double = 1.0,
+    val trackId: Long = 0L,
+    val bodyTopPixel: Int = 0,
+    val bodyBottomPixel: Int = 0
 )
 
 data class IndicatorDecision(
@@ -55,7 +58,12 @@ data class FrameDiagnostics(
     val lastFrameAt: Long = 0L,
     val analyzedFrameNumber: Long = 0L,
     val acceptedCandles: Int = 0,
-    val detectionQuality: Double = 0.0
+    val detectionQuality: Double = 0.0,
+    val chartRegionTopPx: Int = 0,
+    val chartRegionBottomPx: Int = 0,
+    val paletteLabel: String = "ألوان قياسية",
+    val trackedCandles: Int = 0,
+    val matchedCandles: Int = 0
 ) {
     fun regionLabel(): String {
         if (frameWidth <= 0 || frameHeight <= 0) return "غير متاح"
@@ -89,6 +97,7 @@ object ChartVisionAnalyzer {
     }
 
     private var workspace: Workspace? = null
+    private val candleTracker = CandleFrameTracker()
 
     /**
      * Reads only the chart ROI into reusable buffers. The full screenshot is never
@@ -104,8 +113,8 @@ object ChartVisionAnalyzer {
         val height = bitmap.height
         val scanLeft = (width * 0.015f).toInt().coerceAtLeast(0)
         val scanRight = (width * 0.94f).toInt().coerceAtMost(width)
-        val scanTop = (height * 0.14f).toInt().coerceAtLeast(0)
-        val scanBottom = (height * 0.69f).toInt().coerceAtMost(height)
+        val scanTop = (height * 0.06f).toInt().coerceAtLeast(0)
+        val scanBottom = (height * 0.88f).toInt().coerceAtMost(height)
         val scanWidth = scanRight - scanLeft
         val scanHeight = scanBottom - scanTop
 
@@ -138,16 +147,24 @@ object ChartVisionAnalyzer {
         java.util.Arrays.fill(ws.rowCounts, 0)
         bitmap.getPixels(ws.pixels, 0, scanWidth, scanLeft, scanTop, scanWidth, scanHeight)
 
-        val candles = ArrayList<VisualCandle>(min(120, scanWidth / 3))
+        val palette = AdaptiveCandlePalette.estimate(ws.pixels)
+        val detectedRegion = ChartRegionDetector.detect(ws.pixels, scanWidth, scanHeight, palette)
+        val chartTop = detectedRegion?.top ?: ((height * 0.14f).toInt() - scanTop).coerceIn(0, scanHeight - 1)
+        val chartBottom = detectedRegion?.bottomExclusive ?: ((height * 0.69f).toInt() - scanTop).coerceIn(chartTop + 1, scanHeight)
+        val chartHeight = (chartBottom - chartTop).coerceAtLeast(1)
+        val maxComponentWidth = (scanWidth * 0.035f).toInt().coerceIn(18, 42)
+        val minComponentHeight = max(3, (chartHeight * 0.006f).toInt())
+        val candles = ArrayList<VisualCandle>(min(160, scanWidth / 3))
+        val fragments = ArrayList<ColorFragment>(min(400, scanWidth / 2))
         var colorPixelCount = 0
         var componentCount = 0
 
         fun relativeValue(y: Double): Double =
-            (100.0 - (y / scanHeight.toDouble() * 100.0)).coerceIn(0.0, 100.0)
+            (100.0 - ((y - chartTop).coerceIn(0.0, chartHeight.toDouble()) / chartHeight.toDouble() * 100.0)).coerceIn(0.0, 100.0)
 
-        for (start in 0 until regionArea) {
+        for (start in (chartTop * scanWidth) until (chartBottom * scanWidth)) {
             if (ws.visited[start]) continue
-            if (candleColorKind(ws.pixels[start]) == 0) continue
+            if (palette.classify(ws.pixels[start]) == 0) continue
 
             componentCount++
             var head = 0
@@ -182,14 +199,14 @@ object ChartVisionAnalyzer {
 
                 for (dy in -1..1) {
                     val ny = localY + dy
-                    if (ny !in 0 until scanHeight) continue
+                    if (ny !in chartTop until chartBottom) continue
                     for (dx in -1..1) {
                         if (dx == 0 && dy == 0) continue
                         val nx = localX + dx
                         if (nx !in 0 until scanWidth) continue
                         val neighbor = ny * scanWidth + nx
                         if (ws.visited[neighbor]) continue
-                        if (candleColorKind(ws.pixels[neighbor]) != 0) {
+                        if (palette.classify(ws.pixels[neighbor]) != 0) {
                             ws.visited[neighbor] = true
                             ws.queue[tail++] = neighbor
                         }
@@ -200,10 +217,14 @@ object ChartVisionAnalyzer {
             val componentWidth = maxX - minX + 1
             val componentHeight = maxY - minY + 1
             val majorityPixels = max(red, green)
+            val componentKind = if (green >= red) 1 else -1
+            if (componentWidth <= 3 && componentHeight >= 2 && componentPixels >= 2) {
+                fragments.add(ColorFragment(minX, maxX, minY, maxY, componentKind, colorTotalSafe(red, green)))
+            }
             val colorTotal = red + green
             val colorPurity = if (colorTotal > 0) majorityPixels.toDouble() / colorTotal else 0.0
-            if (componentWidth !in 2..22 || componentHeight < 4 ||
-                componentHeight > scanHeight * 0.52f || componentPixels < max(6, componentWidth)
+            if (componentWidth < 2 || componentWidth > maxComponentWidth || componentHeight < minComponentHeight ||
+                componentHeight > chartHeight * 0.64f || componentPixels < max(6, componentWidth)
             ) {
                 java.util.Arrays.fill(ws.rowCounts, minY.coerceAtLeast(0), (maxY + 1).coerceAtMost(scanHeight), 0)
                 continue
@@ -213,7 +234,7 @@ object ChartVisionAnalyzer {
                 continue
             }
 
-            val bodyThreshold = max(2, ceil(componentWidth * 0.32).toInt())
+            val bodyThreshold = max(2, ceil(componentWidth * 0.36).toInt())
             var bestTop = -1
             var bestBottom = -1
             var runTop = -1
@@ -271,7 +292,9 @@ object ChartVisionAnalyzer {
                     pixelHeight = componentHeight,
                     bodyHeight = bodyHeight,
                     colorPurity = colorPurity,
-                    detectionConfidence = confidence
+                    detectionConfidence = confidence,
+                    bodyTopPixel = scanTop + bestTop,
+                    bodyBottomPixel = scanTop + bestBottom
                 )
             )
         }
@@ -289,22 +312,25 @@ object ChartVisionAnalyzer {
                 acc
             }
 
-        val closed = if (ordered.size > 1) ordered.dropLast(1) else emptyList()
+        val mergedWicks = mergeDetachedWicks(ordered, fragments, scanLeft, scanTop, chartTop, chartHeight, maxComponentWidth)
+        val tracking = candleTracker.update(mergedWicks)
+        val tracked = tracking.candles
+        val closed = if (tracked.size > 1) tracked.dropLast(1) else emptyList()
         val closeValues = closed.map { it.close }
         val decision = IndicatorEngine.evaluate(closeValues, closed, weights)
-        val preCloseDecision = if (ordered.size >= StrategyEngine.MIN_CANDLES) {
-            IndicatorEngine.evaluate(ordered.map { it.close }, ordered, weights)
+        val preCloseDecision = if (tracked.size >= StrategyEngine.MIN_CANDLES) {
+            IndicatorEngine.evaluate(tracked.map { it.close }, tracked, weights)
         } else {
             decision
         }
 
-        val acceptedLeft = ordered.minOfOrNull { it.x } ?: scanLeft
-        val acceptedRight = ordered.maxOfOrNull { it.x } ?: scanRight
-        val acceptedTop = if (ordered.isEmpty()) scanTop else {
-            scanTop + ((100.0 - ordered.maxOf { it.high }) / 100.0 * scanHeight).toInt()
+        val acceptedLeft = tracked.minOfOrNull { it.x } ?: scanLeft
+        val acceptedRight = tracked.maxOfOrNull { it.x } ?: scanRight
+        val acceptedTop = if (tracked.isEmpty()) scanTop + chartTop else {
+            scanTop + chartTop + ((100.0 - tracked.maxOf { it.high }) / 100.0 * chartHeight).toInt()
         }
-        val acceptedBottom = if (ordered.isEmpty()) scanBottom else {
-            scanTop + ((100.0 - ordered.minOf { it.low }) / 100.0 * scanHeight).toInt()
+        val acceptedBottom = if (tracked.isEmpty()) scanTop + chartBottom else {
+            scanTop + chartTop + ((100.0 - tracked.minOf { it.low }) / 100.0 * chartHeight).toInt()
         }
         val padX = max(8, (width * 0.01f).toInt())
         val padY = max(6, (height * 0.008f).toInt())
@@ -318,28 +344,82 @@ object ChartVisionAnalyzer {
             colorPixels = colorPixelCount,
             candidateColumns = ws.activeColumns.count { it },
             candidateGroups = componentCount,
-            acceptedCandles = ordered.size,
-            detectionQuality = ordered.map { it.detectionConfidence }.average().let {
+            acceptedCandles = tracked.size,
+            detectionQuality = tracked.map { it.detectionConfidence }.average().let {
                 if (it.isFinite()) it else 0.0
-            }
+            },
+            chartRegionTopPx = scanTop + chartTop,
+            chartRegionBottomPx = scanTop + chartBottom,
+            paletteLabel = palette.label,
+            trackedCandles = tracking.activeTracks,
+            matchedCandles = tracking.matched
         )
         val reason = when {
-            ordered.isEmpty() && colorPixelCount > 0 ->
+            tracked.isEmpty() && colorPixelCount > 0 ->
                 "وُجدت بكسلات حمراء/خضراء، لكن لم تجتز أي مجموعة فحوص شكل الشمعة؛ ارفع وضوح الرسم وأزل المؤشرات المتداخلة."
-            ordered.isEmpty() ->
+            tracked.isEmpty() ->
                 "لم تُكتشف شموع حمراء/خضراء داخل منطقة الرسم؛ تحقق من ألوان الشموع وموضع الرسم."
             else -> decision.reason
         }
-        val finalDecision = if (ordered.isEmpty()) IndicatorEngine.waitDecision(reason, 0) else decision
+        val finalDecision = if (tracked.isEmpty()) IndicatorEngine.waitDecision(reason, 0) else decision
         return VisionAnalysis(
-            detectedCandles = ordered.size,
+            detectedCandles = tracked.size,
             decision = finalDecision,
             diagnostics = diagnostics,
             closedCloses = closeValues,
             closedCandles = closed,
             preCloseDecision = preCloseDecision,
-            allCandles = ordered
+            allCandles = tracked
         )
+    }
+
+    private data class ColorFragment(
+        val minX: Int,
+        val maxX: Int,
+        val minY: Int,
+        val maxY: Int,
+        val kind: Int,
+        val purity: Double
+    )
+
+    private fun colorTotalSafe(red: Int, green: Int): Double =
+        max(red, green).toDouble() / (red + green).coerceAtLeast(1)
+
+    private fun mergeDetachedWicks(
+        candles: List<VisualCandle>,
+        fragments: List<ColorFragment>,
+        scanLeft: Int,
+        scanTop: Int,
+        chartTop: Int,
+        chartHeight: Int,
+        maxComponentWidth: Int
+    ): List<VisualCandle> {
+        if (candles.isEmpty() || fragments.isEmpty()) return candles
+        val maxGap = max(3, (chartHeight * 0.018f).toInt())
+        return candles.map { candle ->
+            val bodyTop = candle.bodyTopPixel
+            val bodyBottom = candle.bodyBottomPixel
+            val candidateWicks = fragments.filter { fragment ->
+                val centerX = scanLeft + (fragment.minX + fragment.maxX) / 2
+                val width = fragment.maxX - fragment.minX + 1
+                val sameAxis = kotlin.math.abs(centerX - candle.x) <= max(3, candle.pixelWidth / 2 + 2)
+                val thin = width <= max(3, min(maxComponentWidth / 3, candle.pixelWidth / 2 + 1))
+                val above = fragment.maxY < bodyTop && bodyTop - fragment.maxY <= maxGap
+                val below = fragment.minY > bodyBottom && fragment.minY - bodyBottom <= maxGap
+                sameAxis && thin && (above || below) && fragment.purity >= 0.60
+            }
+            if (candidateWicks.isEmpty()) return@map candle
+            val minY = minOf(bodyTop, candidateWicks.minOf { it.minY })
+            val maxY = maxOf(bodyBottom, candidateWicks.maxOf { it.maxY })
+            val high = 100.0 - ((minY - chartTop).coerceIn(0, chartHeight) / chartHeight.toDouble() * 100.0)
+            val low = 100.0 - ((maxY - chartTop).coerceIn(0, chartHeight) / chartHeight.toDouble() * 100.0)
+            candle.copy(
+                high = max(candle.high, high),
+                low = min(candle.low, low),
+                pixelHeight = maxY - minY + 1,
+                detectionConfidence = (candle.detectionConfidence + 0.035).coerceAtMost(1.0)
+            )
+        }
     }
 
     internal fun candleColorKind(color: Int): Int {
