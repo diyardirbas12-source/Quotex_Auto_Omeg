@@ -44,4 +44,17 @@ class MarketScreenMetadataDetectorTest {
         assertNull(result.uniquePair)
         assertEquals("M1", result.uniqueTimeframe)
     }
+
+    @Test
+    fun recognizesHourlyTimeframeH1() {
+        val result = MarketScreenMetadataDetector.parse("EUR/USD OTC H1")
+        assertEquals("H1", result.uniqueTimeframe)
+        assertFalse(result.ambiguousTimeframe)
+    }
+
+    @Test
+    fun recognizesHourlyTimeframeWrittenAsOneHour() {
+        val result = MarketScreenMetadataDetector.parse("EUR/USD OTC 1H")
+        assertEquals("H1", result.uniqueTimeframe)
+    }
 }

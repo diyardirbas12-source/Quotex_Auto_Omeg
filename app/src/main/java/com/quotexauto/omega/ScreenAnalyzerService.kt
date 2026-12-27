@@ -93,14 +93,15 @@ class ScreenAnalyzerService : Service() {
     private var overlayExpanded = false
     private var overlayParams: WindowManager.LayoutParams? = null
 
-    // Analyse rolling M4 candles and lock a simple M1 entry about 10 seconds early.
+    // Analyse completed H1 candles; time the next M1 entry using the visible Quotex UTC clock.
     private val signalTimingGate = CandleCloseSignalGate()
     private val consensusGate = SignalConsensusGate(
         windowSize = 3,
         requiredMatches = 2,
-        minimumScore = FourMinuteTrendEntryEngine.MIN_ENTRY_SCORE
+        minimumScore = HourlyTrendEntryEngine.MIN_ENTRY_SCORE
     )
     private val minuteClock = MonotonicMinuteClock()
+    private val quotexClock = QuotexClockSynchronizer()
     private val marketRegimeTracker = MarketRegimeTracker()
     private var activeIntervalId = Long.MIN_VALUE
     private val minuteLatch = MinuteSignalLatch()
@@ -277,8 +278,9 @@ class ScreenAnalyzerService : Service() {
         maxCaptureLatencyMs = 0L
         missedOpportunityMinutes = 0
         lastQualificationReason = "جارٍ تحليل السوق؛ لن تصدر إشارة إلا بعد اجتياز جميع شروط الفرصة القوية."
+        quotexClock.reset()
         latchedDecision = IndicatorEngine.waitDecision(
-            "يحلل التطبيق الشموع باستمرار؛ يختار فرصة الدخول في نافذة 40–30 ثانية قبل شمعة M1 التالية، ويتجاوز الدقائق الضعيفة.",
+            "يحلل اتجاه شموع H1؛ لا يصدر وقت دخول إلا بعد مزامنة ساعة UTC الظاهرة في Quotex.",
             0
         )
         lastFrameAt = 0L
@@ -336,13 +338,13 @@ class ScreenAnalyzerService : Service() {
             val receiveElapsedNanos = SystemClock.elapsedRealtimeNanos()
             recordCaptureLatency(image.timestamp, receiveElapsedNanos)
             val elapsedNow = SystemClock.elapsedRealtime()
-            val now = minuteClock.now(elapsedNow)
+            val deviceNow = minuteClock.now(elapsedNow)
             val wallNow = System.currentTimeMillis()
             val clockOffsetMillis = minuteClock.wallClockOffsetMillis(wallNow, elapsedNow)
-            lastFrameAt = now
+            lastFrameAt = deviceNow
             frameNumber += 1
-            if (now - lastAnalyzedAt < FRAME_INTERVAL_MS) return
-            lastAnalyzedAt = now
+            if (deviceNow - lastAnalyzedAt < FRAME_INTERVAL_MS) return
+            lastAnalyzedAt = deviceNow
             analyzedFrameNumber += 1
 
             val bitmap = imageToBitmap(image)
@@ -352,7 +354,9 @@ class ScreenAnalyzerService : Service() {
                 if (lastVisualFingerprint == fingerprint) unchangedVisualFrames++
                 else unchangedVisualFrames = 0
                 lastVisualFingerprint = fingerprint
-                maybeDetectScreenMetadata(bitmap, now)
+                maybeDetectScreenMetadata(bitmap, deviceNow)
+                val now = quotexClock.now(deviceNow) ?: deviceNow
+                val quotexClockReady = quotexClock.isSynchronized(deviceNow)
                 val activePair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
                 if (cachedPairModelPair.isNotBlank() && activePair != cachedPairModelPair) {
                     resetPredictionForMarketChange("تم تغيير الزوج النشط إلى " + activePair)
@@ -382,44 +386,19 @@ class ScreenAnalyzerService : Service() {
                     )
                 }
                 val activeTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
-                var rawAnalysis = if (activeTimeframe == "M1") {
-                    visionResult
+                val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
+                val hourlyDecision = if (activeTimeframe == "H1") {
+                    HourlyTrendEntryEngine.evaluate(visionResult.closedCandles, baseDecision)
                 } else {
-                    val blocked = IndicatorEngine.waitDecision(
-                        "اختر رسم M1؛ سيجمع التطبيق منه شموع الأربع دقائق داخلياً.",
+                    IndicatorEngine.waitDecision(
+                        "اختر إطار H1 (ساعة واحدة) في Quotex؛ يجب تحليل شموع الساعة الفعلية.",
                         visionResult.closedCandles.size
                     )
-                    visionResult.copy(decision = blocked, preCloseDecision = blocked)
                 }
-                var screenM1History: List<ScreenM1Candle> = emptyList()
-                if (activeTimeframe == "M1") {
-                    // Use the visible candles directly; signal generation no longer
-                    // waits for a local SQLite candle archive to become populated.
-                    val orderedClosed = rawAnalysis.closedCandles.sortedBy { it.x }
-                    val latestClosedOpenTime = Math.floorDiv(now, 60_000L) * 60_000L - 60_000L
-                    screenM1History = orderedClosed.mapIndexed { index, candle ->
-                        ScreenM1Candle(
-                            timestampMillis = latestClosedOpenTime -
-                                (orderedClosed.lastIndex - index) * 60_000L,
-                            open = candle.open,
-                            high = candle.high,
-                            low = candle.low,
-                            close = candle.close
-                        )
-                    }
-                    val baseDecision = rawAnalysis.preCloseDecision ?: rawAnalysis.decision
-                    val fourMinuteDecision = FourMinuteTrendEntryEngine.evaluate(
-                        screenM1History,
-                        rawAnalysis.allCandles.lastOrNull(),
-                        baseDecision
-                    )
-                    rawAnalysis = rawAnalysis.copy(
-                        decision = fourMinuteDecision,
-                        preCloseDecision = fourMinuteDecision
-                    )
-                } else {
-                    lastArchivedScreenMinuteKey = ""
-                }
+                val rawAnalysis = visionResult.copy(
+                    decision = hourlyDecision,
+                    preCloseDecision = hourlyDecision
+                )
                 val regimeTransition = if (rawAnalysis.closedCandles.size >= 24) {
                     marketRegimeTracker.observe(rawAnalysis.decision.marketRegime)
                 } else {
@@ -456,8 +435,8 @@ class ScreenAnalyzerService : Service() {
                     }
                 }
 
-                // One simple method: M4 trend + M1 candle confirmation.
-                // Two matching reads out of three stabilize the direction.
+                // One strategy only: H1 trend. Time the next M1 entry from the
+                // UTC clock read directly from the Quotex screenshot.
                 val inSignalWindow = signalTimingGate.isInPublishWindow(now)
                 val liveCandidate = if (inSignalWindow) {
                     rawAnalysis.preCloseDecision ?: rawAnalysis.decision
@@ -465,18 +444,18 @@ class ScreenAnalyzerService : Service() {
                 var publishSignalNow = false
                 val hasDirection = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
                 val nextIntervalId = intervalId + 1L
-                val m4Count = FourMinuteTrendEntryEngine.aggregateFourMinute(screenM1History).size
-                val historyReady =
-                    screenM1History.size >= FourMinuteTrendEntryEngine.MIN_M1_CANDLES &&
-                        m4Count >= FourMinuteTrendEntryEngine.MIN_M4_CANDLES
+                val hourlyCount = rawAnalysis.closedCandles.size
+                val historyReady = activeTimeframe == "H1" &&
+                    hourlyCount >= HourlyTrendEntryEngine.MIN_H1_CANDLES
                 val visualReady =
                     diagnostics.visualFreezeFrames < 7 &&
-                        diagnostics.acceptedCandles >= 15 &&
-                        diagnostics.detectionQuality >= 0.45 &&
-                        diagnostics.geometryQuality >= 0.40
+                        diagnostics.acceptedCandles >= HourlyTrendEntryEngine.MIN_H1_CANDLES + 1 &&
+                        diagnostics.detectionQuality >= 0.40 &&
+                        diagnostics.geometryQuality >= 0.35
                 val candidateQualified =
-                    hasDirection &&
-                        liveCandidate.strengthScore >= FourMinuteTrendEntryEngine.MIN_ENTRY_SCORE &&
+                    quotexClockReady &&
+                        hasDirection &&
+                        liveCandidate.strengthScore >= HourlyTrendEntryEngine.MIN_ENTRY_SCORE &&
                         historyReady &&
                         visualReady
 
@@ -485,9 +464,11 @@ class ScreenAnalyzerService : Service() {
                         signal = "SCAN",
                         strengthScore = 0,
                         reason = when {
-                            !historyReady -> "بانتظار اكتمال شموع الأربع دقائق."
-                            !visualReady -> "جودة صورة الرسم غير كافية؛ أعد ضبط عرض الشموع."
-                            else -> "الاتجاه غير مكتمل بعد."
+                            activeTimeframe != "H1" -> "اختر H1 لتحليل شموع الساعة."
+                            !quotexClockReady -> "بانتظار مزامنة توقيت UTC الظاهر في Quotex."
+                            !historyReady -> "يلزم 6 شموع ساعة مكتملة على الأقل."
+                            !visualReady -> "جودة قراءة الشموع غير كافية؛ أعد ضبط الرسم."
+                            else -> "اتجاه الساعة غير مكتمل بعد."
                         }
                     )
                     lastQualificationReason = consensusInput.reason
@@ -498,10 +479,10 @@ class ScreenAnalyzerService : Service() {
                             candidateQualified && it.signal == liveCandidate.signal
                         }
                         if (finalCandidate != null &&
-                            finalCandidate.strengthScore >= FourMinuteTrendEntryEngine.MIN_ENTRY_SCORE) {
+                            finalCandidate.strengthScore >= HourlyTrendEntryEngine.MIN_ENTRY_SCORE) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
-                                    " الإشارة ثبتت قبل بداية الدقيقة الجديدة بنحو 10 ثوانٍ."
+                                    " الإشارة تثبت قبل موعد الدخول بعشر ثوانٍ بتوقيت UTC المقروء من Quotex."
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
@@ -511,7 +492,7 @@ class ScreenAnalyzerService : Service() {
                             }
                         } else {
                             lastQualificationReason =
-                                "لم تكتمل إشارة الاتجاه عند حد 10 ثوانٍ؛ ينتقل البحث إلى الدقيقة التالية."
+                                "لم تكتمل إشارة الساعة أو لم تتزامن ساعة Quotex عند موعد التثبيت؛ لن نصدر إشارة متأخرة."
                         }
                     }
                 } else if (signalTimingGate.isDeadlineMissed(now) &&
@@ -560,23 +541,35 @@ class ScreenAnalyzerService : Service() {
                     closedCandles = rawAnalysis.closedCandles
                 )
 
+                val signalTargetInterval = when {
+                    minuteLatch.isLockedFor(intervalId) -> intervalId
+                    minuteLatch.isLockedFor(intervalId + 1L) -> intervalId + 1L
+                    else -> intervalId + 1L
+                }
+                val targetEntryAt = signalTargetInterval * 60_000L
+                val entryClockText = formatUtc(targetEntryAt)
+                val expiryClockText = formatUtc(targetEntryAt + 60_000L)
                 val status = when {
                     diagnostics.visualFreezeFrames >= 7 ->
                         "الرسم متجمّد؛ حرّك الرسم أو أعد تشغيل الالتقاط."
-                    analysis.detectedCandles < 15 ->
-                        "لم تُقرأ شموع كافية؛ كبّر منطقة الرسم."
+                    activeTimeframe != "H1" ->
+                        "اختر شموع H1 (ساعة واحدة) في Quotex."
+                    !quotexClockReady ->
+                        "بانتظار قراءتين متطابقتين لساعة UTC في Quotex."
+                    analysis.detectedCandles < HourlyTrendEntryEngine.MIN_H1_CANDLES + 1 ->
+                        "يلزم 6 شموع ساعة مكتملة وواحدة جارية على الأقل."
                     publishSignalNow ->
                         "إشارة " + (if (stableDecision.signal == "UP") "صعود" else "هبوط") +
-                            " جاهزة قبل بداية الدقيقة الجديدة بنحو 10 ثوانٍ."
+                            "؛ دخول " + entryClockText + " UTC، انتهاء " + expiryClockText + "."
                     inSignalWindow ->
-                        "يفحص اتجاه الأربع دقائق؛ تُثبت الإشارة عند بقاء 10 ثوانٍ."
+                        "يفحص اتجاه الساعة؛ يثبت الإشارة قبل الدخول بعشر ثوانٍ."
                     signalTimingGate.isDeadlineMissed(now) &&
                         !minuteLatch.isLockedFor(intervalId + 1L) ->
-                        "لم تتكوّن إشارة مناسبة هذه المرة؛ يستمر التحليل للدقيقة التالية."
+                        "لم تتكوّن إشارة ساعة مناسبة؛ يستمر التحليل للدقيقة التالية."
                     stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
-                        "إشارة الدقيقة الحالية ثابتة؛ يجري تحليل الفرصة التالية."
+                        "إشارة الدقيقة " + entryClockText + " UTC؛ مدة الصفقة دقيقة واحدة."
                     else ->
-                        "تحليل مستمر لشموع الأربع دقائق."
+                        "تحليل مستمر لشموع الساعة؛ لا تدخل قبل ظهور إشارة."
                 }
                 VisionStateStore.write(
                     this@ScreenAnalyzerService,
@@ -587,10 +580,11 @@ class ScreenAnalyzerService : Service() {
                     diagnostics,
                     holdoutResult,
                     OnlineStrategyTrainer.read(this@ScreenAnalyzerService, activePair),
-                    if (minuteClock.hasWallClockChanged()) {
-                        "تحذير: ساعة Android تغيّرت عن مرجع بدء الجلسة؛ الانحراف " + clockOffsetMillis + " ms. لم يتم قياس فرق ساعة خادم Quotex."
+                    if (quotexClockReady) {
+                        "ساعة UTC مقروءة من شاشة Quotex؛ فرق التقدير عن Android: " +
+                            (quotexClock.offsetMillis(deviceNow) ?: 0L) + " ms."
                     } else {
-                        "ساعة Android مستقرة ضمن حد الفحص؛ انحرافها عن مرجع بدء الجلسة " + clockOffsetMillis + " ms. ساعة خادم Quotex غير متاحة."
+                        "لا توجد مزامنة OCR مستقرة لساعة Quotex UTC؛ لن يصدر التطبيق إشارة دخول غير متزامنة."
                     },
                     CaptureLatencyStats(
                         lastMs = lastCaptureLatencyMs,
@@ -600,8 +594,18 @@ class ScreenAnalyzerService : Service() {
                     ),
                     clockOffsetMillis
                 )
+                val targetIntervalForOverlay = when {
+                    (stableDecision.signal == "UP" || stableDecision.signal == "DOWN") &&
+                        minuteLatch.isLockedFor(intervalId) -> intervalId
+                    (stableDecision.signal == "UP" || stableDecision.signal == "DOWN") &&
+                        minuteLatch.isLockedFor(intervalId + 1L) -> intervalId + 1L
+                    else -> intervalId + 1L
+                }
+                val targetEntryAt = targetIntervalForOverlay * 60_000L
                 val untilBoundary = signalTimingGate.remainingMillis(now)
-                mainHandler.post { updateOverlay(analysis, untilBoundary, activePair) }
+                mainHandler.post {
+                    updateOverlay(analysis, untilBoundary, activePair, targetEntryAt, now, quotexClockReady)
+                }
             } finally {
                 bitmap.recycle()
             }
@@ -648,6 +652,13 @@ class ScreenAnalyzerService : Service() {
             recognizer.process(InputImage.fromBitmap(inputBitmap, 0))
                 .addOnSuccessListener(executor) { recognized ->
                     if (projection == null || shuttingDown) return@addOnSuccessListener
+                    val clockSynced = quotexClock.observe(recognized.text, now)
+                    if (clockSynced) {
+                        MarketScreenMetadataStore.setStatus(
+                            this@ScreenAnalyzerService,
+                            "تمت مزامنة توقيت UTC من الساعة الظاهرة في Quotex."
+                        )
+                    }
                     val parsed = MarketScreenMetadataDetector.parse(recognized.text)
                     val pairToApply = parsed.uniquePair?.let { detected ->
                         if (pairCandidate == detected) pairCandidateHits++ else {
@@ -964,8 +975,16 @@ class ScreenAnalyzerService : Service() {
         }
     }
 
-    private fun updateOverlay(analysis: VisionAnalysis, untilBoundaryMillis: Long, pair: String) {
+    private fun updateOverlay(
+        analysis: VisionAnalysis,
+        untilBoundaryMillis: Long,
+        pair: String,
+        targetEntryAtMillis: Long,
+        analysisTimeMillis: Long,
+        clockSynced: Boolean
+    ) {
         val decision = analysis.decision
+        val hasSignal = decision.signal == "UP" || decision.signal == "DOWN"
         val direction = when (decision.signal) {
             "UP" -> "صعود ↑"
             "DOWN" -> "هبوط ↓"
@@ -977,20 +996,40 @@ class ScreenAnalyzerService : Service() {
             "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
             else -> android.graphics.Color.rgb(255, 200, 105)
         })
-        val secondsToEntry = ((untilBoundaryMillis + 999L) / 1_000L).coerceAtLeast(0L)
-        detailsText?.text =
-            "شموع 4 دقائق: " + decision.closedCandles + " • الاتجاه: " + decision.overallTrend +
-                "\nالزوج: " + pair + " • بداية الدقيقة خلال: " + secondsToEntry + " ث"
-        reasonText?.text = when (decision.signal) {
-            "UP", "DOWN" -> "الإشارة جاهزة للصفقة التالية."
-            else -> if (decision.closedCandles < FourMinuteTrendEntryEngine.MIN_M4_CANDLES) {
-                "يجمع الشموع؛ لا توجد بيانات كافية بعد."
-            } else {
-                "يبحث عن اتجاه واضح. الإشارة قبل الدخول بـ10 ثوانٍ."
-            }
+
+        val entryClock = formatUtc(targetEntryAtMillis)
+        val expiryClock = formatUtc(targetEntryAtMillis + 60_000L)
+        val entryLabel = when {
+            !clockSynced -> "توقيت Quotex UTC: غير متزامن"
+            !hasSignal -> "لا يوجد دخول بعد"
+            else -> "الدخول: " + entryClock + " UTC"
         }
+        val secondsToEntry = ((untilBoundaryMillis + 999L) / 1_000L).coerceAtLeast(0L)
+
+        detailsText?.text =
+            "شموع الساعة: " + decision.closedCandles + " • الاتجاه: " + decision.overallTrend +
+                "\nالزوج: " + pair + " • " + entryLabel
+
+        reasonText?.text = when {
+            !clockSynced ->
+                "بانتظار قراءتين متطابقتين لساعة UTC؛ لا تدخل الآن."
+            MarketScreenMetadataStore.timeframe(this) != "H1" ->
+                "اختر إطار H1 في Quotex لتحليل شموع الساعة."
+            decision.closedCandles < HourlyTrendEntryEngine.MIN_H1_CANDLES ->
+                "يلزم 6 شموع ساعة مكتملة على الأقل."
+            hasSignal ->
+                "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."
+            else ->
+                "لا توجد إشارة مكتملة. لا تدخل الآن."
+        } + " • العدّ: " + secondsToEntry + " ث"
+
         showOverlay()
     }
+
+    private fun formatUtc(epochMillis: Long): String =
+        SimpleDateFormat("HH:mm:ss", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }.format(Date(epochMillis))
 
     private fun hideOverlay() {
         try {
@@ -1031,6 +1070,7 @@ class ScreenAnalyzerService : Service() {
         ChartVisionAnalyzer.resetTracking()
         marketRegimeTracker.reset()
         minuteClock.reset()
+        quotexClock.reset()
         activeIntervalId = Long.MIN_VALUE
         minuteLatch.reset()
         missedOpportunityMinutes = 0

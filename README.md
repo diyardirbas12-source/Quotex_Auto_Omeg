@@ -148,3 +148,15 @@ Version: `5.0.0` (versionCode 24)
 - The floating panel shows only the direction, completed M4 candle count, pair, and a short status message.
 - Keep the Quotex chart on M1. The app constructs M4 internally from visible M1 candles so it can still time the next one-minute entry.
 - Screen-extracted candle values and their timestamps are estimated from the screenshot and Android's clock; they are not official Quotex OHLC or server timestamps. The score is a technical filter, not a probability or a guarantee.
+
+
+## 11.0.0 — H1 trend and Quotex UTC synchronized minute entry
+
+- The chart must be set to H1 (one-hour candles). OCR supports H1, 1H and 60 MIN.
+- One active method only: EMA 3/6 alignment, EMA6 slope, last close relative to EMA6, and the direction of at least two of the latest three completed hourly candles.
+- At least six completed hourly candles are required.
+- The signal is locked around 10 seconds before the next M1 minute boundary. The overlay shows the target entry and one-minute expiry as HH:mm:ss UTC.
+- Before a signal is accepted, the app must read the UTC clock shown on the Quotex screen in two consistent OCR samples. Synchronization expires if the clock is no longer visible.
+- Entry is targeted at the start of the displayed minute, not when the advance signal appears. A one-minute expiry is displayed separately.
+- This is OCR-based clock matching, not an official server API; OCR delays and display refresh can introduce small timing error.
+- Screen-extracted candles remain relative visual values, not official Quotex OHLC. The displayed score is a heuristic technical filter, not a probability or a guarantee.
