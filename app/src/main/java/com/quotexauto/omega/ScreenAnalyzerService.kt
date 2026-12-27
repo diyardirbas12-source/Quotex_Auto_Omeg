@@ -452,6 +452,7 @@ class ScreenAnalyzerService : Service() {
                 // seconds-before-entry window. If the strict gate fails at 30 seconds,
                 // skip this minute entirely and keep monitoring subsequent minutes.
                 val inSignalWindow = signalTimingGate.isInPublishWindow(now)
+                val inStrongQualificationWindow = signalTimingGate.isInQualificationWindow(now)
                 val liveCandidate = if (inSignalWindow) {
                     rawAnalysis.preCloseDecision ?: rawAnalysis.decision
                 } else {
@@ -467,7 +468,8 @@ class ScreenAnalyzerService : Service() {
                 var opportunitySkipped = finalizedTargetIntervalId == nextIntervalId &&
                     !minuteLatch.isLockedFor(nextIntervalId)
 
-                if (inSignalWindow && !minuteLatch.isLockedFor(nextIntervalId) &&
+                if ((inStrongQualificationWindow || isFinalizationMoment) &&
+                    !minuteLatch.isLockedFor(nextIntervalId) &&
                     finalizedTargetIntervalId != nextIntervalId) {
                     val assessment = StrongSignalPolicy.assess(liveCandidate, diagnostics)
                     val consensusInput = if (assessment.eligible && hasEnoughCandles && hasDirection) {
@@ -568,7 +570,7 @@ class ScreenAnalyzerService : Service() {
                         "اجتاز الإعداد شروط القوة الصارمة؛ ثُبّتت الإشارة قبل افتتاح الشمعة التالية بنحو 30 ثانية."
                     opportunitySkipped ->
                         "لم يظهر إعداد قوي بما يكفي قبل 30 ثانية من الافتتاح؛ تم تجاوز هذه الدقيقة. سيستمر التحليل حتى تظهر فرصة أقوى."
-                    inSignalWindow && finalizedTargetIntervalId != intervalId + 1L ->
+                    inStrongQualificationWindow && finalizedTargetIntervalId != intervalId + 1L ->
                         "فحص فرصة الدخول: من 40 إلى 30 ثانية قبل افتتاح الدقيقة. يتطلب 7 قراءات قوية متوافقة؛ لا تُفرض أي إشارة."
                     stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
                         "الإشارة مقفلة وثابتة للصفقة الحالية؛ التحليل الداخلي يجمع تأكيدات القرار القادم"
