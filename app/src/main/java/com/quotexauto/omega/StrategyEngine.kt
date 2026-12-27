@@ -24,7 +24,8 @@ data class StrategyResult(
     val resistanceZoneHigh: Double? = null,
     val falseBreakout: String? = null,
     val strategyConsensus: String = "غير متاح",
-    val volatilityRatio: Double = 1.0
+    val volatilityRatio: Double = 1.0,
+    val modelPrediction: PairModelPrediction? = null
 )
 
 /**
@@ -56,7 +57,8 @@ object StrategyEngine {
     fun evaluate(
         closes: List<Double>,
         candles: List<VisualCandle>,
-        weights: StrategyWeights = StrategyWeights.DEFAULT
+        weights: StrategyWeights = StrategyWeights.DEFAULT,
+        pairModel: PairModelSnapshot? = null
     ): StrategyResult {
         if (closes.size < MIN_CANDLES) {
             return wait("يلزم ${MIN_CANDLES} شمعتين مغلقتين قابلتين للقراءة على الأقل؛ المتوفر ${closes.size}.", 0)
@@ -163,6 +165,9 @@ object StrategyEngine {
         // support/resistance. The analytics receives only the closed prefix.
         val marketContext = AdvancedMarketAnalytics.evaluate(candles)
         val structure = MarketStructure.evaluate(candles)
+        val modelPrediction = pairModel?.let { model ->
+            PairMlFeatureExtractor.extract(candles)?.let { PairLearningEngine.predict(it, model) }
+        }
         val marketSigned = when (marketContext.fusedDirection) {
             "UP" -> marketContext.fusedStrength
             "DOWN" -> -marketContext.fusedStrength
@@ -179,7 +184,10 @@ object StrategyEngine {
             safeWeights.priceAction * priceActionGroup +
             safeWeights.secondary * secondarySigned
         val fusedCombined = (coreCombined * 0.80 + marketSigned * 0.14 + structure.score * 0.06).coerceIn(-1.0, 1.0)
-        val combined = fusedCombined
+        val modelSigned = modelPrediction?.let { (it.probabilityUp - it.probabilityDown).coerceIn(-1.0, 1.0) } ?: 0.0
+        val combined = if (modelPrediction != null) {
+            (fusedCombined * 0.78 + modelSigned * 0.22).coerceIn(-1.0, 1.0)
+        } else fusedCombined
 
         val baseDirection = when {
             combined > 0.015 -> "UP"
@@ -197,15 +205,15 @@ object StrategyEngine {
             marketContext.fusedDirection != null &&
                 marketContext.fusedStrength >= 0.82 &&
                 abs(combined) < 0.13 -> marketContext.fusedDirection
-            fusedCombined > 0.015 -> "UP"
-            fusedCombined < -0.015 -> "DOWN"
+            combined > 0.015 -> "UP"
+            combined < -0.015 -> "DOWN"
             else -> baseDirection
         }
         val sign = if (direction == "UP") 1.0 else -1.0
         val alignedGroups = listOf(trendGroup, momentumGroup, priceActionGroup)
             .count { it * sign > 0.04 }
         val groupAgreement = alignedGroups / 3.0
-        val directionalStrength = abs(fusedCombined).coerceIn(0.0, 1.0)
+        val directionalStrength = abs(combined).coerceIn(0.0, 1.0)
 
         val efficiencyStart = (last - 8).coerceAtLeast(0)
         val pathLength = (efficiencyStart + 1..last)
@@ -243,6 +251,11 @@ object StrategyEngine {
             score -= (3.0 + marketContext.fusedStrength * 5.0).roundToInt()
         }
         if (marketContext.falseBreakout != null) score -= 4
+        if (modelPrediction != null) {
+            if ((modelPrediction.probabilityUp >= 0.5 && direction == "UP") ||
+                (modelPrediction.probabilityDown > 0.5 && direction == "DOWN")) score += 4
+            else score -= 5
+        }
 
         // Risk penalties affect strength, not the existence of the directional read.
         if (compression) score -= 13
@@ -276,7 +289,10 @@ object StrategyEngine {
         if (!priceActionAligned) warnings.add("شمعة السعر الأخيرة لا تقدم تأكيدًا كافيًا")
         if (metrics.adx == null) warnings.add("ADX لم يكتمل بعد؛ استُخدم تقدير DI أولي")
         if (marketContext.falseBreakout != null) warnings.add(marketContext.falseBreakout)
-        warnings.add("البنية: " + structure.regime + "؛ " + listOfNotNull(structure.event, structure.sweep, structure.fvg, structure.zone, if (structure.momentumWeak) "ضعف الزخم" else null).joinToString("، "))
+        if (modelPrediction != null) warnings.add("احتمال النموذج للاتجاه الصاعد " + (modelPrediction.probabilityUp * 100).roundToInt() + "% والهابط " + (modelPrediction.probabilityDown * 100).roundToInt() + "% بعد معايرة Platt؛ تحقق النموذج " + (modelPrediction.validationAccuracy * 100).roundToInt() + "% على عينات سابقة")
+        warnings.add("البنية: " + structure.regime + "؛ " + listOfNotNull(structure.event, structure.sweep, structure.falseBreakout, structure.fvg, structure.zone, structure.reversalWarning, structure.repeatedPattern, if (structure.momentumWeak) "ضعف الزخم" else null).joinToString("، "))
+        structure.liquidityAbove?.let { warnings.add("سيولة فوق السعر قرب " + String.format(java.util.Locale.US, "%.4f", it.price) + " (" + it.touches + " قمم متقاربة)") }
+        structure.liquidityBelow?.let { warnings.add("سيولة أسفل السعر قرب " + String.format(java.util.Locale.US, "%.4f", it.price) + " (" + it.touches + " قيعان متقاربة)") }
         if (marketContext.regime.isNotBlank()) warnings.add("حالة السوق: " + marketContext.regime)
         if (closes.size < 20) warnings.add("العينة قصيرة جدًا؛ خُفضت درجة التأكيد")
         else if (closes.size < 34) warnings.add("عدد الشموع لا يكفي لتأكيد EMA34 وEMA50؛ خُفضت الدرجة")
@@ -317,7 +333,8 @@ object StrategyEngine {
             resistanceZoneHigh = marketContext.resistance?.upperBound,
             falseBreakout = marketContext.falseBreakout,
             strategyConsensus = marketContext.voteSummary + " | " + (structure.event ?: structure.regime),
-            volatilityRatio = marketContext.volatilityRatio
+            volatilityRatio = marketContext.volatilityRatio,
+            modelPrediction = modelPrediction
         )
     }
 
