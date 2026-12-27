@@ -806,34 +806,41 @@ object PairLearningRepository {
         put("externalSamples", model.externalSamples)
     }.toString()
 
-    private fun decodeModel(raw: String): PairModelSnapshot? = try {
-        val root = JSONObject(raw)
-        val stumpsJson = root.getJSONArray("stumps")
-        val stumps = (0 until stumpsJson.length()).map { i ->
-            val row = stumpsJson.getJSONArray(i)
-            DecisionStump(row.getInt(0), row.getDouble(1), row.getDouble(2), row.getDouble(3))
+    private fun decodeModel(raw: String): PairModelSnapshot? {
+        return try {
+            val root = JSONObject(raw)
+            val stumpsJson = root.getJSONArray("stumps")
+            val stumps = (0 until stumpsJson.length()).map { i ->
+                val row = stumpsJson.getJSONArray(i)
+                DecisionStump(row.getInt(0), row.getDouble(1), row.getDouble(2), row.getDouble(3))
+            }
+            val weightsJson = root.getJSONArray("sequenceWeights")
+            val weights = (0 until weightsJson.length()).map { weightsJson.getDouble(it) }
+            if (weights.size != PairMlFeatureExtractor.SEQUENCE_SIZE ||
+                stumps.any { it.featureIndex !in 0 until PairMlFeatureExtractor.TECHNICAL_SIZE }) {
+                null
+            } else {
+                PairModelSnapshot(
+                    pair = root.getString("pair"), baseLogit = root.getDouble("base"),
+                    stumps = stumps, sequenceWeights = weights,
+                    sequenceBias = root.getDouble("sequenceBias"),
+                    calibrationSlope = root.getDouble("calibrationSlope"),
+                    calibrationIntercept = root.getDouble("calibrationIntercept"),
+                    validationAccuracy = root.getDouble("validationAccuracy"),
+                    validationLogLoss = root.getDouble("validationLogLoss"),
+                    baselineLogLoss = root.getDouble("baselineLogLoss"),
+                    validationBrier = root.getDouble("validationBrier"),
+                    validationSamples = root.getInt("validationSamples"),
+                    trainedSamples = root.getInt("trainedSamples"), approved = root.getBoolean("approved"),
+                    externalAccuracy = root.optDouble("externalAccuracy", 0.0),
+                    externalLogLoss = root.optDouble("externalLogLoss", 0.0),
+                    externalSamples = root.optInt("externalSamples", 0)
+                )
+            }
+        } catch (_: Exception) {
+            null
         }
-        val weightsJson = root.getJSONArray("sequenceWeights")
-        val weights = (0 until weightsJson.length()).map { weightsJson.getDouble(it) }
-        if (weights.size != PairMlFeatureExtractor.SEQUENCE_SIZE ||
-            stumps.any { it.featureIndex !in 0 until PairMlFeatureExtractor.TECHNICAL_SIZE }) return null
-        PairModelSnapshot(
-            pair = root.getString("pair"), baseLogit = root.getDouble("base"),
-            stumps = stumps, sequenceWeights = weights,
-            sequenceBias = root.getDouble("sequenceBias"),
-            calibrationSlope = root.getDouble("calibrationSlope"),
-            calibrationIntercept = root.getDouble("calibrationIntercept"),
-            validationAccuracy = root.getDouble("validationAccuracy"),
-            validationLogLoss = root.getDouble("validationLogLoss"),
-            baselineLogLoss = root.getDouble("baselineLogLoss"),
-            validationBrier = root.getDouble("validationBrier"),
-            validationSamples = root.getInt("validationSamples"),
-            trainedSamples = root.getInt("trainedSamples"), approved = root.getBoolean("approved"),
-            externalAccuracy = root.optDouble("externalAccuracy", 0.0),
-            externalLogLoss = root.optDouble("externalLogLoss", 0.0),
-            externalSamples = root.optInt("externalSamples", 0)
-        )
-    } catch (_: Exception) { null }
+    }
 
     private class Database(context: Context) : SQLiteOpenHelper(context, DATABASE, null, DATABASE_VERSION) {
         override fun onCreate(db: SQLiteDatabase) {
