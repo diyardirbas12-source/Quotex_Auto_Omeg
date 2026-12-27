@@ -26,7 +26,7 @@ data class OhlcHistory(
 
 object OhlcCsvImporter {
     const val MAX_BARS = 10_000
-    const val MIN_BARS = 50
+    const val MIN_BARS = 60
 
     fun parse(
         rawCsv: String,
