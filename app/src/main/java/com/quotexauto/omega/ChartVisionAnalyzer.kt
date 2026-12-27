@@ -412,7 +412,8 @@ object ChartVisionAnalyzer {
                 val thin = width <= max(3, min(maxComponentWidth / 3, candle.pixelWidth / 2 + 1))
                 val above = fragment.maxY < bodyTop && bodyTop - fragment.maxY <= maxGap
                 val below = fragment.minY > bodyBottom && fragment.minY - bodyBottom <= maxGap
-                sameAxis && thin && (above || below) && fragment.purity >= 0.60
+                sameAxis && thin && fragment.kind == (if (candle.bullish) 1 else -1) &&
+                    (above || below) && fragment.purity >= 0.60
             }
             if (candidateWicks.isEmpty()) return@map candle
             val minY = minOf(bodyTop, candidateWicks.minOf { it.minY })
