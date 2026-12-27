@@ -1,7 +1,9 @@
 package com.quotexauto.omega
 
-import kotlin.math.floor
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
 
 data class HistoricalBacktestResult(
     val historyCandles: Int = 0,
@@ -11,7 +13,12 @@ data class HistoricalBacktestResult(
     val wins: Int = 0,
     val losses: Int = 0,
     val draws: Int = 0,
-    val missed: Int = 0
+    val missed: Int = 0,
+    val folds: Int = 0,
+    val dataSource: String = "لقطات الشاشة",
+    val asset: String = "غير محدد",
+    val firstTimestamp: Long = 0L,
+    val lastTimestamp: Long = 0L
 ) {
     val decisive: Int get() = wins + losses
     val accuracyPercent: Double? get() =
@@ -21,34 +28,83 @@ data class HistoricalBacktestResult(
     val isReady: Boolean get() = holdoutSamples >= MIN_HOLDOUT_SAMPLES
 
     companion object {
-        const val MIN_WARMUP_CANDLES = 20
-        const val MIN_HOLDOUT_SAMPLES = 4
+        const val MIN_WARMUP_CANDLES = 50
+        const val MIN_HOLDOUT_SAMPLES = 10
+        const val MAX_HISTORY_CANDLES = 5_000
+        const val TARGET_FOLDS = 5
     }
 }
 
 /**
- * Chronological walk-forward validation over the candles currently visible.
- * Each prediction sees only candles strictly before its target candle. The last
- * 30% is held out from the warm-up segment; no future candles enter indicators.
- * All values remain screen-derived and are not broker-grade historical OHLC.
+ * Expanding-window walk-forward validation. For each target index, the
+ * prediction receives bars [0, targetIndex) only. The target candle is used
+ * solely to score the already-made prediction; no target or later OHLC values
+ * are passed to StrategyEngine.
  */
 object HistoricalBacktester {
     fun evaluate(visibleCandles: List<VisualCandle>): HistoricalBacktestResult {
         val bars = visibleCandles
-            .filter { it.open.isFinite() && it.high.isFinite() && it.low.isFinite() && it.close.isFinite() }
+            .filter { valid(it) }
             .sortedBy { it.x }
-            .takeLast(180)
+            .takeLast(HistoricalBacktestResult.MAX_HISTORY_CANDLES)
+        return evaluateOrdered(bars, "لقطات الشاشة المرئية", "غير محدد", null)
+    }
 
-        if (bars.size < HistoricalBacktestResult.MIN_WARMUP_CANDLES +
+    fun evaluateImported(history: OhlcHistory): HistoricalBacktestResult {
+        val bars = history.bars.takeLast(HistoricalBacktestResult.MAX_HISTORY_CANDLES)
+            .mapIndexed { index, bar ->
+                VisualCandle(
+                    x = index,
+                    open = bar.open,
+                    high = bar.high,
+                    low = bar.low,
+                    close = bar.close,
+                    bullish = bar.close >= bar.open
+                )
+            }
+        return evaluateOrdered(
+            bars,
+            "CSV OHLC مستورد من المستخدم",
+            history.asset,
+            history.bars.takeLast(HistoricalBacktestResult.MAX_HISTORY_CANDLES)
+                .map { it.timestampMillis }
+        )
+    }
+
+    /**
+     * Test seam for the anti-lookahead invariant. The implementation never
+     * reads index targetIndex or anything after it while building a prediction.
+     */
+    fun predictUsingPastOnly(bars: List<VisualCandle>, targetIndex: Int): StrategyResult {
+        require(targetIndex in 1 until bars.size) { "targetIndex must have a previous candle and a target" }
+        val prefix = bars.subList(0, targetIndex)
+        return StrategyEngine.evaluate(prefix.map { it.close }, prefix, StrategyWeights.DEFAULT)
+    }
+
+    private fun evaluateOrdered(
+        bars: List<VisualCandle>,
+        dataSource: String,
+        asset: String,
+        timestamps: List<Long>?
+    ): HistoricalBacktestResult {
+        val minimum = HistoricalBacktestResult.MIN_WARMUP_CANDLES +
             HistoricalBacktestResult.MIN_HOLDOUT_SAMPLES
-        ) {
-            return HistoricalBacktestResult(historyCandles = bars.size)
+        if (bars.size < minimum) {
+            return HistoricalBacktestResult(
+                historyCandles = bars.size,
+                dataSource = dataSource,
+                asset = asset,
+                firstTimestamp = timestamps?.firstOrNull() ?: 0L,
+                lastTimestamp = timestamps?.lastOrNull() ?: 0L
+            )
         }
 
         val holdoutStart = maxOf(
             HistoricalBacktestResult.MIN_WARMUP_CANDLES,
             floor(bars.size * 0.70).toInt()
         ).coerceAtMost(bars.lastIndex)
+        val holdoutCount = bars.size - holdoutStart
+        val foldSize = max(1, ceil(holdoutCount / HistoricalBacktestResult.TARGET_FOLDS.toDouble()).toInt())
         var predictions = 0
         var wins = 0
         var losses = 0
@@ -56,15 +112,15 @@ object HistoricalBacktester {
         var missed = 0
 
         for (targetIndex in holdoutStart until bars.size) {
-            val prefix = bars.subList(0, targetIndex)
-            val closes = prefix.map { it.close }
-            val prediction = StrategyEngine.evaluate(
-                closes,
-                prefix,
-                StrategyWeights.DEFAULT
+            val prediction = predictUsingPastOnly(bars, targetIndex)
+            val previous = bars[targetIndex - 1]
+            val target = bars[targetIndex]
+            val actualMove = target.close - previous.close
+            val drawThreshold = max(
+                1e-10,
+                max(previous.high - previous.low, target.high - target.low) * 0.01
             )
-            val actualMove = bars[targetIndex].close - bars[targetIndex - 1].close
-            if (abs(actualMove) < 0.02) {
+            if (abs(actualMove) <= drawThreshold) {
                 draws++
                 continue
             }
@@ -78,15 +134,27 @@ object HistoricalBacktester {
             if (correct) wins++ else losses++
         }
 
+        val foldCount = ceil(holdoutCount / foldSize.toDouble()).toInt()
         return HistoricalBacktestResult(
             historyCandles = bars.size,
             holdoutStart = holdoutStart,
-            holdoutSamples = bars.size - holdoutStart,
+            holdoutSamples = holdoutCount,
             predictions = predictions,
             wins = wins,
             losses = losses,
             draws = draws,
-            missed = missed
+            missed = missed,
+            folds = foldCount,
+            dataSource = dataSource,
+            asset = asset,
+            firstTimestamp = timestamps?.firstOrNull() ?: 0L,
+            lastTimestamp = timestamps?.lastOrNull() ?: 0L
         )
     }
+
+    private fun valid(candle: VisualCandle): Boolean =
+        candle.open.isFinite() && candle.high.isFinite() && candle.low.isFinite() &&
+            candle.close.isFinite() && candle.high > candle.low &&
+            candle.high >= maxOf(candle.open, candle.close) &&
+            candle.low <= minOf(candle.open, candle.close)
 }
