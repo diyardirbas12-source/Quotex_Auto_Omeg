@@ -55,7 +55,17 @@ data class VisionSnapshot(
     val captureLatencyAverageMs: Long,
     val captureLatencyMaxMs: Long,
     val captureLatencySamples: Int,
-    val clockOffsetMillis: Long
+    val clockOffsetMillis: Long,
+    val chartRegion: String,
+    val paletteLabel: String,
+    val trackedCandles: Int,
+    val matchedCandles: Int,
+    val marketRegime: String,
+    val supportLevel: String,
+    val resistanceLevel: String,
+    val falseBreakout: String,
+    val strategyConsensus: String,
+    val volatilityRatio: String
 )
 
 object VisionStateStore {
@@ -109,6 +119,12 @@ object VisionStateStore {
             .putString("clockStatus", clockStatus)
             .putString("detectionQuality", diagnostics?.let { String.format(Locale.US, "%.0f%%", it.detectionQuality * 100.0) } ?: "—")
             .putLong("clockOffsetMillis", clockOffsetMillis)
+            .putString("marketRegime", decision.marketRegime)
+            .putString("supportLevel", decision.supportLevel?.let { String.format(Locale.US, "%.4f", it) } ?: "—")
+            .putString("resistanceLevel", decision.resistanceLevel?.let { String.format(Locale.US, "%.4f", it) } ?: "—")
+            .putString("falseBreakout", decision.falseBreakout ?: "لا يوجد")
+            .putString("strategyConsensus", decision.strategyConsensus)
+            .putString("volatilityRatio", String.format(Locale.US, "%.2f", decision.volatilityRatio))
             .putLong("updated", System.currentTimeMillis())
 
         if (captureLatency != null) {
@@ -127,6 +143,11 @@ object VisionStateStore {
                 .putInt("candidateGroups", diagnostics.candidateGroups)
                 .putLong("frameNumber", diagnostics.frameNumber)
                 .putLong("analyzedFrameNumber", diagnostics.analyzedFrameNumber)
+                .putInt("chartRegionTopPx", diagnostics.chartRegionTopPx)
+                .putInt("chartRegionBottomPx", diagnostics.chartRegionBottomPx)
+                .putString("paletteLabel", diagnostics.paletteLabel)
+                .putInt("trackedCandles", diagnostics.trackedCandles)
+                .putInt("matchedCandles", diagnostics.matchedCandles)
         }
         editor.apply()
     }
@@ -186,7 +207,17 @@ object VisionStateStore {
             captureLatencyAverageMs = prefs.getLong("captureLatencyAverageMs", 0L),
             captureLatencyMaxMs = prefs.getLong("captureLatencyMaxMs", 0L),
             captureLatencySamples = prefs.getInt("captureLatencySamples", 0),
-            clockOffsetMillis = prefs.getLong("clockOffsetMillis", 0L)
+            clockOffsetMillis = prefs.getLong("clockOffsetMillis", 0L),
+            chartRegion = prefs.getInt("chartRegionTopPx", 0).toString() + "–" + prefs.getInt("chartRegionBottomPx", 0) + " px",
+            paletteLabel = prefs.getString("paletteLabel", "غير معروف") ?: "غير معروف",
+            trackedCandles = prefs.getInt("trackedCandles", 0),
+            matchedCandles = prefs.getInt("matchedCandles", 0),
+            marketRegime = prefs.getString("marketRegime", "غير محدد") ?: "غير محدد",
+            supportLevel = prefs.getString("supportLevel", "—") ?: "—",
+            resistanceLevel = prefs.getString("resistanceLevel", "—") ?: "—",
+            falseBreakout = prefs.getString("falseBreakout", "لا يوجد") ?: "لا يوجد",
+            strategyConsensus = prefs.getString("strategyConsensus", "غير متاح") ?: "غير متاح",
+            volatilityRatio = prefs.getString("volatilityRatio", "1.00") ?: "1.00"
         )
     }
 
