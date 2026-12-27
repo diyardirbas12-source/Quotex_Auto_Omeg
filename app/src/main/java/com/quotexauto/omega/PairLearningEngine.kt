@@ -252,12 +252,17 @@ data class PairModelSnapshot(
     val validationAccuracy: Double, val validationLogLoss: Double,
     val baselineLogLoss: Double, val validationBrier: Double,
     val validationSamples: Int, val trainedSamples: Int, val approved: Boolean,
-    val externalAccuracy: Double = 0.0, val externalLogLoss: Double = 0.0, val externalSamples: Int = 0
+    val externalAccuracy: Double = 0.0, val externalLogLoss: Double = 0.0, val externalSamples: Int = 0,
+    val ensembleWeights: List<Double> = listOf(0.55, 0.45, 0.0),
+    val tcnModel: TinyTcnSnapshot? = null
 )
 
 data class PairModelPrediction(
     val probabilityUp: Double, val probabilityDown: Double, val confidence: Double,
-    val patternLabel: String, val validationAccuracy: Double, val modelSamples: Int
+    val patternLabel: String, val validationAccuracy: Double, val modelSamples: Int,
+    val modelAgreementPercent: Int = 0,
+    val tcnProbabilityUp: Double? = null,
+    val ensembleWeights: List<Double> = listOf(0.55, 0.45, 0.0)
 )
 
 data class PairModelTrainingReport(
@@ -294,18 +299,27 @@ object PairLearningEngine {
         val baseLogit = logit(prevalence)
         val tree = fitBoostedStumps(train, baseLogit)
         val sequence = fitSequenceModel(train)
+        // The small causal TCN is trained on the training prefix only and never
+        // sees calibration or validation labels.
+        val tcn = TinyCausalTcn.train(train.takeLast(600))
 
-        // Fit Platt calibration only on a separate chronological calibration slice.
-        val rawCalibration = calibration.map { sample ->
-            rawProbability(sample.features, baseLogit, tree, sequence.first, sequence.second)
+        // Calibrate per-pair ensemble weights on the middle chronological slice.
+        // Final performance is still measured only on the untouched last 15%.
+        val calibrationComponents = calibration.map { sample ->
+            componentProbabilities(sample.features, baseLogit, tree, sequence.first, sequence.second, tcn)
         }
+        val calibrationLabels = calibration.map { if (it.label > 0) 1.0 else 0.0 }
+        val ensembleWeights = fitEnsembleWeights(calibrationComponents, calibrationLabels, tcn != null)
+
+        // Fit Platt calibration only on the separate calibration slice.
+        val rawCalibration = calibrationComponents.map { combineProbabilities(it, ensembleWeights) }
         val calibrationLabels = calibration.map { if (it.label > 0) 1.0 else 0.0 }
         val calibrator = fitCalibration(rawCalibration, calibrationLabels)
 
         // This later slice is not used for fitting weights or the calibrator.
         val calibrated = validation.map { sample ->
-            val raw = rawProbability(sample.features, baseLogit, tree, sequence.first, sequence.second)
-            calibrate(raw, calibrator.first, calibrator.second)
+            val components = componentProbabilities(sample.features, baseLogit, tree, sequence.first, sequence.second, tcn)
+            calibrate(combineProbabilities(components, ensembleWeights), calibrator.first, calibrator.second)
         }
         val labels = validation.map { if (it.label > 0) 1.0 else 0.0 }
         val modelLogLoss = logLoss(calibrated, labels)
@@ -324,20 +338,31 @@ object PairLearningEngine {
             calibrationSlope = calibrator.first, calibrationIntercept = calibrator.second,
             validationAccuracy = modelAccuracy, validationLogLoss = modelLogLoss,
             baselineLogLoss = baselineLogLoss, validationBrier = modelBrier,
-            validationSamples = validation.size, trainedSamples = samples.size, approved = approved
+            validationSamples = validation.size, trainedSamples = samples.size, approved = approved,
+            ensembleWeights = ensembleWeights, tcnModel = tcn
         )
     }
 
     fun predict(features: CandleLearningFeatures, model: PairModelSnapshot): PairModelPrediction? {
         if (!model.approved || features.technical.size != PairMlFeatureExtractor.TECHNICAL_SIZE ||
             features.sequence.size != PairMlFeatureExtractor.SEQUENCE_SIZE) return null
-        val raw = rawProbability(features, model.baseLogit, model.stumps,
-            model.sequenceWeights.toDoubleArray(), model.sequenceBias)
+        val components = componentProbabilities(
+            features, model.baseLogit, model.stumps,
+            model.sequenceWeights.toDoubleArray(), model.sequenceBias, model.tcnModel
+        )
+        val weights = normalizeEnsembleWeights(model.ensembleWeights, model.tcnModel != null)
+        val raw = combineProbabilities(components, weights)
         val up = calibrate(raw, model.calibrationSlope, model.calibrationIntercept).coerceIn(0.01, 0.99)
+        val alignedComponents = components.indices.filter { weights[it] > 0.05 }
+        val agreement = if (alignedComponents.isEmpty()) 0 else
+            (alignedComponents.count { (components[it] >= 0.5) == (up >= 0.5) } * 100.0 /
+                alignedComponents.size).toInt()
         return PairModelPrediction(
             probabilityUp = up, probabilityDown = 1.0 - up, confidence = max(up, 1.0 - up),
             patternLabel = features.pattern, validationAccuracy = model.validationAccuracy,
-            modelSamples = model.trainedSamples
+            modelSamples = model.trainedSamples, modelAgreementPercent = agreement,
+            tcnProbabilityUp = if (model.tcnModel != null) components[2] else null,
+            ensembleWeights = weights.toList()
         )
     }
 
@@ -370,6 +395,79 @@ object PairLearningEngine {
             message = if (approved) "اجتاز الاختبار الخارجي ولم يستخدم عينات الاختبار في التدريب."
                 else "لم يجتز الاختبار الخارجي؛ لن يُفعّل هذا النموذج."
         )
+    }
+
+    private fun componentProbabilities(
+        features: CandleLearningFeatures,
+        baseLogit: Double,
+        stumps: List<DecisionStump>,
+        sequenceWeights: DoubleArray,
+        sequenceBias: Double,
+        tcnModel: TinyTcnSnapshot?
+    ): DoubleArray {
+        var treeLogit = baseLogit
+        stumps.forEach { stump ->
+            val value = features.technical[stump.featureIndex]
+            treeLogit += if (value <= stump.threshold) stump.leftValue else stump.rightValue
+        }
+        val treeProbability = sigmoid(treeLogit)
+        val sequenceProbability = sigmoid(dot(sequenceWeights, features.sequence) + sequenceBias)
+        val tcnProbability = tcnModel?.let { TinyCausalTcn.predict(features, it) } ?: 0.5
+        return doubleArrayOf(treeProbability, sequenceProbability, tcnProbability)
+    }
+
+    private fun fitEnsembleWeights(
+        components: List<DoubleArray>,
+        labels: List<Double>,
+        includeTcn: Boolean
+    ): List<Double> {
+        if (components.isEmpty() || components.size != labels.size) {
+            return if (includeTcn) listOf(1.0 / 3, 1.0 / 3, 1.0 / 3) else listOf(0.5, 0.5, 0.0)
+        }
+        val active = if (includeTcn) 3 else 2
+        val prior = if (includeTcn) doubleArrayOf(1.0 / 3, 1.0 / 3, 1.0 / 3)
+            else doubleArrayOf(0.5, 0.5, 0.0)
+        val weights = prior.copyOf()
+        repeat(320) {
+            val gradient = DoubleArray(3)
+            components.indices.forEach { row ->
+                val prediction = (0 until active).sumOf { index ->
+                    weights[index] * components[row][index].coerceIn(0.001, 0.999)
+                }.coerceIn(0.01, 0.99)
+                val target = labels[row]
+                val derivative = ((prediction - target) /
+                    (prediction * (1.0 - prediction)).coerceAtLeast(0.02))
+                for (index in 0 until active) {
+                    gradient[index] += derivative * components[row][index]
+                }
+            }
+            for (index in 0 until active) {
+                val averageGradient = gradient[index] / components.size
+                val shrinkToPrior = 0.015 * (weights[index] - prior[index])
+                weights[index] = (weights[index] - 0.045 * (averageGradient + shrinkToPrior))
+                    .coerceIn(0.02, 0.96)
+            }
+            val total = (0 until active).sumOf { weights[it] }.coerceAtLeast(1e-9)
+            for (index in 0 until active) weights[index] /= total
+        }
+        return weights.toList()
+    }
+
+    private fun normalizeEnsembleWeights(raw: List<Double>, includeTcn: Boolean): DoubleArray {
+        val active = if (includeTcn) 3 else 2
+        if (raw.size != 3 || raw.any { !it.isFinite() || it < 0.0 }) {
+            return if (includeTcn) doubleArrayOf(1.0 / 3, 1.0 / 3, 1.0 / 3)
+                else doubleArrayOf(0.5, 0.5, 0.0)
+        }
+        val total = (0 until active).sumOf { raw[it] }
+        if (total <= 1e-9) return if (includeTcn) doubleArrayOf(1.0 / 3, 1.0 / 3, 1.0 / 3)
+            else doubleArrayOf(0.5, 0.5, 0.0)
+        return DoubleArray(3) { index -> if (index < active) raw[index] / total else 0.0 }
+    }
+
+    private fun combineProbabilities(components: DoubleArray, weights: List<Double>): Double {
+        val activeWeights = normalizeEnsembleWeights(weights, weights.getOrNull(2)?.let { it > 0.0 } == true)
+        return (0..2).sumOf { activeWeights[it] * components[it] }.coerceIn(0.001, 0.999)
     }
 
     private fun fitBoostedStumps(train: List<PairModelSample>, baseLogit: Double): List<DecisionStump> {
@@ -917,6 +1015,15 @@ object PairLearningRepository {
         put("externalAccuracy", model.externalAccuracy)
         put("externalLogLoss", model.externalLogLoss)
         put("externalSamples", model.externalSamples)
+        put("ensembleWeights", JSONArray(model.ensembleWeights))
+        model.tcnModel?.let { tcn ->
+            put("tcnModel", JSONObject().apply {
+                put("convolutionWeights", JSONArray(tcn.convolutionWeights))
+                put("convolutionBiases", JSONArray(tcn.convolutionBiases))
+                put("headWeights", JSONArray(tcn.headWeights))
+                put("headBias", tcn.headBias)
+            })
+        }
     }.toString()
 
     private fun decodeModel(raw: String): PairModelSnapshot? {
@@ -929,7 +1036,25 @@ object PairLearningRepository {
             }
             val weightsJson = root.getJSONArray("sequenceWeights")
             val weights = (0 until weightsJson.length()).map { weightsJson.getDouble(it) }
+            val ensembleJson = root.optJSONArray("ensembleWeights")
+            val ensembleWeights = if (ensembleJson != null && ensembleJson.length() == 3) {
+                (0 until 3).map { ensembleJson.getDouble(it) }
+            } else listOf(0.55, 0.45, 0.0)
+            val tcnJson = root.optJSONObject("tcnModel")
+            val tcn = tcnJson?.let {
+                val convolutionWeights = it.optJSONArray("convolutionWeights")
+                val convolutionBiases = it.optJSONArray("convolutionBiases")
+                val headWeights = it.optJSONArray("headWeights")
+                if (convolutionWeights == null || convolutionBiases == null || headWeights == null) null
+                else TinyTcnSnapshot(
+                    convolutionWeights = (0 until convolutionWeights.length()).map { index -> convolutionWeights.getDouble(index) },
+                    convolutionBiases = (0 until convolutionBiases.length()).map { index -> convolutionBiases.getDouble(index) },
+                    headWeights = (0 until headWeights.length()).map { index -> headWeights.getDouble(index) },
+                    headBias = it.optDouble("headBias", 0.0)
+                ).takeIf { candidate -> candidate.isValid() }
+            }
             if (weights.size != PairMlFeatureExtractor.SEQUENCE_SIZE ||
+                ensembleWeights.size != 3 || ensembleWeights.any { !it.isFinite() || it < 0.0 } ||
                 stumps.any { it.featureIndex !in 0 until PairMlFeatureExtractor.TECHNICAL_SIZE }) {
                 null
             } else {
@@ -947,7 +1072,8 @@ object PairLearningRepository {
                     trainedSamples = root.getInt("trainedSamples"), approved = root.getBoolean("approved"),
                     externalAccuracy = root.optDouble("externalAccuracy", 0.0),
                     externalLogLoss = root.optDouble("externalLogLoss", 0.0),
-                    externalSamples = root.optInt("externalSamples", 0)
+                    externalSamples = root.optInt("externalSamples", 0),
+                    ensembleWeights = ensembleWeights, tcnModel = tcn
                 )
             }
         } catch (_: Exception) {
