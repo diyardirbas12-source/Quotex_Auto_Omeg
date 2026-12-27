@@ -41,7 +41,13 @@ data class IndicatorDecision(
     val trendFeature: Double = 0.0,
     val momentumFeature: Double = 0.0,
     val priceActionFeature: Double = 0.0,
-    val secondaryFeature: Double = 0.0
+    val secondaryFeature: Double = 0.0,
+    val marketRegime: String = "غير محدد",
+    val supportLevel: Double? = null,
+    val resistanceLevel: Double? = null,
+    val falseBreakout: String? = null,
+    val strategyConsensus: String = "غير متاح",
+    val volatilityRatio: Double = 1.0
 )
 
 data class FrameDiagnostics(
@@ -535,7 +541,13 @@ object IndicatorEngine {
             trendFeature = strategy.trendFeature,
             momentumFeature = strategy.momentumFeature,
             priceActionFeature = strategy.priceActionFeature,
-            secondaryFeature = strategy.secondaryFeature
+            secondaryFeature = strategy.secondaryFeature,
+            marketRegime = strategy.marketRegime,
+            supportLevel = strategy.supportLevel,
+            resistanceLevel = strategy.resistanceLevel,
+            falseBreakout = strategy.falseBreakout,
+            strategyConsensus = strategy.strategyConsensus,
+            volatilityRatio = strategy.volatilityRatio
         )
     }
 
