@@ -123,6 +123,10 @@ class MainActivity : ComponentActivity() {
                                     color = Color.LightGray,
                                     fontSize = 12.sp
                                 )
+                                Text("حالة السوق: " + snapshot.marketRegime + " | ATR ratio: " + snapshot.volatilityRatio, color = Color.White, fontSize = 12.sp)
+                                Text("الدعم: " + snapshot.supportLevel + " | المقاومة: " + snapshot.resistanceLevel, color = Color.White, fontSize = 11.sp)
+                                Text("كشف الاختراق الكاذب: " + snapshot.falseBreakout, color = Color(0xFFFFC56B), fontSize = 11.sp)
+                                Text("تصويت الاستراتيجيات: " + snapshot.strategyConsensus, color = Color.LightGray, fontSize = 10.sp)
                                 Text(snapshot.reason, color = Color.White, fontSize = 12.sp)
                                 Text(snapshot.status, color = Color(0xFFB8C6D8), fontSize = 11.sp)
                             }
@@ -169,7 +173,9 @@ class MainActivity : ComponentActivity() {
                                     fontSize = 12.sp
                                 )
                                 Text("دقة الالتقاط: " + snapshot.frameWidth + "×" + snapshot.frameHeight, color = Color.LightGray, fontSize = 12.sp)
-                                Text("منطقة التحليل: " + snapshot.roi, color = Color.LightGray, fontSize = 12.sp)
+                                Text("منطقة التحليل الديناميكية: " + snapshot.roi + " | حدود الرسم: " + snapshot.chartRegion, color = Color.LightGray, fontSize = 12.sp)
+                                Text("ملف ألوان الشموع: " + snapshot.paletteLabel, color = Color.White, fontSize = 11.sp)
+                                Text("تتبع الشموع بين الإطارات: " + snapshot.matchedCandles + " مطابقة / " + snapshot.trackedCandles + " نشطة", color = Color.White, fontSize = 11.sp)
                                 Text(
                                     "بكسلات الألوان: " + snapshot.colorPixels +
                                         " | أعمدة: " + snapshot.candidateColumns +
