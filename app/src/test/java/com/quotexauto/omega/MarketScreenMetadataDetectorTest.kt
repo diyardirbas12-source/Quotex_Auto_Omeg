@@ -16,7 +16,7 @@ class MarketScreenMetadataDetectorTest {
     @Test
     fun refusesToChooseFromWatchlistWithSeveralPairs() {
         val result = MarketScreenMetadataDetector.parse(
-            "EUR/USD OTC\\nGBP/USD OTC\\nUSD/JPY OTC\\nM1"
+            "EUR/USD OTC\nGBP/USD OTC\nUSD/JPY OTC\nM1"
         )
         assertNull(result.uniquePair)
         assertTrue(result.ambiguousPair)
