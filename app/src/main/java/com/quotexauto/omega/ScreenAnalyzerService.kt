@@ -345,6 +345,9 @@ class ScreenAnalyzerService : Service() {
             try {
                 maybeDetectScreenMetadata(bitmap, now)
                 val activePair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
+                if (cachedPairModelPair.isNotBlank() && activePair != cachedPairModelPair) {
+                    resetPredictionForMarketChange("تم تغيير الزوج النشط إلى " + activePair)
+                }
                 val modelWeights = OnlineStrategyTrainer.weightsForPrediction(this@ScreenAnalyzerService, activePair)
                 if (activePair != cachedPairModelPair || now - lastPairModelRefreshAt >= 20_000L) {
                     cachedPairModel = PairLearningRepository.approvedModel(this@ScreenAnalyzerService, activePair)
