@@ -174,7 +174,8 @@ object OtcFeedClient {
             }
             val history = OhlcHistory(pair.trim().uppercase(Locale.ROOT), timeframe.uppercase(Locale.ROOT), sorted)
             val interval = history.expectedIntervalMillis ?: 60_000L
-            val age = max(0L, (receivedAt - (sorted.last().timestampMillis + interval)) / 1_000L)
+            val effectiveNow = receivedAt + (serverOffset ?: 0L)
+            val age = max(0L, (effectiveNow - (sorted.last().timestampMillis + interval)) / 1_000L)
             val freshness = when {
                 age <= 90L -> "LIVE"
                 age <= 600L -> "DELAYED"
