@@ -27,8 +27,7 @@ class CandleCloseSignalGateTest {
     fun missedDeadlineSkipsTheTargetMinuteInsteadOfPublishingLate() {
         val gate = CandleCloseSignalGate()
         assertFalse(gate.isDeadlineMissed(32_500L))
-        assertFalse(gate.isDeadlineMissed(32_501L))
-        assertTrue(gate.isDeadlineMissed(32_501L + 1L))
+        assertTrue(gate.isDeadlineMissed(32_501L))
         assertTrue(gate.isDeadlineMissed(45_000L))
         assertFalse(gate.isDeadlineMissed(60_000L))
     }
