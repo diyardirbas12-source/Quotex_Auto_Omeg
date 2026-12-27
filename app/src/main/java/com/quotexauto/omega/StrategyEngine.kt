@@ -185,8 +185,18 @@ object StrategyEngine {
             safeWeights.secondary * secondarySigned
         val fusedCombined = (coreCombined * 0.80 + marketSigned * 0.14 + structure.score * 0.06).coerceIn(-1.0, 1.0)
         val modelSigned = modelPrediction?.let { (it.probabilityUp - it.probabilityDown).coerceIn(-1.0, 1.0) } ?: 0.0
+        // Model influence is learned per pair from frozen validation skill and sample
+        // maturity; it is never raised merely because the model emits an extreme value.
+        val modelBlendWeight = pairModel?.takeIf { modelPrediction != null }?.let { model ->
+            val baseline = model.baselineLogLoss.coerceAtLeast(1e-6)
+            val validationSkill = ((baseline - model.validationLogLoss) / baseline)
+                .coerceIn(0.0, 0.25) / 0.25
+            val maturity = (model.trainedSamples / 1200.0).coerceIn(0.0, 1.0)
+            (0.08 + validationSkill * 0.12 + maturity * 0.06).coerceIn(0.08, 0.26)
+        } ?: 0.0
         val combined = if (modelPrediction != null) {
-            (fusedCombined * 0.78 + modelSigned * 0.22).coerceIn(-1.0, 1.0)
+            (fusedCombined * (1.0 - modelBlendWeight) + modelSigned * modelBlendWeight)
+                .coerceIn(-1.0, 1.0)
         } else fusedCombined
 
         val baseDirection = when {
@@ -289,7 +299,18 @@ object StrategyEngine {
         if (!priceActionAligned) warnings.add("شمعة السعر الأخيرة لا تقدم تأكيدًا كافيًا")
         if (metrics.adx == null) warnings.add("ADX لم يكتمل بعد؛ استُخدم تقدير DI أولي")
         if (marketContext.falseBreakout != null) warnings.add(marketContext.falseBreakout)
-        if (modelPrediction != null) warnings.add("احتمال النموذج للاتجاه الصاعد " + (modelPrediction.probabilityUp * 100).roundToInt() + "% والهابط " + (modelPrediction.probabilityDown * 100).roundToInt() + "% بعد معايرة Platt؛ تحقق النموذج " + (modelPrediction.validationAccuracy * 100).roundToInt() + "% على عينات سابقة")
+        if (modelPrediction != null) {
+            warnings.add("احتمال النموذج الصاعد " + (modelPrediction.probabilityUp * 100).roundToInt() +
+                "% والهابط " + (modelPrediction.probabilityDown * 100).roundToInt() +
+                "% بعد المعايرة؛ تحقق تاريخي " + (modelPrediction.validationAccuracy * 100).roundToInt() + "%.")
+            warnings.add("اتفاق مكونات النموذج " + modelPrediction.modelAgreementPercent + "%؛ " +
+                "أوزان الشجرة/التسلسل/TCN " +
+                modelPrediction.ensembleWeights.map { (it * 100).roundToInt() }.joinToString("/") + "%.")
+            modelPrediction.tcnProbabilityUp?.let {
+                warnings.add("احتمال TCN المنفصل للصعود " + (it * 100).roundToInt() + "%.")
+            }
+            warnings.add("وزن النموذج في القرار الفني " + (modelBlendWeight * 100).roundToInt() + "% وفق نتائج التحقق ونضج العينات.")
+        }
         warnings.add("البنية: " + structure.regime + "؛ " + listOfNotNull(structure.event, structure.sweep, structure.falseBreakout, structure.fvg, structure.zone, structure.reversalWarning, structure.repeatedPattern, if (structure.momentumWeak) "ضعف الزخم" else null).joinToString("، "))
         structure.liquidityAbove?.let { warnings.add("سيولة فوق السعر قرب " + String.format(java.util.Locale.US, "%.4f", it.price) + " (" + it.touches + " قمم متقاربة)") }
         structure.liquidityBelow?.let { warnings.add("سيولة أسفل السعر قرب " + String.format(java.util.Locale.US, "%.4f", it.price) + " (" + it.touches + " قيعان متقاربة)") }
