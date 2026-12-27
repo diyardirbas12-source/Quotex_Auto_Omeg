@@ -283,7 +283,14 @@ object PairLearningEngine {
     private const val SEQUENCE_EPOCHS = 260
 
     fun train(pair: String, input: List<PairModelSample>): PairModelSnapshot? {
-        val samples = input.filter { it.label == -1 || it.label == 1 }.sortedBy { it.createdAt }
+        val requestedPair = canonicalPair(pair)
+        // Do not mix per-pair histories, and collapse duplicate candle timestamps
+        // (for example, when a CSV file has been imported twice under new names).
+        val samples = input.asSequence()
+            .filter { (it.label == -1 || it.label == 1) && canonicalPair(it.pair) == requestedPair }
+            .sortedBy { it.createdAt }
+            .distinctBy { it.createdAt }
+            .toList()
         if (samples.size < MIN_TRAINING_SAMPLES) return null
         if (samples.any {
                 it.features.technical.size != PairMlFeatureExtractor.TECHNICAL_SIZE ||
@@ -374,7 +381,10 @@ object PairLearningEngine {
     }
 
     fun evaluateExternal(model: PairModelSnapshot, samples: List<PairModelSample>): PairModelTrainingReport {
-        val valid = samples.filter { it.label == -1 || it.label == 1 }
+        val modelPair = canonicalPair(model.pair)
+        val valid = samples.filter {
+            (it.label == -1 || it.label == 1) && canonicalPair(it.pair) == modelPair
+        }.distinctBy { it.createdAt }.sortedBy { it.createdAt }
         if (valid.size < MIN_VALIDATION_SAMPLES) {
             return PairModelTrainingReport(model.pair, model.trainedSamples, valid.size, null, null, null, false,
                 "الاختبار الخارجي يحتاج إلى 30 عينة حاسمة على الأقل.")
