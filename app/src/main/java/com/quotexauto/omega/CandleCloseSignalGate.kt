@@ -2,15 +2,15 @@ package com.quotexauto.omega
 
 /**
  * Time-window helper for the final seconds of each one-minute interval.
- * It collects independent frame reads during the final 20 seconds of the minute,
- * then finalizes once 10 seconds remain before the next device-clock minute.
+ * It collects independent frame reads during the final 30 seconds of the minute,
+ * then finalizes once 5 seconds remain before the next device-clock minute.
  *
  * Uses device epoch time; it cannot verify Quotex server-clock synchronization.
  */
 class CandleCloseSignalGate(
     private val intervalMillis: Long = 60_000L,
-    private val leadMillis: Long = 20_000L,
-    private val finalizationMillis: Long = 10_000L
+    private val leadMillis: Long = 30_000L,
+    private val finalizationMillis: Long = 5_000L
 ) {
     init {
         require(intervalMillis > 0L)
