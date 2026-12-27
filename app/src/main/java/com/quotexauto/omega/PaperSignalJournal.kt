@@ -62,7 +62,7 @@ object PaperSignalJournal {
         val app = context.applicationContext
         val previous = activePair(app)
         if (previous != clean && previous != "غير محدد") {
-            markPendingForPairStale(app, previous)
+            invalidatePendingForPair(app, previous)
         }
         app.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).edit()
             .putString("active_pair", clean).apply()
