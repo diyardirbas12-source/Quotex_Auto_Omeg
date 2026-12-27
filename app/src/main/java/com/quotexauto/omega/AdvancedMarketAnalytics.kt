@@ -67,10 +67,11 @@ object AdvancedMarketAnalytics {
 
         val ema9 = ema(closes, 9)
         val ema21 = ema(closes, 21)
-        val ema50 = if (closes.size >= 50) ema(closes, 50) else ema(closes, 34)
+        val emaLong = ema(closes, if (closes.size >= 50) 50 else 34)
         val slope = (ema21.last() - ema21[(ema21.lastIndex - 5).coerceAtLeast(0)]) / shortAtr
+        val longTrendScore = tanh(((ema21.last() - emaLong.last()) / shortAtr) * 0.55)
         val efficiency = directionalEfficiency(closes, 20)
-        val trendScore = tanh(((ema9.last() - ema21.last()) / shortAtr) * 1.6 + slope * 0.55)
+        val trendScore = tanh(((ema9.last() - ema21.last()) / shortAtr) * 1.25 + slope * 0.45 + longTrendScore * 0.45)
         val adxProxy = (efficiency * 100.0).coerceIn(0.0, 100.0)
         val regime = when {
             volatilityRatio >= 1.75 -> "تقلب مرتفع"
@@ -191,7 +192,7 @@ object AdvancedMarketAnalytics {
             } else {
                 value >= bars[i - 1].high && value >= bars[i + 1].high
             }
-            if (isPivot && if (below) value <= current + atr * 0.10 else value >= current - atr * 0.10) {
+            if (isPivot && if (below) value <= current else value >= current) {
                 pivots.add(value)
             }
         }
@@ -207,7 +208,7 @@ object AdvancedMarketAnalytics {
             val distance = abs(current - price) / atr
             Triple(price, group.size, distance)
         }.filter { (_, touches, distance) ->
-            touches >= 2 && distance <= 4.0 && if (below) current >= 0.0 else true
+            touches >= 2 && distance <= 4.0
         }
         val best = candidates.maxByOrNull { (_, touches, distance) ->
             touches / (1.0 + distance * 0.35)
