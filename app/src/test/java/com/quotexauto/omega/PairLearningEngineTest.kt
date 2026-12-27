@@ -62,6 +62,14 @@ class PairLearningEngineTest {
         assertTrue(model!!.validationSamples >= 30)
         assertEquals(PairMlFeatureExtractor.SEQUENCE_SIZE, model.sequenceWeights.size)
         assertTrue(model.calibrationSlope in 0.15..3.5)
+        assertEquals(3, model.ensembleWeights.size)
+        assertEquals(1.0, model.ensembleWeights.sum(), 0.0001)
+        assertTrue(model.tcnModel?.isValid() == true)
+        val prediction = PairLearningEngine.predict(features, model)
+        assertNotNull(prediction)
+        assertTrue(prediction!!.probabilityUp in 0.01..0.99)
+        assertTrue(prediction.modelAgreementPercent in 0..100)
+        assertTrue(prediction.ensembleWeights.sum() in 0.99..1.01)
     }
 
     @Test
