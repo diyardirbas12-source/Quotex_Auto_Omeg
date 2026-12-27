@@ -190,7 +190,7 @@ object ChartVisionAnalyzer {
                 val point = ws.queue[head++]
                 val localX = point % scanWidth
                 val localY = point / scanWidth
-                val kind = candleColorKind(ws.pixels[point])
+                val kind = palette.classify(ws.pixels[point])
                 if (kind == 0) continue
 
                 componentPixels++
