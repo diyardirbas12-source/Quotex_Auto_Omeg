@@ -11,11 +11,21 @@ data class AdaptiveCandlePalette(
     val label: String
 ) {
     fun classify(color: Int): Int {
-        val hsv = FloatArray(3)
-        rgbToHsv(color, hsv)
-        if (hsv[1] < 0.30f || hsv[2] < 0.22f) return 0
-        val bullDistance = hueDistance(hsv[0], bullishHue)
-        val bearDistance = hueDistance(hsv[0], bearishHue)
+        val r = ((color shr 16) and 0xFF) / 255f
+        val g = ((color shr 8) and 0xFF) / 255f
+        val blue = (color and 0xFF) / 255f
+        val maximum = max(r, max(g, blue))
+        val minimum = min(r, min(g, blue))
+        val delta = maximum - minimum
+        if (maximum < 0.22f || delta / maximum.coerceAtLeast(0.0001f) < 0.30f) return 0
+        val hue = when {
+            delta == 0f -> 0f
+            maximum == r -> 60f * (((g - blue) / delta) % 6f)
+            maximum == g -> 60f * (((blue - r) / delta) + 2f)
+            else -> 60f * (((r - g) / delta) + 4f)
+        }.let { if (it < 0f) it + 360f else it }
+        val bullDistance = hueDistance(hue, bullishHue)
+        val bearDistance = hueDistance(hue, bearishHue)
         if (min(bullDistance, bearDistance) > 42f) return 0
         return if (bullDistance <= bearDistance) 1 else -1
     }
