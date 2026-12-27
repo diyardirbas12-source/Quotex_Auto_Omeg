@@ -56,7 +56,7 @@ class AdvancedStatsActivity : ComponentActivity() {
             var importedHistory by remember { mutableStateOf<OhlcHistory?>(null) }
             var importedBacktest by remember { mutableStateOf<HistoricalBacktestResult?>(null) }
             var pairWalkForward by remember { mutableStateOf(PairBacktestStore.readAll(this@AdvancedStatsActivity)) }
-            var historyMessage by remember { mutableStateOf("استورد CSV يحتوي على Time,Open,High,Low,Close؛ يلزم 60 شمعة على الأقل ويمكن اختبار حتى 5,000.") }
+            var historyMessage by remember { mutableStateOf("استورد CSV بأعمدة Time,Open,High,Low,Close. يتطلب Walk-Forward 60 شمعة، بينما يتطلب تدريب ML نحو 420 شمعة أو أكثر بعد استبعاد الفجوات والعينات غير الصالحة.") }
             var modelReport by remember { mutableStateOf<PairModelTrainingReport?>(null) }
             var archivedBars by remember {
                 mutableStateOf(
@@ -157,7 +157,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                         Text("Q-LENS 6.0 • ML + MARKET ENGINE", color = accent, fontSize = 21.sp)
                         Text("إحصاءات محلية من سجل الإشارات الورقية المحسومة، وليست نتائج تنفيذ حقيقية لدى الوسيط.", color = Color.LightGray, fontSize = 11.sp)
 
-                        StatsCard("TRUSTED OHLC IMPORT • اختبار آلاف الشموع") {
+                        StatsCard("OHLC CSV IMPORT • التاريخ والتحقق") {
                             Button(
                                 onClick = { csvPicker.launch(arrayOf("text/*", "text/csv", "application/vnd.ms-excel")) },
                                 modifier = Modifier.fillMaxWidth()
@@ -187,7 +187,8 @@ class AdvancedStatsActivity : ComponentActivity() {
                                 MetricRow("حالة الاعتماد المستقل", if (report.approved) "APPROVED" else "NOT APPROVED")
                                 Text(report.message, color = if (report.approved) accent else Color(0xFFFFC56B), fontSize = 11.sp)
                             }
-                            Text("الملف يُقرأ محلياً فقط. تحقق من مصدره، والزوج، والإطار الزمني، والمنطقة الزمنية قبل الاعتماد على نتائجه.", color = Color(0xFFFFC56B), fontSize = 10.sp)
+                            Text("أُزيل OTCFeed لأنه يتطلب حساباً ومفتاح API. لا يحتاج Q-LENS إلى تسجيل دخول ولا يرسل بيانات إلى خادم خارجي؛ مصادر البيانات هنا هي CSV المحلي والرصد البصري للشاشة.", color = Color(0xFFFFC56B), fontSize = 10.sp)
+                            Text("الملف يُقرأ محلياً فقط. تحقق من مصدره، والزوج، والإطار الزمني، والمنطقة الزمنية قبل الاعتماد على نتائجه.", color = Color.LightGray, fontSize = 10.sp)
                         }
 
                         StatsCard("CONTINUOUS CANDLE ARCHIVE • الأرشيف المستمر") {
