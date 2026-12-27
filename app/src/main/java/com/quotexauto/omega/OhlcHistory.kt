@@ -223,15 +223,16 @@ object PairBacktestStore {
     fun save(context: Context, result: HistoricalBacktestResult) {
         if (result.asset == "غير محدد") return
         val encoded = listOf(
-            result.historyCandles,
-            result.holdoutSamples,
-            result.predictions,
-            result.wins,
-            result.losses,
-            result.draws,
-            result.missed,
-            result.folds,
-            System.currentTimeMillis()
+            result.asset.replace("|", ""),
+            result.historyCandles.toString(),
+            result.holdoutSamples.toString(),
+            result.predictions.toString(),
+            result.wins.toString(),
+            result.losses.toString(),
+            result.draws.toString(),
+            result.missed.toString(),
+            result.folds.toString(),
+            System.currentTimeMillis().toString()
         ).joinToString("|")
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(key(result.asset), encoded)
@@ -242,20 +243,21 @@ object PairBacktestStore {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return prefs.all.mapNotNull { (storedKey, raw) ->
             if (!storedKey.startsWith(PREFIX) || raw !is String) return@mapNotNull null
-            val assetKey = storedKey.removePrefix(PREFIX)
-            val values = raw.split("|").mapNotNull { it.toLongOrNull() }
-            if (values.size != 9) return@mapNotNull null
+            val values = raw.split("|")
+            if (values.size != 10) return@mapNotNull null
+            val numbers = values.drop(1).mapNotNull { it.toLongOrNull() }
+            if (numbers.size != 9) return@mapNotNull null
             PairWalkForwardSummary(
-                asset = assetKey.replace('_', '/'),
-                historyCandles = values[0].toInt(),
-                holdoutSamples = values[1].toInt(),
-                predictions = values[2].toInt(),
-                wins = values[3].toInt(),
-                losses = values[4].toInt(),
-                draws = values[5].toInt(),
-                missed = values[6].toInt(),
-                folds = values[7].toInt(),
-                testedAtMillis = values[8]
+                asset = values[0],
+                historyCandles = numbers[0].toInt(),
+                holdoutSamples = numbers[1].toInt(),
+                predictions = numbers[2].toInt(),
+                wins = numbers[3].toInt(),
+                losses = numbers[4].toInt(),
+                draws = numbers[5].toInt(),
+                missed = numbers[6].toInt(),
+                folds = numbers[7].toInt(),
+                testedAtMillis = numbers[8]
             )
         }.sortedBy { it.asset }
     }
