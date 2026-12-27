@@ -628,14 +628,71 @@ object PairLearningRepository {
     }
 
     @Synchronized
-    fun archiveCount(context: Context, pair: String, timeframe: String = "M1"): Int {
+    fun archiveCount(
+        context: Context,
+        pair: String,
+        timeframe: String = "M1",
+        source: String? = null
+    ): Int {
         val db = Database(context.applicationContext).readableDatabase
-        val count = db.rawQuery(
-            "SELECT COUNT(*) FROM $ARCHIVE_TABLE WHERE pair=? AND timeframe=?",
+        val sql = if (source == null) {
+            "SELECT COUNT(*) FROM $ARCHIVE_TABLE WHERE pair=? AND timeframe=?"
+        } else {
+            "SELECT COUNT(*) FROM $ARCHIVE_TABLE WHERE pair=? AND timeframe=? AND source=?"
+        }
+        val args = if (source == null) {
             arrayOf(canonicalPair(pair), timeframe.uppercase(Locale.ROOT))
-        ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        } else {
+            arrayOf(canonicalPair(pair), timeframe.uppercase(Locale.ROOT), source)
+        }
+        val count = db.rawQuery(sql, args).use { if (it.moveToFirst()) it.getInt(0) else 0 }
         db.close()
         return count
+    }
+
+    /**
+     * Stores only the newest closed candle detected visually. Its minute timestamp
+     * is estimated from Android's clock and values are chart-relative screen geometry,
+     * not broker OHLC. These rows are never merged into CSV training labels.
+     */
+    @Synchronized
+    fun recordScreenClosedCandle(
+        context: Context,
+        pair: String,
+        timeframe: String,
+        estimatedOpenTimeMillis: Long,
+        candle: VisualCandle
+    ) {
+        if (timeframe.uppercase(Locale.ROOT) != "M1" || estimatedOpenTimeMillis <= 0L) return
+        val valid = candle.open.isFinite() && candle.high.isFinite() &&
+            candle.low.isFinite() && candle.close.isFinite() &&
+            candle.high > candle.low && candle.high >= max(candle.open, candle.close) &&
+            candle.low <= min(candle.open, candle.close)
+        if (!valid) return
+        val db = Database(context.applicationContext).writableDatabase
+        try {
+            val values = ContentValues().apply {
+                put("pair", canonicalPair(pair))
+                put("timeframe", "M1")
+                put("timestamp_ms", estimatedOpenTimeMillis)
+                put("open", candle.open)
+                put("high", candle.high)
+                put("low", candle.low)
+                put("close", candle.close)
+                put("source", "SCREEN_ESTIMATED_M1")
+            }
+            db.insertWithOnConflict(
+                ARCHIVE_TABLE, null, values, SQLiteDatabase.CONFLICT_IGNORE
+            )
+            db.execSQL(
+                "DELETE FROM $ARCHIVE_TABLE WHERE pair=? AND timeframe=? AND id NOT IN " +
+                    "(SELECT id FROM $ARCHIVE_TABLE WHERE pair=? AND timeframe=? " +
+                    "ORDER BY timestamp_ms DESC LIMIT 50000)",
+                arrayOf(canonicalPair(pair), "M1", canonicalPair(pair), "M1")
+            )
+        } finally {
+            db.close()
+        }
     }
 
     /**
