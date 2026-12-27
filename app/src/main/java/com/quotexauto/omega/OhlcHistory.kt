@@ -138,45 +138,125 @@ object OhlcCsvImporter {
 }
 
 /** App-private copy of the user's imported OHLC file; no network/API dependency. */
+data class PairWalkForwardSummary(
+    val asset: String,
+    val historyCandles: Int,
+    val holdoutSamples: Int,
+    val predictions: Int,
+    val wins: Int,
+    val losses: Int,
+    val draws: Int,
+    val missed: Int,
+    val folds: Int,
+    val testedAtMillis: Long
+) {
+    val accuracyPercent: Double? get() =
+        if (wins + losses > 0) wins * 100.0 / (wins + losses) else null
+    val coveragePercent: Double? get() =
+        if (holdoutSamples > 0) predictions * 100.0 / holdoutSamples else null
+}
+
+/** App-private copies of imported files, stored independently for each asset. */
 object OhlcHistoryStore {
-    private const val FILE_NAME = "q_lens_imported_ohlc.csv"
     private const val PREFS = "q_lens_imported_history"
+    private const val ASSETS = "asset_names"
+    private const val LATEST = "latest_asset"
+
+    private fun safeKey(asset: String): String =
+        asset.uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9]+"), "_").trim('_')
+
+    private fun fileName(asset: String): String =
+        "q_lens_ohlc_" + safeKey(asset) + ".csv"
 
     fun save(context: Context, rawCsv: String, history: OhlcHistory) {
-        context.openFileOutput(FILE_NAME, Context.MODE_PRIVATE).bufferedWriter(Charsets.UTF_8).use {
+        context.openFileOutput(fileName(history.asset), Context.MODE_PRIVATE).bufferedWriter(Charsets.UTF_8).use {
             it.write(rawCsv)
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("asset", history.asset)
-            .putString("timeframe", history.timeframe)
-            .putInt("count", history.bars.size)
-            .putLong("imported_at", System.currentTimeMillis())
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val assets = prefs.getStringSet(ASSETS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        assets.add(history.asset)
+        prefs.edit()
+            .putStringSet(ASSETS, assets)
+            .putString(LATEST, history.asset)
+            .putInt("count_" + safeKey(history.asset), history.bars.size)
+            .putLong("imported_at_" + safeKey(history.asset), System.currentTimeMillis())
             .apply()
     }
 
     fun load(context: Context): OhlcHistory? {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val asset = prefs.getString("asset", null) ?: return null
+        val latest = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(LATEST, null) ?: return null
+        return load(context, latest)
+    }
+
+    fun load(context: Context, asset: String): OhlcHistory? {
         val raw = try {
-            context.openFileInput(FILE_NAME).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            context.openFileInput(fileName(asset)).bufferedReader(Charsets.UTF_8).use { it.readText() }
         } catch (_: Exception) {
             return null
         }
         return try {
-            OhlcCsvImporter.parse(raw, asset, prefs.getString("timeframe", "M1") ?: "M1")
+            OhlcCsvImporter.parse(raw, asset)
         } catch (_: Exception) {
             null
         }
     }
 
-    fun importedCount(context: Context): Int =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("count", 0)
-
-    fun importedAsset(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("asset", "—") ?: "—"
+    fun assets(context: Context): List<String> =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(ASSETS, emptySet())?.toList()?.sorted() ?: emptyList()
 
     fun clear(context: Context) {
-        context.deleteFile(FILE_NAME)
+        assets(context).forEach { context.deleteFile(fileName(it)) }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+    }
+}
+
+/** Persists out-of-sample directional statistics separately for every imported asset. */
+object PairBacktestStore {
+    private const val PREFS = "q_lens_pair_walkforward"
+    private const val PREFIX = "result_"
+
+    private fun key(asset: String): String =
+        PREFIX + asset.uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9]+"), "_").trim('_')
+
+    fun save(context: Context, result: HistoricalBacktestResult) {
+        if (result.asset == "غير محدد") return
+        val encoded = listOf(
+            result.historyCandles,
+            result.holdoutSamples,
+            result.predictions,
+            result.wins,
+            result.losses,
+            result.draws,
+            result.missed,
+            result.folds,
+            System.currentTimeMillis()
+        ).joinToString("|")
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(key(result.asset), encoded)
+            .apply()
+    }
+
+    fun readAll(context: Context): List<PairWalkForwardSummary> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return prefs.all.mapNotNull { (storedKey, raw) ->
+            if (!storedKey.startsWith(PREFIX) || raw !is String) return@mapNotNull null
+            val assetKey = storedKey.removePrefix(PREFIX)
+            val values = raw.split("|").mapNotNull { it.toLongOrNull() }
+            if (values.size != 9) return@mapNotNull null
+            PairWalkForwardSummary(
+                asset = assetKey.replace('_', '/'),
+                historyCandles = values[0].toInt(),
+                holdoutSamples = values[1].toInt(),
+                predictions = values[2].toInt(),
+                wins = values[3].toInt(),
+                losses = values[4].toInt(),
+                draws = values[5].toInt(),
+                missed = values[6].toInt(),
+                folds = values[7].toInt(),
+                testedAtMillis = values[8]
+            )
+        }.sortedBy { it.asset }
     }
 }
