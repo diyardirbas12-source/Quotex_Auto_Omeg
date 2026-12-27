@@ -9,8 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
 import java.security.KeyStore
-import java.security.KeyPairGenerator
-import java.security.KeyGenerator
+import javax.crypto.KeyGenerator
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
