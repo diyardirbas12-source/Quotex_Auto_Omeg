@@ -471,7 +471,8 @@ class ScreenAnalyzerService : Service() {
                         StrongSignalQualification.evaluate(
                             liveCandidate,
                             diagnostics,
-                            rawAnalysis.closedCandles.size
+                            rawAnalysis.closedCandles.size,
+                            MarketStructure.evaluate(rawAnalysis.closedCandles)
                         )
                     } else null
 
