@@ -39,9 +39,6 @@ class CandleFrameTracker {
         val minX = candles.minOf { it.x }
         val maxX = candles.maxOf { it.x }
         val span = (maxX - minX).coerceAtLeast(1).toDouble()
-        val minPrice = candles.minOf { it.low }
-        val maxPrice = candles.maxOf { it.high }
-        val priceSpan = (maxPrice - minPrice).coerceAtLeast(0.05)
         val used = BooleanArray(previous.size)
         var matched = 0
         var created = 0
@@ -49,10 +46,14 @@ class CandleFrameTracker {
         val updatedTracks = ArrayList<Track>(candles.size)
         val trackedCandles = candles.map { candle ->
             val fraction = (candle.x - minX) / span
-            val normalizedOpen = (candle.open - minPrice) / priceSpan
-            val normalizedHigh = (candle.high - minPrice) / priceSpan
-            val normalizedLow = (candle.low - minPrice) / priceSpan
-            val normalizedClose = (candle.close - minPrice) / priceSpan
+            // Normalize each candle by its own high-low span. This preserves
+            // body and wick geometry when the chart autoscale changes because a new
+            // extreme entered the visible window.
+            val candleRange = (candle.high - candle.low).coerceAtLeast(1e-8)
+            val normalizedOpen = (candle.open - candle.low) / candleRange
+            val normalizedHigh = 1.0
+            val normalizedLow = 0.0
+            val normalizedClose = (candle.close - candle.low) / candleRange
             var bestIndex = -1
             var bestCost = Double.MAX_VALUE
             previous.forEachIndexed { index, old ->
