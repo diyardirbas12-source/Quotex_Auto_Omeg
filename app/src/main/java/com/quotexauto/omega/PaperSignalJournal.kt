@@ -215,14 +215,14 @@ object PaperSignalJournal {
                     record.pair
                 )
             }
-            if (record.mlFeatures.isNotBlank()) {
+            if (record.mlFeatures.isNotBlank() && outcome != "DRAW") {
                 PairLearningRepository.recordMaturedOutcome(
                     context.applicationContext,
                     record.pair,
                     record.mlFeatures,
                     if (latestValue > record.entry) 1 else -1,
                     record.mlProbabilityUp,
-                    displayNow
+                    now
                 )
             }
         }
