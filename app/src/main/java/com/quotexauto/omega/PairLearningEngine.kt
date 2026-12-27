@@ -14,28 +14,31 @@ import kotlin.math.max
 import kotlin.math.min
 
 data class CandleLearningFeatures(val technical: List<Double>, val sequence: List<Double>, val pattern: String) {
-    fun encode(): String = JSONObject().apply {
-        put("technical", JSONArray(technical.map { it.finiteOrZero() }))
-        put("sequence", JSONArray(sequence.map { it.finiteOrZero() }))
-        put("pattern", pattern)
-    }.toString()
+    // Compact deterministic storage format; avoids android.util/org.json test stubs.
+    fun encode(): String {
+        val tech = technical.joinToString(",") { if (it.isFinite()) it.toString() else "0.0" }
+        val sequenceValues = sequence.joinToString(",") { if (it.isFinite()) it.toString() else "0.0" }
+        val safePattern = pattern.replace("%", "%25").replace("#", "%23")
+        return tech + "#" + sequenceValues + "#" + safePattern
+    }
 
     companion object {
         fun decode(raw: String): CandleLearningFeatures? = try {
-            val root = JSONObject(raw)
-            val technical = root.getJSONArray("technical").toDoubleList()
-            val sequence = root.getJSONArray("sequence").toDoubleList()
+            val fields = raw.split('#', limit = 3)
+            if (fields.size != 3) return null
+            val technical = fields[0].split(',').map { it.toDouble() }
+            val sequence = fields[1].split(',').map { it.toDouble() }
             if (technical.size != PairMlFeatureExtractor.TECHNICAL_SIZE ||
                 sequence.size != PairMlFeatureExtractor.SEQUENCE_SIZE ||
                 technical.any { !it.isFinite() } || sequence.any { !it.isFinite() }) null
-            else CandleLearningFeatures(technical, sequence, root.optString("pattern", ""))
+            else CandleLearningFeatures(
+                technical,
+                sequence,
+                fields[2].replace("%23", "#").replace("%25", "%")
+            )
         } catch (_: Exception) { null }
     }
 }
-
-private fun Double.finiteOrZero(): Double = if (isFinite()) this else 0.0
-private fun JSONArray.toDoubleList(): List<Double> =
-    (0 until length()).map { optDouble(it, 0.0).finiteOrZero() }
 
 /** Fixed feature contract. Only the supplied candle prefix is inspected. */
 object PairMlFeatureExtractor {
