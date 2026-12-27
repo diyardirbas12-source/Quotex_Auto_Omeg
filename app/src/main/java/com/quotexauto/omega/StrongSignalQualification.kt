@@ -21,7 +21,7 @@ object StrongSignalQualification {
     const val MIN_STRENGTH_SCORE = 86
     const val MIN_AGREEMENT_PERCENT = 80
     const val MIN_RELIABILITY_PERCENT = 82
-    const val MIN_CLOSED_CANDLES = 34
+    const val MIN_CLOSED_CANDLES = 50
     const val MIN_DETECTION_QUALITY = 0.80
     const val MIN_GEOMETRY_QUALITY = 0.75
     const val MIN_TRACKING_CONTINUITY = 0.55
@@ -48,13 +48,9 @@ object StrongSignalQualification {
         if (decision.emaTrend != direction) failures.add("EMA لا يؤكد الاتجاه")
         if (decision.macdTrend != direction) failures.add("MACD لا يؤكد الاتجاه")
         if (!alignedTrend(decision.instantTrend, direction)) failures.add("الاتجاه اللحظي لا يؤيد الاتجاه")
-        val overallTrendNeedsMoreBars = decision.overallTrend.contains("50 شمعة مطلوبة")
-        if (!overallTrendNeedsMoreBars && !alignedTrend(decision.overallTrend, direction)) {
-            failures.add("الاتجاه العام لا يؤيد الاتجاه")
+        if (!alignedTrend(decision.overallTrend, direction)) {
+            failures.add("الاتجاه العام EMA50 لا يؤيد الاتجاه؛ يلزم 50 شمعة مغلقة لتأكيد الأفق العام")
         }
-        // With 34–49 bars IndicatorEngine cannot publish EMA50, but the independent
-        // market-regime classifier still compares EMA21 with EMA34. Requiring its
-        // directional regime below avoids a false claim of long-horizon confirmation.
 
         val coreGroups = listOf(
             "الاتجاه" to decision.trendFeature,
@@ -65,10 +61,11 @@ object StrongSignalQualification {
         val alignedCoreGroups = coreGroups.count { (_, value) ->
             value.isFinite() && value * sign >= 0.12
         }
-        coreGroups.filter { (_, value) -> !value.isFinite() || value * sign < 0.12 }
-            .forEach { (name, _) -> failures.add("مجموعة ${name} ضعيفة أو معاكسة") }
         if (alignedCoreGroups < 3) {
-            failures.add("اتفاق المجموعات الفنية ${alignedCoreGroups}/4؛ المطلوب 3/4 على الأقل")
+            val weakGroups = coreGroups.filter { (_, value) ->
+                !value.isFinite() || value * sign < 0.12
+            }.joinToString("، ") { it.first }
+            failures.add("اتفاق المجموعات الفنية ${alignedCoreGroups}/4؛ المطلوب 3/4. المجموعات غير المؤيدة: ${weakGroups}")
         }
 
         val rsi = decision.rsi
@@ -87,8 +84,8 @@ object StrongSignalQualification {
             failures.add("التذبذب خارج النطاق المقبول؛ نسبة ATR=" +
                 String.format(java.util.Locale.US, "%.2f", decision.volatilityRatio))
         }
-        if (decision.falseBreakout != null) {
-            failures.add("رُصد اختراق كاذب: ${decision.falseBreakout}")
+        if (decision.falseBreakout != null || decision.reason.contains("اختراق كاذب")) {
+            failures.add("رُصد اختراق كاذب؛ لا يتم الدخول أثناء إشارة فشل الاختراق")
         }
 
         val model = decision.modelPrediction
@@ -139,7 +136,7 @@ object StrongSignalQualification {
         val reasons = if (accepted) {
             listOf(
                 "اجتازت الإشارة شروط الاتجاه والزخم والسوق والرؤية",
-                "قوة فنية ${decision.strengthScore}/100؛ اتفاق ${quality.agreementPercent}%؛ موثوقية ${quality.reliabilityPercent}/100"
+                "قوة فنية ${decision.strengthScore}/100؛ اتفاق ${quality.agreementPercent}%؛ موثوقية ${quality.reliabilityPercent}/100؛ مجموعات مؤيدة ${alignedCoreGroups}/4"
             )
         } else {
             failures.distinct()
