@@ -63,6 +63,8 @@ data class VisionSnapshot(
     val marketRegime: String,
     val supportLevel: String,
     val resistanceLevel: String,
+    val supportZone: String,
+    val resistanceZone: String,
     val falseBreakout: String,
     val strategyConsensus: String,
     val volatilityRatio: String
@@ -122,6 +124,16 @@ object VisionStateStore {
             .putString("marketRegime", decision.marketRegime)
             .putString("supportLevel", decision.supportLevel?.let { String.format(Locale.US, "%.4f", it) } ?: "—")
             .putString("resistanceLevel", decision.resistanceLevel?.let { String.format(Locale.US, "%.4f", it) } ?: "—")
+            .putString(
+                "supportZone",
+                if (decision.supportZoneLow != null && decision.supportZoneHigh != null)
+                    String.format(Locale.US, "%.4f – %.4f", decision.supportZoneLow, decision.supportZoneHigh) else "—"
+            )
+            .putString(
+                "resistanceZone",
+                if (decision.resistanceZoneLow != null && decision.resistanceZoneHigh != null)
+                    String.format(Locale.US, "%.4f – %.4f", decision.resistanceZoneLow, decision.resistanceZoneHigh) else "—"
+            )
             .putString("falseBreakout", decision.falseBreakout ?: "لا يوجد")
             .putString("strategyConsensus", decision.strategyConsensus)
             .putString("volatilityRatio", String.format(Locale.US, "%.2f", decision.volatilityRatio))
@@ -215,6 +227,8 @@ object VisionStateStore {
             marketRegime = prefs.getString("marketRegime", "غير محدد") ?: "غير محدد",
             supportLevel = prefs.getString("supportLevel", "—") ?: "—",
             resistanceLevel = prefs.getString("resistanceLevel", "—") ?: "—",
+            supportZone = prefs.getString("supportZone", "—") ?: "—",
+            resistanceZone = prefs.getString("resistanceZone", "—") ?: "—",
             falseBreakout = prefs.getString("falseBreakout", "لا يوجد") ?: "لا يوجد",
             strategyConsensus = prefs.getString("strategyConsensus", "غير متاح") ?: "غير متاح",
             volatilityRatio = prefs.getString("volatilityRatio", "1.00") ?: "1.00"
