@@ -52,11 +52,12 @@ class CandleCloseSignalGateTest {
     }
 
     @Test
-    fun finalizationWindowDoesNotExtendToLastFiveSeconds() {
+    fun finalizationWindowBeginsAtThirtySecondsAndCoversRemainingTime() {
         val gate = CandleCloseSignalGate()
-        assertFalse(gate.isFinalizationTime(55_000L))
+        assertFalse(gate.isFinalizationTime(29_999L))
         assertTrue(gate.isFinalizationTime(30_000L))
         assertTrue(gate.isFinalizationTime(50_000L))
+        assertTrue(gate.isFinalizationTime(55_000L))
         assertFalse(gate.isFinalizationTime(60_000L))
     }
 }
