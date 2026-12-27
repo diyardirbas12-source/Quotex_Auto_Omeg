@@ -262,7 +262,10 @@ data class PairModelPrediction(
     val patternLabel: String, val validationAccuracy: Double, val modelSamples: Int,
     val modelAgreementPercent: Int = 0,
     val tcnProbabilityUp: Double? = null,
-    val ensembleWeights: List<Double> = listOf(0.55, 0.45, 0.0)
+    val ensembleWeights: List<Double> = listOf(0.55, 0.45, 0.0),
+    val validationLogLoss: Double = 0.0,
+    val baselineLogLoss: Double = 0.0,
+    val validationBrier: Double = 0.0
 )
 
 data class PairModelTrainingReport(
@@ -361,7 +364,10 @@ object PairLearningEngine {
             patternLabel = features.pattern, validationAccuracy = model.validationAccuracy,
             modelSamples = model.trainedSamples, modelAgreementPercent = agreement,
             tcnProbabilityUp = if (model.tcnModel != null) components[2] else null,
-            ensembleWeights = weights.toList()
+            ensembleWeights = weights.toList(),
+            validationLogLoss = model.validationLogLoss,
+            baselineLogLoss = model.baselineLogLoss,
+            validationBrier = model.validationBrier
         )
     }
 
