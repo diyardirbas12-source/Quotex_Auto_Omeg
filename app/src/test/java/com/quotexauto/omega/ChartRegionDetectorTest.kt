@@ -1,7 +1,6 @@
 package com.quotexauto.omega
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,8 +36,8 @@ class ChartRegionDetectorTest {
         }
 
         val region = ChartRegionDetector.detect(pixels, width, height, palette)
-        assertNotNull(region)
-        assertTrue(region!!.top in 95..105)
+            ?: error("No chart region was detected")
+        assertTrue(region.top in 95..105)
         assertTrue(region.bottomExclusive in 425..435)
         assertTrue(region.height > height * 0.30)
     }
