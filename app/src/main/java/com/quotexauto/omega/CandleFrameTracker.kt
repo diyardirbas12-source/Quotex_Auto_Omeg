@@ -39,6 +39,9 @@ class CandleFrameTracker {
         val minX = candles.minOf { it.x }
         val maxX = candles.maxOf { it.x }
         val span = (maxX - minX).coerceAtLeast(1).toDouble()
+        val minPrice = candles.minOf { it.low }
+        val maxPrice = candles.maxOf { it.high }
+        val priceSpan = (maxPrice - minPrice).coerceAtLeast(0.05)
         val used = BooleanArray(previous.size)
         var matched = 0
         var created = 0
@@ -46,22 +49,26 @@ class CandleFrameTracker {
         val updatedTracks = ArrayList<Track>(candles.size)
         val trackedCandles = candles.map { candle ->
             val fraction = (candle.x - minX) / span
+            val normalizedOpen = (candle.open - minPrice) / priceSpan
+            val normalizedHigh = (candle.high - minPrice) / priceSpan
+            val normalizedLow = (candle.low - minPrice) / priceSpan
+            val normalizedClose = (candle.close - minPrice) / priceSpan
             var bestIndex = -1
             var bestCost = Double.MAX_VALUE
             previous.forEachIndexed { index, old ->
                 if (used[index] || old.misses > 1) return@forEachIndexed
                 val xCost = abs(fraction - old.xFraction)
-                val oldRange = (old.high - old.low).coerceAtLeast(0.05)
-                val newRange = (candle.high - candle.low).coerceAtLeast(0.05)
+                // Normalize price geometry per frame so vertical zoom/pan does not
+                // invalidate identities solely because the visible scale changed.
                 val priceCost = (
-                    abs(candle.close - old.close) +
-                        abs(candle.open - old.open) * 0.35 +
-                        abs(candle.high - old.high) * 0.25 +
-                        abs(candle.low - old.low) * 0.25
-                    ) / max(oldRange, newRange)
-                val directionPenalty = if (candle.bullish == old.bullish) 0.0 else 0.15
-                val cost = xCost * 2.4 + priceCost + directionPenalty
-                if (xCost <= 0.20 && cost < bestCost) {
+                    abs(normalizedClose - old.close) +
+                        abs(normalizedOpen - old.open) * 0.35 +
+                        abs(normalizedHigh - old.high) * 0.25 +
+                        abs(normalizedLow - old.low) * 0.25
+                    )
+                val directionPenalty = if (candle.bullish == old.bullish) 0.0 else 0.10
+                val cost = xCost * 1.65 + priceCost * 1.75 + directionPenalty
+                if (xCost <= 0.30 && cost < bestCost) {
                     bestCost = cost
                     bestIndex = index
                 }
@@ -77,7 +84,7 @@ class CandleFrameTracker {
                 nextId - 1L
             }
             updatedTracks.add(
-                Track(id, fraction, candle.open, candle.high, candle.low, candle.close, candle.bullish, 0)
+                Track(id, fraction, normalizedOpen, normalizedHigh, normalizedLow, normalizedClose, candle.bullish, 0)
             )
             candle.copy(trackId = id)
         }
