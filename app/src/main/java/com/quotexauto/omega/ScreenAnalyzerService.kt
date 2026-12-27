@@ -918,7 +918,7 @@ class ScreenAnalyzerService : Service() {
             "\nالتعرف التلقائي: " + MarketScreenMetadataStore.status(this)
         reasonText?.text = decision.reason +
             "\nقوة الاتجاه: " + decision.strengthScore + "/100" +
-            " • اتفاق النماذج: " + quality.agreementPercent + "% (" + quality.directionVotes + "/" + quality.availableVotes + ")" +
+            " • اتفاق مصادر التحليل: " + quality.agreementPercent + "% (" + quality.directionVotes + "/" + quality.availableVotes + ")" +
             " • موثوقية بيانات الإشارة: " + quality.reliabilityPercent + "/100" +
             "\nخطأ الرؤية التقديري: " + quality.estimatedVisionErrorPercent + "% (مستنتج من جودة اكتشاف الصورة، وليس قياساً مرجعياً)." +
             "\nأسباب الترجيح: " + quality.reasons.joinToString("؛ ") +
