@@ -70,6 +70,10 @@ data class FrameDiagnostics(
     val analyzedFrameNumber: Long = 0L,
     val acceptedCandles: Int = 0,
     val detectionQuality: Double = 0.0,
+    val geometryQuality: Double = 0.0,
+    val rejectedCandles: Int = 0,
+    val trackingContinuity: Double = 0.0,
+    val visualFreezeFrames: Int = 0,
     val chartRegionTopPx: Int = 0,
     val chartRegionBottomPx: Int = 0,
     val paletteLabel: String = "ألوان قياسية",
@@ -326,7 +330,8 @@ object ChartVisionAnalyzer {
             }
 
         val mergedWicks = mergeDetachedWicks(ordered, fragments, scanLeft, scanTop, chartTop, chartHeight, maxComponentWidth)
-        val tracking = candleTracker.update(mergedWicks)
+        val validation = CandleGeometryValidator.validate(mergedWicks)
+        val tracking = candleTracker.update(validation.candles)
         val tracked = tracking.candles
         val closed = if (tracked.size > 1) tracked.dropLast(1) else emptyList()
         val closeValues = closed.map { it.close }
@@ -358,9 +363,14 @@ object ChartVisionAnalyzer {
             candidateColumns = ws.activeColumns.count { it },
             candidateGroups = componentCount,
             acceptedCandles = tracked.size,
-            detectionQuality = tracked.map { it.detectionConfidence }.average().let {
-                if (it.isFinite()) it else 0.0
-            },
+            detectionQuality = (
+                (tracked.map { it.detectionConfidence }.average().let { if (it.isFinite()) it else 0.0 } * 0.75) +
+                    (validation.geometryQuality * 0.25)
+                ).coerceIn(0.0, 1.0),
+            geometryQuality = validation.geometryQuality,
+            rejectedCandles = validation.rejectedCandles,
+            trackingContinuity = if (tracked.isEmpty()) 0.0 else if (tracking.matched == 0) 0.5 else
+                (tracking.matched.toDouble() / (tracking.matched + tracking.newTracks).coerceAtLeast(1)).coerceIn(0.0, 1.0),
             chartRegionTopPx = scanTop + chartTop,
             chartRegionBottomPx = scanTop + chartBottom,
             paletteLabel = palette.label,
@@ -372,9 +382,13 @@ object ChartVisionAnalyzer {
                 "وُجدت بكسلات حمراء/خضراء، لكن لم تجتز أي مجموعة فحوص شكل الشمعة؛ ارفع وضوح الرسم وأزل المؤشرات المتداخلة."
             tracked.isEmpty() ->
                 "لم تُكتشف شموع حمراء/خضراء داخل منطقة الرسم؛ تحقق من ألوان الشموع وموضع الرسم."
+            validation.rejectedCandles > 0 ->
+                decision.reason + " • فحص هندسة OHLC استبعد " + validation.rejectedCandles +
+                    " مجموعة مشوّهة أو متناقضة قبل التحليل."
             else -> decision.reason
         }
-        val finalDecision = if (tracked.isEmpty()) IndicatorEngine.waitDecision(reason, 0) else decision
+        val finalDecision = if (tracked.isEmpty()) IndicatorEngine.waitDecision(reason, 0)
+            else if (validation.rejectedCandles > 0) decision.copy(reason = reason) else decision
         return VisionAnalysis(
             detectedCandles = tracked.size,
             decision = finalDecision,
