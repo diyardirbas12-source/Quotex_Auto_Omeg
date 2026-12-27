@@ -109,19 +109,20 @@ object TinyCausalTcn {
                 }
 
                 for (channel in 0 until CHANNELS) {
-                    headWeights[channel] -= LEARNING_RATE * (
+                    headWeights[channel] = (headWeights[channel] - LEARNING_RATE * (
                         gradHead[channel] + 0.0005 * headWeights[channel]
-                    )
+                    )).coerceIn(-3.0, 3.0)
                 }
-                headBias -= LEARNING_RATE * outputError
+                headBias = (headBias - LEARNING_RATE * outputError).coerceIn(-3.0, 3.0)
                 for (layer in 0..2) {
                     for (index in weights[layer].indices) {
-                        weights[layer][index] -= LEARNING_RATE * (
+                        weights[layer][index] = (weights[layer][index] - LEARNING_RATE * (
                             gradWeights[layer][index] + 0.0005 * weights[layer][index]
-                        )
+                        )).coerceIn(-3.5, 3.5)
                     }
                     for (channel in 0 until CHANNELS) {
-                        biases[layer][channel] -= LEARNING_RATE * gradBiases[layer][channel]
+                        biases[layer][channel] = (biases[layer][channel] -
+                            LEARNING_RATE * gradBiases[layer][channel]).coerceIn(-3.0, 3.0)
                     }
                 }
             }
@@ -137,7 +138,8 @@ object TinyCausalTcn {
     }
 
     fun predict(features: CandleLearningFeatures, snapshot: TinyTcnSnapshot): Double? {
-        if (!snapshot.isValid() || features.sequence.size != PairMlFeatureExtractor.SEQUENCE_SIZE) return null
+        if (!snapshot.isValid() || features.sequence.size != PairMlFeatureExtractor.SEQUENCE_SIZE ||
+            features.sequence.any { !it.isFinite() }) return null
         val weights = decodeWeights(snapshot.convolutionWeights)
         val biases = decodeBiases(snapshot.convolutionBiases)
         return forward(features.sequence, weights, biases, snapshot.headWeights.toDoubleArray(), snapshot.headBias)
