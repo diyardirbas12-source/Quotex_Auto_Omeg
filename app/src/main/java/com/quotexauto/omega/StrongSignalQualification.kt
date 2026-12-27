@@ -1,5 +1,7 @@
 package com.quotexauto.omega
 
+import kotlin.math.abs
+
 /**
  * Selective qualification gate for visual M1 analysis.
  *
@@ -29,7 +31,8 @@ object StrongSignalQualification {
     fun evaluate(
         decision: IndicatorDecision,
         diagnostics: FrameDiagnostics,
-        closedCandleCount: Int
+        closedCandleCount: Int,
+        structure: StructureContext
     ): StrongSignalAssessment {
         val failures = mutableListOf<String>()
         val direction = decision.signal
@@ -78,6 +81,12 @@ object StrongSignalQualification {
         val expectedRegime = if (direction == "UP") "اتجاه صاعد" else "اتجاه هابط"
         if (!decision.marketRegime.contains(expectedRegime)) {
             failures.add("حالة السوق ليست ${expectedRegime}؛ الحالية: ${decision.marketRegime}")
+        }
+        if (structure.direction != direction || abs(structure.score) < 0.25) {
+            failures.add("بنية السوق المستقلة لا تؤكد الاتجاه أو قوتها أقل من 0.25؛ البنية: ${structure.direction ?: "محايد"}")
+        }
+        if (structure.falseBreakout != null) {
+            failures.add("بنية السوق رصدت اختراقاً كاذباً: ${structure.falseBreakout}")
         }
         if (!decision.volatilityRatio.isFinite() ||
             decision.volatilityRatio !in 0.62..1.75) {
