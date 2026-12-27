@@ -16,7 +16,9 @@ data class PriceLevel(
     val price: Double,
     val touches: Int,
     val strength: Double,
-    val distanceAtr: Double
+    val distanceAtr: Double,
+    val lowerBound: Double = price,
+    val upperBound: Double = price
 )
 
 data class AdvancedMarketContext(
@@ -217,7 +219,9 @@ object AdvancedMarketAnalytics {
             price = best.first,
             touches = best.second,
             strength = (best.second / 5.0).coerceIn(0.0, 1.0),
-            distanceAtr = best.third
+            distanceAtr = best.third,
+            lowerBound = best.first - tolerance * 0.5,
+            upperBound = best.first + tolerance * 0.5
         )
     }
 
