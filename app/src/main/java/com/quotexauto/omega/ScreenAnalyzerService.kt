@@ -683,6 +683,10 @@ class ScreenAnalyzerService : Service() {
         cachedPairModelPair = ""
         lastPairModelRefreshAt = 0L
         marketRegimeTracker.reset()
+        PaperSignalJournal.invalidatePendingForPair(
+            this@ScreenAnalyzerService,
+            PaperSignalJournal.activePair(this@ScreenAnalyzerService)
+        )
     }
 
     private fun imageToBitmap(image: Image): Bitmap? {
