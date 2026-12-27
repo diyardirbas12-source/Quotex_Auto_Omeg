@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 4.0  |  QUOTEX VISION", color = accent, fontSize = 23.sp)
+                        Text("Q-LENS 5.0  |  QUOTEX VISION", color = accent, fontSize = 23.sp)
                         Text("STABLE SIGNAL • 10-SECOND LOCK • NO AUTO ORDERS", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
