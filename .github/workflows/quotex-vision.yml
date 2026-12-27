@@ -4,6 +4,7 @@ on:
     branches:
       - quotex-vision-indicators
       - q-lens-v6-ml-market-engine
+      - q-lens-v7-signal-quality-vision
   workflow_dispatch:
 permissions:
   contents: read
