@@ -21,7 +21,7 @@ object StrongSignalQualification {
     const val MIN_STRENGTH_SCORE = 86
     const val MIN_AGREEMENT_PERCENT = 80
     const val MIN_RELIABILITY_PERCENT = 82
-    const val MIN_CLOSED_CANDLES = 50
+    const val MIN_CLOSED_CANDLES = 34
     const val MIN_DETECTION_QUALITY = 0.80
     const val MIN_GEOMETRY_QUALITY = 0.75
     const val MIN_TRACKING_CONTINUITY = 0.55
@@ -48,7 +48,13 @@ object StrongSignalQualification {
         if (decision.emaTrend != direction) failures.add("EMA لا يؤكد الاتجاه")
         if (decision.macdTrend != direction) failures.add("MACD لا يؤكد الاتجاه")
         if (!alignedTrend(decision.instantTrend, direction)) failures.add("الاتجاه اللحظي لا يؤيد الاتجاه")
-        if (!alignedTrend(decision.overallTrend, direction)) failures.add("الاتجاه العام غير مؤكد؛ يلزم EMA50 متوافق")
+        val overallTrendNeedsMoreBars = decision.overallTrend.contains("50 شمعة مطلوبة")
+        if (!overallTrendNeedsMoreBars && !alignedTrend(decision.overallTrend, direction)) {
+            failures.add("الاتجاه العام لا يؤيد الاتجاه")
+        }
+        // With 34–49 bars IndicatorEngine cannot publish EMA50, but the independent
+        // market-regime classifier still compares EMA21 with EMA34. Requiring its
+        // directional regime below avoids a false claim of long-horizon confirmation.
 
         val coreGroups = listOf(
             "الاتجاه" to decision.trendFeature,
