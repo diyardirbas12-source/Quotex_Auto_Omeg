@@ -1,6 +1,5 @@
 package com.quotexauto.omega
 
-import android.graphics.Color
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -13,7 +12,7 @@ data class AdaptiveCandlePalette(
 ) {
     fun classify(color: Int): Int {
         val hsv = FloatArray(3)
-        Color.colorToHSV(color, hsv)
+        rgbToHsv(color, hsv)
         if (hsv[1] < 0.30f || hsv[2] < 0.22f) return 0
         val bullDistance = hueDistance(hsv[0], bullishHue)
         val bearDistance = hueDistance(hsv[0], bearishHue)
@@ -22,6 +21,24 @@ data class AdaptiveCandlePalette(
     }
 
     companion object {
+        private fun rgbToHsv(color: Int, out: FloatArray) {
+            val r = ((color shr 16) and 0xFF) / 255f
+            val g = ((color shr 8) and 0xFF) / 255f
+            val b = (color and 0xFF) / 255f
+            val maximum = max(r, max(g, b))
+            val minimum = min(r, min(g, b))
+            val delta = maximum - minimum
+            val hue = when {
+                delta == 0f -> 0f
+                maximum == r -> 60f * (((g - b) / delta) % 6f)
+                maximum == g -> 60f * (((b - r) / delta) + 2f)
+                else -> 60f * (((r - g) / delta) + 4f)
+            }
+            out[0] = (if (hue < 0f) hue + 360f else hue)
+            out[1] = if (maximum == 0f) 0f else delta / maximum
+            out[2] = maximum
+        }
+
         private fun hueDistance(a: Float, b: Float): Float {
             val d = abs(a - b) % 360f
             return min(d, 360f - d)
@@ -33,7 +50,7 @@ data class AdaptiveCandlePalette(
             val stride = max(1, pixels.size / 80_000)
             var sampled = 0
             for (index in pixels.indices step stride) {
-                Color.colorToHSV(pixels[index], hsv)
+                rgbToHsv(pixels[index], hsv)
                 if (hsv[1] < 0.42f || hsv[2] < 0.24f) continue
                 histogram[(hsv[0].toInt() / 10).coerceIn(0, 35)]++
                 sampled++
