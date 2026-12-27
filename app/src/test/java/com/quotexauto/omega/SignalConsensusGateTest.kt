@@ -99,6 +99,26 @@ class SignalConsensusGateTest {
         assertTrue(fallback!!.reason.contains("أغلبية UP"))
     }
 
+    @Test
+    fun strictOpportunityGateNeedsSevenHighScoreFramesOutOfEleven() {
+        val gate = SignalConsensusGate(windowSize = 11, requiredMatches = 7, minimumScore = 85)
+        repeat(6) { index ->
+            assertNull("Must not confirm after only ${index + 1} frames", gate.observe(decision("UP", 90)))
+        }
+        val confirmed = gate.observe(decision("UP", 90))
+        assertNotNull(confirmed)
+        assertEquals("UP", confirmed?.signal)
+        assertTrue(confirmed!!.strengthScore >= 85)
+    }
+
+    @Test
+    fun strictOpportunityGateNeverPromotesRepeatedSubThresholdFrames() {
+        val gate = SignalConsensusGate(windowSize = 11, requiredMatches = 7, minimumScore = 85)
+        repeat(11) {
+            assertNull(gate.observe(decision("DOWN", 84)))
+        }
+    }
+
     private fun decision(signal: String, score: Int) = IndicatorDecision(
         signal = signal,
         rsi = 60.0,
