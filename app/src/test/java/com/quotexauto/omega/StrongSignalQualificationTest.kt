@@ -120,6 +120,20 @@ class StrongSignalQualificationTest {
     }
 
     @Test
+    fun rejectsWeakeningOrReversingMarketStructure() {
+        val weakening = StrongSignalQualification.evaluate(
+            strongDecision(), goodDiagnostics(), 60,
+            structure().copy(momentumWeak = true)
+        )
+        val reversal = StrongSignalQualification.evaluate(
+            strongDecision(), goodDiagnostics(), 60,
+            structure().copy(reversalWarning = "تحذير انعكاس هابط")
+        )
+        assertFalse(weakening.accepted)
+        assertFalse(reversal.accepted)
+    }
+
+    @Test
     fun rejectsFalseBreakoutsAndPoorVisualGeometry() {
         val falseBreakout = StrongSignalQualification.evaluate(
             strongDecision(), goodDiagnostics(), 60,
