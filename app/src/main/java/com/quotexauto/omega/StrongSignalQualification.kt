@@ -88,6 +88,12 @@ object StrongSignalQualification {
         if (structure.falseBreakout != null) {
             failures.add("بنية السوق رصدت اختراقاً كاذباً: ${structure.falseBreakout}")
         }
+        if (structure.momentumWeak) {
+            failures.add("زخم بنية السوق يضعف؛ لا يتم الدخول أثناء تراجع الدفع")
+        }
+        if (structure.reversalWarning != null) {
+            failures.add("تحذير انعكاس بنيوي: ${structure.reversalWarning}")
+        }
         if (!decision.volatilityRatio.isFinite() ||
             decision.volatilityRatio !in 0.62..1.75) {
             failures.add("التذبذب خارج النطاق المقبول؛ نسبة ATR=" +
@@ -143,10 +149,11 @@ object StrongSignalQualification {
 
         val accepted = failures.isEmpty()
         val reasons = if (accepted) {
-            listOf(
-                "اجتازت الإشارة شروط الاتجاه والزخم والسوق والرؤية",
-                "قوة فنية ${decision.strengthScore}/100؛ اتفاق ${quality.agreementPercent}%؛ موثوقية ${quality.reliabilityPercent}/100؛ مجموعات مؤيدة ${alignedCoreGroups}/4"
-            )
+            buildList {
+                add("اجتازت الإشارة شروط الاتجاه والزخم والسوق والرؤية وبنية السوق المستقلة")
+                add("قوة فنية ${decision.strengthScore}/100؛ اتفاق ${quality.agreementPercent}%؛ موثوقية ${quality.reliabilityPercent}/100؛ مجموعات مؤيدة ${alignedCoreGroups}/4")
+                if (model == null) add("لا يوجد نموذج زوج اجتاز التحقق حالياً؛ استند القبول إلى المؤشرات وبنية السوق المستقلة")
+            }
         } else {
             failures.distinct()
         }
