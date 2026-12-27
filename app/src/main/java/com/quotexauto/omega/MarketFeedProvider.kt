@@ -118,7 +118,7 @@ object OtcFeedClient {
         val tf = apiTimeframe(timeframe)
         val safeLimit = limit.coerceIn(60, 5_000)
         val query = "symbol=" + encode(symbol) + "&tf=" + encode(tf) +
-            "&limit=" + safeLimit
+            "&limit=" + safeLimit + "&broker=quotex
         val connection = (URL("https://otcfeed.com/v1/candles?$query").openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 10_000
@@ -141,10 +141,10 @@ object OtcFeedClient {
                     catch (_: Exception) { "http_$statusCode" }
                 val detail = when (errorCode) {
                     "invalid_api_key", "authentication_required" -> "مفتاح API غير صحيح أو منتهي."
-                    "plan_required" -> "هذه الميزة تتطلب خطة مدفوعة لدى مزود البيانات."
+                    "plan_required", "history_not_in_plan" -> "هذه البيانات تتطلب خطة مدفوعة لدى مزود البيانات."
                     "daily_quota_exceeded" -> "انتهى حد الطلبات اليومي للخطة المجانية."
                     "rate_limited" -> "تم تجاوز حد الطلبات المؤقت؛ أعد المحاولة بعد انتهاء مهلة المزود."
-                    "invalid_request", "invalid_parameter" -> "رمز الزوج أو الإطار الزمني غير مدعوم."
+                    "invalid_request", "invalid_parameter", "parameter_invalid" -> "رمز الزوج أو الإطار الزمني غير مدعوم."
                     else -> "رفض مزود البيانات الطلب (HTTP $statusCode / $errorCode)."
                 }
                 error(detail)
