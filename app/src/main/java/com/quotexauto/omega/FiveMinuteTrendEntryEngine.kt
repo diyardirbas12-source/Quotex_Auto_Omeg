@@ -236,7 +236,7 @@ object FiveMinuteTrendEntryEngine {
             (if (score >= 84) "قوية" else "جيدة") +
             " وفق استراتيجية واحدة: اتجاه M5 مؤكد (" + m5.size +
             " شموع مكتملة)، اتجاه M1 متوافق، تصحيح قرب EMA9، ورفض سعري في الشمعة الحالية؛ " +
-            "RSI=" + String.format(Locale.US, "%.1f", currentRsi) +
+            "RSI=" + (currentRsi?.let { String.format(Locale.US, "%.1f", it) } ?: "—") +
             "؛ التوافق الفني " + score + "/100 وليس احتمال ربح."
 
         return diagnosticBase.copy(
