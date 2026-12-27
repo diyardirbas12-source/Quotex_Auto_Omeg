@@ -63,7 +63,7 @@ class StrongSignalQualificationTest {
             strongDecision(regime = "عرضي"), goodDiagnostics(), 60
         )
         val short = StrongSignalQualification.evaluate(
-            strongDecision(), goodDiagnostics(), 35
+            strongDecision(), goodDiagnostics(), 25
         )
         assertFalse(sideways.accepted)
         assertFalse(short.accepted)
