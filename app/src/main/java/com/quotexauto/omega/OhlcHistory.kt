@@ -175,6 +175,7 @@ data class PairWalkForwardSummary(
     val losses: Int,
     val draws: Int,
     val missed: Int,
+    val excludedDataGaps: Int,
     val folds: Int,
     val testedAtMillis: Long
 ) {
@@ -259,6 +260,7 @@ object PairBacktestStore {
             result.losses.toString(),
             result.draws.toString(),
             result.missed.toString(),
+            result.excludedDataGaps.toString(),
             result.folds.toString(),
             System.currentTimeMillis().toString()
         ).joinToString("|")
@@ -272,9 +274,9 @@ object PairBacktestStore {
         return prefs.all.mapNotNull { (storedKey, raw) ->
             if (!storedKey.startsWith(PREFIX) || raw !is String) return@mapNotNull null
             val values = raw.split("|")
-            if (values.size != 10) return@mapNotNull null
+            if (values.size != 11) return@mapNotNull null
             val numbers = values.drop(1).mapNotNull { it.toLongOrNull() }
-            if (numbers.size != 9) return@mapNotNull null
+            if (numbers.size != 10) return@mapNotNull null
             PairWalkForwardSummary(
                 asset = values[0],
                 historyCandles = numbers[0].toInt(),
@@ -284,8 +286,9 @@ object PairBacktestStore {
                 losses = numbers[4].toInt(),
                 draws = numbers[5].toInt(),
                 missed = numbers[6].toInt(),
-                folds = numbers[7].toInt(),
-                testedAtMillis = numbers[8]
+                excludedDataGaps = numbers[7].toInt(),
+                folds = numbers[8].toInt(),
+                testedAtMillis = numbers[9]
             )
         }.sortedBy { it.asset }
     }
