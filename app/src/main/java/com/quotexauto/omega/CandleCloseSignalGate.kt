@@ -24,8 +24,13 @@ class CandleCloseSignalGate(
     fun remainingMillis(nowMillis: Long): Long =
         intervalMillis - Math.floorMod(nowMillis, intervalMillis)
 
+    /** Broad pre-entry window; remains true through the finalization range. */
     fun isInPublishWindow(nowMillis: Long): Boolean =
         remainingMillis(nowMillis) in 1..leadMillis
+
+    /** Exact evidence-collection band, e.g. 40 to 30 seconds before M1 entry. */
+    fun isInQualificationWindow(nowMillis: Long): Boolean =
+        remainingMillis(nowMillis) in finalizationMillis..leadMillis
 
     fun isFinalizationTime(nowMillis: Long): Boolean =
         remainingMillis(nowMillis) in 1..finalizationMillis
