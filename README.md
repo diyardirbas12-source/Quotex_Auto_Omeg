@@ -1,4 +1,4 @@
-# Q-LENS — Quotex Vision 9.0.0
+# Q-LENS — Quotex Vision 10.0.0
 
 Android M1 visual-chart analysis prototype. Q-LENS reads the chart selected by the user through Android MediaProjection. It does not connect to Quotex OHLC, symbol, payout, settlement, or server-clock APIs.
 
@@ -136,3 +136,15 @@ Version: `5.0.0` (versionCode 24)
 - A candidate must pass the single M5→M1 setup, a modest technical score floor of 70/100, basic visual-quality checks, and 4 matching reads out of 6.
 - Signal locking occurs around 30 seconds before the next M1 candle begins. If the setup is not present at the deadline, that minute is skipped instead of issuing a late or contradictory signal.
 - The score is a technical-confluence index, not a probability of success. Screen-derived OHLC remains relative chart geometry rather than official broker prices; zoom, chart scaling, missing candles, and device/server clock offsets can affect it.
+
+
+## 10.0.0 — simple M4 trend / 10-second M1 signal
+
+- Uses visible closed M1 candles directly; signal generation no longer waits for the on-device SQLite candle archive.
+- Four consecutive M1 bars are aggregated into one completed M4 candle. Incomplete groups and gaps are discarded.
+- One active strategy only: EMA 3/6 direction and slope on M4, with a simple M1 candle-direction confirmation.
+- The minimum history is 24 visible M1 candles (six completed M4 candles).
+- A candidate is stabilized with two matching readings out of three. The app opens its candidate window with 12 seconds left and attempts to lock the signal at 10 seconds before the next M1 interval.
+- The floating panel shows only the direction, completed M4 candle count, pair, and a short status message.
+- Keep the Quotex chart on M1. The app constructs M4 internally from visible M1 candles so it can still time the next one-minute entry.
+- Screen-extracted candle values and their timestamps are estimated from the screenshot and Android's clock; they are not official Quotex OHLC or server timestamps. The score is a technical filter, not a probability or a guarantee.

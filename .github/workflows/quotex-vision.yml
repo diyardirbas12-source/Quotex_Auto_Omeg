@@ -7,6 +7,7 @@ on:
       - q-lens-v7-signal-quality-vision
       - q-lens-v8-high-selectivity-entry
       - q-lens-v9-5m-single-strategy
+      - q-lens-v10-m4-10s-simple
   workflow_dispatch:
 permissions:
   contents: read

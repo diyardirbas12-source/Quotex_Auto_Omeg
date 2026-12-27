@@ -93,13 +93,12 @@ class ScreenAnalyzerService : Service() {
     private var overlayExpanded = false
     private var overlayParams: WindowManager.LayoutParams? = null
 
-    // Search continuously, assess the next M1 candle 40–30 seconds before entry,
-    // and skip the minute if the strict qualification gate is not satisfied.
+    // Analyse rolling M4 candles and lock a simple M1 entry about 10 seconds early.
     private val signalTimingGate = CandleCloseSignalGate()
     private val consensusGate = SignalConsensusGate(
-        windowSize = 6,
-        requiredMatches = 4,
-        minimumScore = FiveMinuteTrendEntryEngine.MIN_ENTRY_SCORE
+        windowSize = 3,
+        requiredMatches = 2,
+        minimumScore = FourMinuteTrendEntryEngine.MIN_ENTRY_SCORE
     )
     private val minuteClock = MonotonicMinuteClock()
     private val marketRegimeTracker = MarketRegimeTracker()
@@ -387,43 +386,36 @@ class ScreenAnalyzerService : Service() {
                     visionResult
                 } else {
                     val blocked = IndicatorEngine.waitDecision(
-                        "لإصدار دخول قبل 30 ثانية يجب إبقاء رسم Quotex على M1؛ يجمع التطبيق اتجاه M5 داخلياً من خمس شمعات M1 متتالية.",
+                        "اختر رسم M1؛ سيجمع التطبيق منه شموع الأربع دقائق داخلياً.",
                         visionResult.closedCandles.size
                     )
                     visionResult.copy(decision = blocked, preCloseDecision = blocked)
                 }
                 var screenM1History: List<ScreenM1Candle> = emptyList()
                 if (activeTimeframe == "M1") {
-                    val latestClosed = rawAnalysis.closedCandles.lastOrNull()
-                    if (latestClosed != null) {
-                        // This minute boundary is estimated from Android's clock.
-                        // The imported values are visual chart coordinates, not broker prices.
-                        val estimatedOpenTime = Math.floorDiv(now, 60_000L) * 60_000L - 60_000L
-                        val archiveKey = activePair + "|" + estimatedOpenTime
-                        if (archiveKey != lastArchivedScreenMinuteKey) {
-                            runCatching {
-                                PairLearningRepository.seedScreenClosedCandles(
-                                    this@ScreenAnalyzerService,
-                                    activePair,
-                                    estimatedOpenTime,
-                                    rawAnalysis.closedCandles
-                                )
-                            }
-                            lastArchivedScreenMinuteKey = archiveKey
-                        }
+                    // Use the visible candles directly; signal generation no longer
+                    // waits for a local SQLite candle archive to become populated.
+                    val orderedClosed = rawAnalysis.closedCandles.sortedBy { it.x }
+                    val latestClosedOpenTime = Math.floorDiv(now, 60_000L) * 60_000L - 60_000L
+                    screenM1History = orderedClosed.mapIndexed { index, candle ->
+                        ScreenM1Candle(
+                            timestampMillis = latestClosedOpenTime -
+                                (orderedClosed.lastIndex - index) * 60_000L,
+                            open = candle.open,
+                            high = candle.high,
+                            low = candle.low,
+                            close = candle.close
+                        )
                     }
-                    screenM1History = PairLearningRepository.loadScreenM1History(
-                        this@ScreenAnalyzerService, activePair
-                    )
                     val baseDecision = rawAnalysis.preCloseDecision ?: rawAnalysis.decision
-                    val multiTimeframeDecision = FiveMinuteTrendEntryEngine.evaluate(
+                    val fourMinuteDecision = FourMinuteTrendEntryEngine.evaluate(
                         screenM1History,
                         rawAnalysis.allCandles.lastOrNull(),
                         baseDecision
                     )
                     rawAnalysis = rawAnalysis.copy(
-                        decision = multiTimeframeDecision,
-                        preCloseDecision = multiTimeframeDecision
+                        decision = fourMinuteDecision,
+                        preCloseDecision = fourMinuteDecision
                     )
                 } else {
                     lastArchivedScreenMinuteKey = ""
@@ -464,9 +456,8 @@ class ScreenAnalyzerService : Service() {
                     }
                 }
 
-                // One strategy only: completed M5 trend + M1 pullback/rejection.
-                // Four matching reads out of six stabilize the candidate. A valid
-                // direction is locked during the 30-second pre-entry window.
+                // One simple method: M4 trend + M1 candle confirmation.
+                // Two matching reads out of three stabilize the direction.
                 val inSignalWindow = signalTimingGate.isInPublishWindow(now)
                 val liveCandidate = if (inSignalWindow) {
                     rawAnalysis.preCloseDecision ?: rawAnalysis.decision
@@ -474,47 +465,31 @@ class ScreenAnalyzerService : Service() {
                 var publishSignalNow = false
                 val hasDirection = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
                 val nextIntervalId = intervalId + 1L
-                val completeFiveMinuteBars =
-                    FiveMinuteTrendEntryEngine.aggregateFiveMinute(screenM1History).size
+                val m4Count = FourMinuteTrendEntryEngine.aggregateFourMinute(screenM1History).size
                 val historyReady =
-                    screenM1History.size >= FiveMinuteTrendEntryEngine.MIN_M1_CANDLES &&
-                        completeFiveMinuteBars >= FiveMinuteTrendEntryEngine.MIN_M5_CANDLES
+                    screenM1History.size >= FourMinuteTrendEntryEngine.MIN_M1_CANDLES &&
+                        m4Count >= FourMinuteTrendEntryEngine.MIN_M4_CANDLES
                 val visualReady =
                     diagnostics.visualFreezeFrames < 7 &&
-                        diagnostics.detectionQuality >= 0.62 &&
-                        diagnostics.geometryQuality >= 0.55 &&
-                        diagnostics.trackingContinuity >= 0.25 &&
-                        diagnostics.acceptedCandles >= 20
+                        diagnostics.acceptedCandles >= 15 &&
+                        diagnostics.detectionQuality >= 0.45 &&
+                        diagnostics.geometryQuality >= 0.40
                 val candidateQualified =
                     hasDirection &&
-                        liveCandidate.strengthScore >= FiveMinuteTrendEntryEngine.MIN_ENTRY_SCORE &&
+                        liveCandidate.strengthScore >= FourMinuteTrendEntryEngine.MIN_ENTRY_SCORE &&
                         historyReady &&
                         visualReady
 
                 if (inSignalWindow && !minuteLatch.isLockedFor(nextIntervalId)) {
-                    val consensusInput = if (candidateQualified) {
-                        liveCandidate.copy(
-                            reason = liveCandidate.reason +
-                                " • اجتاز فحص جودة الصورة؛ يجري تثبيت الاتجاه عبر 4 قراءات من 6."
-                        )
-                    } else {
-                        val rejection = when {
-                            !historyReady ->
-                                "يلزم " + FiveMinuteTrendEntryEngine.MIN_M1_CANDLES +
-                                    " شمعة M1 متصلة و" + FiveMinuteTrendEntryEngine.MIN_M5_CANDLES +
-                                    " شموع M5 مكتملة؛ المتاح M1=" + screenM1History.size +
-                                    " وM5=" + completeFiveMinuteBars + "."
-                            !visualReady ->
-                                "جودة استخراج الشموع أو استمرارية الصورة لا تسمح بإشارة موثوقة."
-                            !hasDirection -> liveCandidate.reason
-                            else -> liveCandidate.reason
+                    val consensusInput = if (candidateQualified) liveCandidate else liveCandidate.copy(
+                        signal = "SCAN",
+                        strengthScore = 0,
+                        reason = when {
+                            !historyReady -> "بانتظار اكتمال شموع الأربع دقائق."
+                            !visualReady -> "جودة صورة الرسم غير كافية؛ أعد ضبط عرض الشموع."
+                            else -> "الاتجاه غير مكتمل بعد."
                         }
-                        liveCandidate.copy(
-                            signal = "SCAN",
-                            strengthScore = 0,
-                            reason = "لا يوجد دخول مؤهل الآن: " + rejection
-                        )
-                    }
+                    )
                     lastQualificationReason = consensusInput.reason
                     val confirmedCandidate = consensusGate.observe(consensusInput)
 
@@ -523,11 +498,10 @@ class ScreenAnalyzerService : Service() {
                             candidateQualified && it.signal == liveCandidate.signal
                         }
                         if (finalCandidate != null &&
-                            finalCandidate.strengthScore >= FiveMinuteTrendEntryEngine.MIN_ENTRY_SCORE) {
+                            finalCandidate.strengthScore >= FourMinuteTrendEntryEngine.MIN_ENTRY_SCORE) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
-                                    " • ثُبّتت الإشارة قبل افتتاح شمعة M1 التالية بنحو 30 ثانية، بعد توافق اتجاه M5 مع إعداد M1 و4/6 قراءات. " +
-                                    "درجة التوافق الفني ليست احتمال ربح ولا ضماناً للنتيجة."
+                                    " الإشارة ثبتت قبل بداية الدقيقة الجديدة بنحو 10 ثوانٍ."
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
@@ -537,13 +511,11 @@ class ScreenAnalyzerService : Service() {
                             }
                         } else {
                             lastQualificationReason =
-                                "لم يكتمل توافق 4 من 6 قراءات صالحة عند موعد القفل؛ تم تجاوز هذه الدقيقة. " +
-                                    consensusInput.reason
+                                "لم تكتمل إشارة الاتجاه عند حد 10 ثوانٍ؛ ينتقل البحث إلى الدقيقة التالية."
                         }
                     }
                 } else if (signalTimingGate.isDeadlineMissed(now) &&
                     !minuteLatch.isLockedFor(nextIntervalId)) {
-                    // The lock deadline is over. Never emit an entry signal late.
                     consensusGate.reset()
                 }
 
@@ -590,28 +562,21 @@ class ScreenAnalyzerService : Service() {
 
                 val status = when {
                     diagnostics.visualFreezeFrames >= 7 ->
-                        "تحذير: لم تتغير بصمة الشاشة خلال " + diagnostics.visualFreezeFrames +
-                            " إطارات متتالية؛ أُوقف التصويت حتى يتجدد الرسم."
-                    analysis.detectedCandles == 0 ->
-                        "الإطار وصل؛ لم أتعرف على شموع. بكسلات اللون: " + diagnostics.colorPixels +
-                            "، مجموعات مرشحة: " + diagnostics.candidateGroups
-                    analysis.detectedCandles <= StrategyEngine.MIN_CANDLES ->
-                        "اكتُشفت " + analysis.detectedCandles + " شمعة مرئية؛ يلزم " +
-                            (StrategyEngine.MIN_CANDLES + 1) + " شموع على الأقل (2 مغلقتان وواحدة جارية)"
+                        "الرسم متجمّد؛ حرّك الرسم أو أعد تشغيل الالتقاط."
+                    analysis.detectedCandles < 15 ->
+                        "لم تُقرأ شموع كافية؛ كبّر منطقة الرسم."
                     publishSignalNow ->
-                        "عُثر على فرصة قوية؛ ثُبّتت الإشارة قبل دخول شمعة M1 التالية بنحو 30 ثانية."
-                    inSignalWindow && !minuteLatch.isLockedFor(intervalId + 1L) ->
-                        "نافذة انتقاء الفرصة مفتوحة: 40–30 ثانية قبل الدخول. لا إشارة إلا بعد اجتياز الشروط كلها؛ " +
-                            lastQualificationReason
+                        "إشارة " + (if (stableDecision.signal == "UP") "صعود" else "هبوط") +
+                            " جاهزة قبل بداية الدقيقة الجديدة بنحو 10 ثوانٍ."
+                    inSignalWindow ->
+                        "يفحص اتجاه الأربع دقائق؛ تُثبت الإشارة عند بقاء 10 ثوانٍ."
                     signalTimingGate.isDeadlineMissed(now) &&
                         !minuteLatch.isLockedFor(intervalId + 1L) ->
-                        "لم تتأهل هذه الدقيقة؛ تم تجاوزها ويستمر التحليل. دقائق الانتظار: " +
-                            missedOpportunityMinutes + ". " + lastQualificationReason
+                        "لم تتكوّن إشارة مناسبة هذه المرة؛ يستمر التحليل للدقيقة التالية."
                     stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
-                        "الإشارة الانتقائية مقفلة لشمعة الدخول الحالية؛ يتواصل التحليل للفرصة التالية."
+                        "إشارة الدقيقة الحالية ثابتة؛ يجري تحليل الفرصة التالية."
                     else ->
-                        "بحث انتقائي مستمر عن فرصة قوية؛ تم تجاوز " + missedOpportunityMinutes +
-                            " دقيقة غير مؤهلة. " + lastQualificationReason
+                        "تحليل مستمر لشموع الأربع دقائق."
                 }
                 VisionStateStore.write(
                     this@ScreenAnalyzerService,
@@ -919,14 +884,14 @@ class ScreenAnalyzerService : Service() {
             detailsText = TextView(this).apply {
                 textSize = 10f
                 setTextColor(android.graphics.Color.LTGRAY)
-                maxLines = 6
+                maxLines = 2
             }
             body.addView(detailsText)
 
             reasonText = TextView(this).apply {
-                textSize = 9f
+                textSize = 10f
                 setTextColor(android.graphics.Color.rgb(255, 202, 120))
-                maxLines = 9
+                maxLines = 2
                 setPadding(0, dp(3), 0, 0)
             }
             body.addView(reasonText)
@@ -1001,11 +966,10 @@ class ScreenAnalyzerService : Service() {
 
     private fun updateOverlay(analysis: VisionAnalysis, untilBoundaryMillis: Long, pair: String) {
         val decision = analysis.decision
-        val diag = analysis.diagnostics
         val direction = when (decision.signal) {
-            "UP" -> "صعود"
-            "DOWN" -> "هبوط"
-            else -> "انتظار"
+            "UP" -> "صعود ↑"
+            "DOWN" -> "هبوط ↓"
+            else -> "تحليل"
         }
         signalText?.text = direction
         signalText?.setTextColor(when (decision.signal) {
@@ -1013,14 +977,17 @@ class ScreenAnalyzerService : Service() {
             "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
             else -> android.graphics.Color.rgb(255, 200, 105)
         })
-        detailsText?.text = "شموع مرصودة: " + analysis.detectedCandles +
-            "\nالاتجاه: " + decision.overallTrend +
-            "\nقوة التوافق: " + decision.strengthScore + "/100" +
-            "\nالزوج: " + pair
-        reasonText?.text = if (decision.signal == "UP" || decision.signal == "DOWN") {
-            "إشارة فنية وليست ضماناً للربح."
-        } else {
-            lastQualificationReason.take(220)
+        val secondsToEntry = ((untilBoundaryMillis + 999L) / 1_000L).coerceAtLeast(0L)
+        detailsText?.text =
+            "شموع 4 دقائق: " + decision.closedCandles + " • الاتجاه: " + decision.overallTrend +
+                "\nالزوج: " + pair + " • بداية الدقيقة خلال: " + secondsToEntry + " ث"
+        reasonText?.text = when (decision.signal) {
+            "UP", "DOWN" -> "الإشارة جاهزة للصفقة التالية."
+            else -> if (decision.closedCandles < FourMinuteTrendEntryEngine.MIN_M4_CANDLES) {
+                "يجمع الشموع؛ لا توجد بيانات كافية بعد."
+            } else {
+                "يبحث عن اتجاه واضح. الإشارة قبل الدخول بـ10 ثوانٍ."
+            }
         }
         showOverlay()
     }

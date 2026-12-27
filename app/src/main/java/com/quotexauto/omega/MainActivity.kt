@@ -108,8 +108,8 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 9.0  |  5M TREND + 1M ENTRY", color = accent, fontSize = 23.sp)
-                        Text("M5 TREND • M1 PULLBACK • 30-SECOND PRE-ENTRY LOCK", color = Color.LightGray, fontSize = 10.sp)
+                        Text("Q-LENS 10.0  |  4M TREND + 1M ENTRY", color = accent, fontSize = 23.sp)
+                        Text("M4 TREND • SIMPLE M1 CONFIRMATION • 10-SECOND LOCK", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
                             Column(
