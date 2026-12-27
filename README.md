@@ -1,4 +1,4 @@
-# Q-LENS — Quotex Vision 4.0.0
+# Q-LENS — Quotex Vision 5.0.0
 
 Android M1 visual-chart analysis prototype. Q-LENS reads the chart selected by the user through Android MediaProjection. It does not connect to Quotex OHLC, symbol, payout, settlement, or server-clock APIs.
 
@@ -12,7 +12,7 @@ Android M1 visual-chart analysis prototype. Q-LENS reads the chart selected by t
 - Keeps the detector scoped to the current fixed chart ROI. Chart layout, color palette, zoom, indicators, overlays, and screen scaling can still affect extraction.
 
 ### Historical walk-forward test
-- Uses the currently visible, screen-extracted closed candles, capped to the latest 180.
+- Uses the currently visible, screen-extracted closed candles, capped to the latest 5,000; the actual count is limited by the chart viewport.
 - Reserves the final 30% of the visible sequence as a chronological holdout, with at least 20 earlier candles as warm-up.
 - For each holdout target candle, rebuilds the strategy from candles strictly before that target; no later candle is passed to the predictor.
 - Reports wins, losses, draws, skipped predictions, directional accuracy, and prediction coverage separately.
@@ -64,6 +64,44 @@ Android M1 visual-chart analysis prototype. Q-LENS reads the chart selected by t
 - Per-asset statistics are only as accurate as the asset label the user enters before generating new records.
 - Strategy comparison is meaningful only when multiple strategy names actually occur in the resolved journal.
 
+
+## 5.0.0 — adaptive visual engine and multi-strategy walk-forward
+
+### Adaptive candle vision
+- Expands the screen scan region and detects the broadest dense colour band as the chart area instead of relying exclusively on a fixed vertical ROI.
+- Estimates two dominant saturated candle hues in the frame and classifies bullish/bearish components using an adaptive HSV palette. The standard green/red palette is retained as a fallback.
+- Uses candle-width limits relative to the chart width and body-run density to estimate body bounds separately from full component bounds. Thin, detached fragments are merged into a wick only when they are close to a body's horizontal axis, geometrically plausible, and have the same colour class.
+- Tracks candle IDs between frames using normalized x-position and normalized OHLC geometry, reducing identity resets when the visible chart is translated or vertically zoomed.
+- Reports the detected chart band, estimated palette, number of active tracks, and matched tracks.
+- Broad UI elements and isolated control/indicator colour patches are rejected by the chart-band density and candle-shape checks. This is a visual heuristic, not semantic UI recognition: a dense overlay or an indicator that closely imitates candle geometry can still be mistaken for a candle. Keep the floating overlay collapsed and outside the chart.
+
+### Multi-family market context
+- Adds independent Trend/EMA, Momentum, Breakout, and Support/Resistance votes.
+- Computes short/long ATR ratio and a market-state label for trending, ranging, transitional, low-volatility, or high-volatility conditions.
+- Flags upside/downside false breakouts when the candle pierces a recent channel but closes back inside with a rejection wick.
+- Finds repeated local high/low pivot clusters as approximate resistance/support levels and scores proximity/touches.
+- Fuses these votes with the existing multi-horizon indicator engine. The combined score remains a technical-confluence index, not a probability of success.
+
+### Regime transitions
+- Detects transitions between market-state labels during a capture session and displays the previous/current state and transition count.
+- Regime annotations do not overwrite or reverse the direction already locked for the target minute.
+
+### Imported OHLC research and walk-forward
+- Adds local CSV import for timestamp, open, high, low, close; validates OHLC geometry, rejects duplicate timestamps, and sorts rows chronologically.
+- Stores each imported asset's dataset separately on-device. No external market API or Quotex account data is accessed.
+- Supports up to 5,000 bars for the walk-forward test. The importer accepts at most 10,000 rows but the validation engine intentionally evaluates only the latest 5,000.
+- Imported OHLC tests require a 50-candle warm-up and at least 10 out-of-sample candles. Screen-derived tests retain a shorter 20-candle warm-up, but remain constrained by candles visible in the chart viewport.
+- Uses expanding-window, rolling-origin evaluation. For target index *t*, prediction features and strategy decisions are built only from bars before *t*. The target candle is used only to score the prediction after it closes.
+- Reports predictions, wins, losses, draws, missed predictions, directional accuracy, prediction coverage, and fold count. Imported per-asset results are stored and displayed separately.
+- A dedicated unit test mutates the target/future segment and verifies that the prediction at the same target index remains unchanged.
+
+### Important research limits
+- A CSV file is only as trustworthy as its source, asset symbol, timeframe, session coverage, and timestamp convention. Timestamps without an explicit timezone are interpreted as UTC. Convert them before import when the source uses local time.
+- The visual candle engine operates on chart-relative 0–100 values, not official market prices. Adaptive color estimation cannot prove that every detected shape is a real candle, nor can it guarantee full exclusion of all indicator panels or UI overlays.
+- Support/resistance is a pivot-cluster estimate, not an exchange order-book level. Market-regime labels and false-breakout flags are heuristic classifications.
+- The walk-forward output measures historical directional classification and coverage on the supplied data; it does not simulate broker payout, spreads, execution delay, slippage, expiry settlement, or live trading performance.
+- No accuracy or profit level is guaranteed. Validate on a demo account and inspect the imported source data before using signals.
+
 ## Paper-journal result timing fix
 
 Paper records are associated with the target minute and are not resolved on the previous candle's close. A result becomes eligible only after the target minute expires and a new closed-candle signature is observed. Entry and exit are estimated from relative on-screen chart coordinates. They are not actual Quotex execution or settlement prices.
@@ -85,4 +123,4 @@ Paper records are associated with the target minute and are not resolved on the 
 - Q-LENS never places orders, clicks Buy/Sell, or accesses account balances.
 
 Package: `com.quotexauto.vision`  
-Version: `4.0.0` (versionCode 23)
+Version: `5.0.0` (versionCode 24)
