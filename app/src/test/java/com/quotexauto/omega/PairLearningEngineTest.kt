@@ -65,7 +65,7 @@ class PairLearningEngineTest {
         assertEquals(3, model.ensembleWeights.size)
         assertEquals(1.0, model.ensembleWeights.sum(), 0.0001)
         assertTrue(model.tcnModel?.isValid() == true)
-        val prediction = PairLearningEngine.predict(features, model)
+        val prediction = PairLearningEngine.predict(features, model.copy(approved = true))
         assertNotNull(prediction)
         assertTrue(prediction!!.probabilityUp in 0.01..0.99)
         assertTrue(prediction.modelAgreementPercent in 0..100)
