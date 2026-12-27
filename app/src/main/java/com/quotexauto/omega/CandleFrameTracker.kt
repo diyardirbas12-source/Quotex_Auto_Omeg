@@ -65,9 +65,9 @@ class CandleFrameTracker {
                 // invalidate identities solely because the visible scale changed.
                 val priceCost = (
                     abs(normalizedClose - old.close) +
-                        abs(normalizedOpen - old.open) * 0.35 +
-                        abs(normalizedHigh - old.high) * 0.25 +
-                        abs(normalizedLow - old.low) * 0.25
+                        abs(normalizedOpen - old.open) * 0.75 +
+                        abs(normalizedHigh - old.high) * 0.45 +
+                        abs(normalizedLow - old.low) * 0.45
                     )
                 val directionPenalty = if (candle.bullish == old.bullish) 0.0 else 0.10
                 val cost = xCost * 1.65 + priceCost * 1.75 + directionPenalty
