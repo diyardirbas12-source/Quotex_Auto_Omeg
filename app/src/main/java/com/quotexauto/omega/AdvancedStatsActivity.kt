@@ -167,11 +167,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                                 MetricRow("الأصل", history.asset)
                                 MetricRow("الإطار", history.timeframe)
                                 MetricRow("عدد الشموع الصالحة", history.bars.size.toString())
-                                MetricRow("إجمالي الشموع المؤرشفة", archivedBars.toString())
-                                MetricRow("شموع CSV المستوردة", csvArchivedBars.toString())
-                                MetricRow("شموع الشاشة المحفوظة تقديرياً M1", screenArchivedBars.toString())
                                 MetricRow("فجوات زمنية في الملف", history.missingIntervalCount.toString())
-                                Text("شموع الشاشة محفوظة كقيم هندسية نسبية مع طابع زمني تقديري من ساعة Android. لا تُخلط مع OHLC الحقيقي في ملفات CSV ولا تُستخدم وحدها لاعتماد نموذج تاريخي.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                                 importedBacktest?.let { result ->
                                     MetricRow("نمط التحقق", "Expanding Walk-Forward")
                                     MetricRow("عدد الطيات الزمنية", result.folds.toString())
@@ -192,6 +188,22 @@ class AdvancedStatsActivity : ComponentActivity() {
                                 Text(report.message, color = if (report.approved) accent else Color(0xFFFFC56B), fontSize = 11.sp)
                             }
                             Text("الملف يُقرأ محلياً فقط. تحقق من مصدره، والزوج، والإطار الزمني، والمنطقة الزمنية قبل الاعتماد على نتائجه.", color = Color(0xFFFFC56B), fontSize = 10.sp)
+                        }
+
+                        StatsCard("CONTINUOUS CANDLE ARCHIVE • الأرشيف المستمر") {
+                            MetricRow("الزوج النشط", journal.activePair)
+                            MetricRow("إطار الرسم", detectedTimeframe)
+                            MetricRow("شموع الشاشة المحفوظة تقديرياً M1", screenArchivedBars.toString())
+                            MetricRow("شموع CSV المستوردة", csvArchivedBars.toString())
+                            MetricRow("الإجمالي المؤرشف لهذا الزوج", archivedBars.toString())
+                            Text(
+                                "تُحفظ أحدث شمعة مغلقة من الرسم مرة واحدة لكل دقيقة بقيم هندسية نسبية وطابع زمني تقديري من ساعة Android. لا تُعتبر أسعار وسيط ولا تُخلط مع CSV.",
+                                color = Color(0xFFFFC56B), fontSize = 10.sp
+                            )
+                            Text(
+                                "ملفات CSV التي اجتازت فحص OHLC والتوقيت هي المصدر الوحيد لتدريب التاريخ المستورد واختباره؛ أما سجل الشاشة فيُحتفظ به لتراكم بيانات الرصد فقط.",
+                                color = Color.LightGray, fontSize = 10.sp
+                            )
                         }
 
                         StatsCard("PAIR WALK-FORWARD HISTORY • نتائج كل زوج") {
