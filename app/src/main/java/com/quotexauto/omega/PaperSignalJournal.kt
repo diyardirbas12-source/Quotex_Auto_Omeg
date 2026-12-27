@@ -71,7 +71,7 @@ object PaperSignalJournal {
 
     /** Old pending signals cannot be scored against a different chart after pair switching. */
     @Synchronized
-    private fun markPendingForPairStale(context: Context, pair: String) {
+    fun invalidatePendingForPair(context: Context, pair: String) {
         val helper = JournalDb(context.applicationContext)
         try {
             val values = ContentValues().apply { put("status", "STALE") }
@@ -220,7 +220,7 @@ object PaperSignalJournal {
                     context.applicationContext,
                     record.pair,
                     record.mlFeatures,
-                    outcome,
+                    if (latestValue > record.entry) 1 else -1,
                     record.mlProbabilityUp,
                     displayNow
                 )
