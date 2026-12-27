@@ -355,10 +355,12 @@ object PairLearningEngine {
         val weights = normalizeEnsembleWeights(model.ensembleWeights, model.tcnModel != null)
         val raw = combineProbabilities(components, weights.toList())
         val up = calibrate(raw, model.calibrationSlope, model.calibrationIntercept).coerceIn(0.01, 0.99)
-        val alignedComponents = components.indices.filter { weights[it] > 0.05 }
-        val agreement = if (alignedComponents.isEmpty()) 0 else
-            (alignedComponents.count { (components[it] >= 0.5) == (up >= 0.5) } * 100.0 /
-                alignedComponents.size).toInt()
+        val activeComponents = components.indices.filter { weights[it] > 0.025 }
+        val activeWeight = activeComponents.sumOf { weights[it] }.coerceAtLeast(1e-9)
+        val agreeingWeight = activeComponents.filter {
+            (components[it] >= 0.5) == (up >= 0.5)
+        }.sumOf { weights[it] }
+        val agreement = (agreeingWeight * 100.0 / activeWeight).toInt().coerceIn(0, 100)
         return PairModelPrediction(
             probabilityUp = up, probabilityDown = 1.0 - up, confidence = max(up, 1.0 - up),
             patternLabel = features.pattern, validationAccuracy = model.validationAccuracy,
