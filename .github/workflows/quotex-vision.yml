@@ -5,6 +5,7 @@ on:
       - quotex-vision-indicators
       - q-lens-v6-ml-market-engine
       - q-lens-v7-signal-quality-vision
+      - q-lens-v8-high-quality-entry-window
   workflow_dispatch:
 permissions:
   contents: read
