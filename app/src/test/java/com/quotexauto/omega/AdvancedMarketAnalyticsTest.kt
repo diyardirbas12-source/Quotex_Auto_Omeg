@@ -36,6 +36,35 @@ class AdvancedMarketAnalyticsTest {
     }
 
     @Test
+    fun clustersRepeatedSwingPivotsIntoSupportAndResistanceZones() {
+        val bars = (0 until 48).map { index ->
+            val low = if (index % 10 == 5) 99.0 else 99.7
+            val high = if (index % 10 == 0) 101.2 else 100.5
+            VisualCandle(
+                x = index,
+                open = 100.0,
+                high = high,
+                low = low,
+                close = 100.1,
+                bullish = true
+            )
+        }
+
+        val context = AdvancedMarketAnalytics.evaluate(bars)
+        val support = context.support
+        val resistance = context.resistance
+
+        assertTrue(support != null)
+        assertTrue(resistance != null)
+        assertTrue(support!!.touches >= 2)
+        assertTrue(resistance!!.touches >= 2)
+        assertTrue(support.lowerBound < support.price)
+        assertTrue(support.upperBound > support.price)
+        assertTrue(resistance.lowerBound < resistance.price)
+        assertTrue(resistance.upperBound > resistance.price)
+    }
+
+    @Test
     fun strategyResultExposesMarketRegimeAndIndependentConsensus() {
         val bars = (0 until 60).map { i ->
             val close = 100.0 + i * 0.15 + sin(i * 0.8) * 0.2
