@@ -51,7 +51,8 @@ data class IndicatorDecision(
     val resistanceZoneHigh: Double? = null,
     val falseBreakout: String? = null,
     val strategyConsensus: String = "غير متاح",
-    val volatilityRatio: Double = 1.0
+    val volatilityRatio: Double = 1.0,
+    val modelPrediction: PairModelPrediction? = null
 )
 
 data class FrameDiagnostics(
@@ -87,7 +88,7 @@ data class VisionAnalysis(
     val diagnostics: FrameDiagnostics,
     val closedCloses: List<Double> = emptyList(),
     val closedCandles: List<VisualCandle> = emptyList(),
-    // Preview from the currently forming candle; used during the last ten seconds and locked about five seconds before the next minute.
+    // Preview from the currently forming candle; sampled during the final 30 seconds and latched about five seconds before the next minute.
     val preCloseDecision: IndicatorDecision? = null,
     val allCandles: List<VisualCandle> = emptyList()
 )
@@ -117,7 +118,9 @@ object ChartVisionAnalyzer {
     @Synchronized
     fun analyze(
         bitmap: Bitmap,
-        weights: StrategyWeights = StrategyWeights.DEFAULT
+        weights: StrategyWeights = StrategyWeights.DEFAULT,
+        pairKey: String = "GLOBAL",
+        pairModel: PairModelSnapshot? = null
     ): VisionAnalysis {
         val width = bitmap.width
         val height = bitmap.height
@@ -327,9 +330,9 @@ object ChartVisionAnalyzer {
         val tracked = tracking.candles
         val closed = if (tracked.size > 1) tracked.dropLast(1) else emptyList()
         val closeValues = closed.map { it.close }
-        val decision = IndicatorEngine.evaluate(closeValues, closed, weights)
+        val decision = IndicatorEngine.evaluate(closeValues, closed, weights, pairModel)
         val preCloseDecision = if (tracked.size >= StrategyEngine.MIN_CANDLES) {
-            IndicatorEngine.evaluate(tracked.map { it.close }, tracked, weights)
+            IndicatorEngine.evaluate(tracked.map { it.close }, tracked, weights, pairModel)
         } else {
             decision
         }
@@ -461,7 +464,8 @@ object IndicatorEngine {
     fun evaluate(
         closes: List<Double>,
         candles: List<VisualCandle> = emptyList(),
-        weights: StrategyWeights = StrategyWeights.DEFAULT
+        weights: StrategyWeights = StrategyWeights.DEFAULT,
+        pairModel: PairModelSnapshot? = null
     ): IndicatorDecision {
         val safeCloses = closes.filter { it.isFinite() }
         if (safeCloses.size < StrategyEngine.MIN_CANDLES) {
@@ -518,7 +522,7 @@ object IndicatorEngine {
                 strengthScore = 0
             )
         } else {
-            StrategyEngine.evaluate(safeCloses, candles, weights)
+            StrategyEngine.evaluate(safeCloses, candles, weights, pairModel)
         }
         val signal = strategy.signal
         val reason = strategy.reason
@@ -561,7 +565,8 @@ object IndicatorEngine {
             resistanceZoneHigh = strategy.resistanceZoneHigh,
             falseBreakout = strategy.falseBreakout,
             strategyConsensus = strategy.strategyConsensus,
-            volatilityRatio = strategy.volatilityRatio
+            volatilityRatio = strategy.volatilityRatio,
+            modelPrediction = strategy.modelPrediction
         )
     }
 
