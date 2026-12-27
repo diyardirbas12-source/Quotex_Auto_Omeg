@@ -890,6 +890,7 @@ class ScreenAnalyzerService : Service() {
 
     private fun updateOverlay(analysis: VisionAnalysis, untilBoundaryMillis: Long, pair: String) {
         val decision = analysis.decision
+        val quality = SignalQualityDiagnostics.evaluate(decision, analysis.diagnostics)
         signalText?.text = decision.signal + "  ·  " + decision.strengthScore + "/100"
         signalText?.setTextColor(
             when (decision.signal) {
@@ -916,7 +917,11 @@ class ScreenAnalyzerService : Service() {
             " • قفل الإشارة عند 00:05" +
             "\nالتعرف التلقائي: " + MarketScreenMetadataStore.status(this)
         reasonText?.text = decision.reason +
-            "\nتوافق الشروط " + decision.strengthScore + "/100 — ليس احتمال ربح." +
+            "\nقوة الاتجاه: " + decision.strengthScore + "/100" +
+            " • اتفاق النماذج: " + quality.agreementPercent + "% (" + quality.directionVotes + "/" + quality.availableVotes + ")" +
+            " • موثوقية بيانات الإشارة: " + quality.reliabilityPercent + "/100" +
+            "\nخطأ الرؤية التقديري: " + quality.estimatedVisionErrorPercent + "% (مستنتج من جودة اكتشاف الصورة، وليس قياساً مرجعياً)." +
+            "\nأسباب الترجيح: " + quality.reasons.joinToString("؛ ") +
             "\nهذا القرار ثابت طوال الصفقة؛ يجمع التطبيق الأدلة خلال آخر 30 ثانية ويقفلها عند 5 ثوانٍ وفق مرجع ساعة الهاتف، وليس مزامنة مؤكدة مع ساعة Quotex."
         showOverlay()
     }
