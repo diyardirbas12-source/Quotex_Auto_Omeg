@@ -28,7 +28,7 @@ data class HistoricalBacktestResult(
     val isReady: Boolean get() = holdoutSamples >= MIN_HOLDOUT_SAMPLES
 
     companion object {
-        const val MIN_WARMUP_CANDLES = 50
+        const val MIN_WARMUP_CANDLES = 20
         const val MIN_HOLDOUT_SAMPLES = 10
         const val MAX_HISTORY_CANDLES = 5_000
         const val TARGET_FOLDS = 5
