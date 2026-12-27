@@ -97,9 +97,9 @@ class ScreenAnalyzerService : Service() {
     // and skip the minute if the strict qualification gate is not satisfied.
     private val signalTimingGate = CandleCloseSignalGate()
     private val consensusGate = SignalConsensusGate(
-        windowSize = 7,
-        requiredMatches = 5,
-        minimumScore = StrongSignalQualification.MIN_STRENGTH_SCORE
+        windowSize = 6,
+        requiredMatches = 4,
+        minimumScore = FiveMinuteTrendEntryEngine.MIN_ENTRY_SCORE
     )
     private val minuteClock = MonotonicMinuteClock()
     private val marketRegimeTracker = MarketRegimeTracker()
@@ -383,35 +383,48 @@ class ScreenAnalyzerService : Service() {
                     )
                 }
                 val activeTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
-                val rawAnalysis = if (activeTimeframe == "M1") {
+                var rawAnalysis = if (activeTimeframe == "M1") {
                     visionResult
                 } else {
                     val blocked = IndicatorEngine.waitDecision(
-                        "تم التعرف على الإطار " + activeTimeframe + "؛ محرك الإشارة الحالي مضبوط على M1 فقط، لذلك أوقفت تثبيت إشارات الدقيقة الواحدة.",
+                        "لإصدار دخول قبل 30 ثانية يجب إبقاء رسم Quotex على M1؛ يجمع التطبيق اتجاه M5 داخلياً من خمس شمعات M1 متتالية.",
                         visionResult.closedCandles.size
                     )
                     visionResult.copy(decision = blocked, preCloseDecision = blocked)
                 }
+                var screenM1History: List<ScreenM1Candle> = emptyList()
                 if (activeTimeframe == "M1") {
                     val latestClosed = rawAnalysis.closedCandles.lastOrNull()
                     if (latestClosed != null) {
                         // This minute boundary is estimated from Android's clock.
-                        // Values remain SCREEN_RELATIVE and are not used as broker prices.
+                        // The imported values are visual chart coordinates, not broker prices.
                         val estimatedOpenTime = Math.floorDiv(now, 60_000L) * 60_000L - 60_000L
                         val archiveKey = activePair + "|" + estimatedOpenTime
                         if (archiveKey != lastArchivedScreenMinuteKey) {
                             runCatching {
-                                PairLearningRepository.recordScreenClosedCandle(
+                                PairLearningRepository.seedScreenClosedCandles(
                                     this@ScreenAnalyzerService,
                                     activePair,
-                                    "M1",
                                     estimatedOpenTime,
-                                    latestClosed
+                                    rawAnalysis.closedCandles
                                 )
                             }
                             lastArchivedScreenMinuteKey = archiveKey
                         }
                     }
+                    screenM1History = PairLearningRepository.loadScreenM1History(
+                        this@ScreenAnalyzerService, activePair
+                    )
+                    val baseDecision = rawAnalysis.preCloseDecision ?: rawAnalysis.decision
+                    val multiTimeframeDecision = FiveMinuteTrendEntryEngine.evaluate(
+                        screenM1History,
+                        rawAnalysis.allCandles.lastOrNull(),
+                        baseDecision
+                    )
+                    rawAnalysis = rawAnalysis.copy(
+                        decision = multiTimeframeDecision,
+                        preCloseDecision = multiTimeframeDecision
+                    )
                 } else {
                     lastArchivedScreenMinuteKey = ""
                 }
@@ -451,9 +464,9 @@ class ScreenAnalyzerService : Service() {
                     }
                 }
 
-                // The analyzer continues on every frame, but only exceptionally
-                // strong candidates may enter the 40–30 second pre-entry window.
-                // A failed minute is skipped; there is deliberately no weak fallback.
+                // One strategy only: completed M5 trend + M1 pullback/rejection.
+                // Four matching reads out of six stabilize the candidate. A valid
+                // direction is locked during the 30-second pre-entry window.
                 val inSignalWindow = signalTimingGate.isInPublishWindow(now)
                 val liveCandidate = if (inSignalWindow) {
                     rawAnalysis.preCloseDecision ?: rawAnalysis.decision
@@ -461,71 +474,71 @@ class ScreenAnalyzerService : Service() {
                 var publishSignalNow = false
                 val hasDirection = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
                 val nextIntervalId = intervalId + 1L
-                var currentAssessment: StrongSignalAssessment? = null
+                val completeFiveMinuteBars =
+                    FiveMinuteTrendEntryEngine.aggregateFiveMinute(screenM1History).size
+                val historyReady =
+                    screenM1History.size >= FiveMinuteTrendEntryEngine.MIN_M1_CANDLES &&
+                        completeFiveMinuteBars >= FiveMinuteTrendEntryEngine.MIN_M5_CANDLES
+                val visualReady =
+                    diagnostics.visualFreezeFrames < 7 &&
+                        diagnostics.detectionQuality >= 0.62 &&
+                        diagnostics.geometryQuality >= 0.55 &&
+                        diagnostics.trackingContinuity >= 0.25 &&
+                        diagnostics.acceptedCandles >= 20
+                val candidateQualified =
+                    hasDirection &&
+                        liveCandidate.strengthScore >= FiveMinuteTrendEntryEngine.MIN_ENTRY_SCORE &&
+                        historyReady &&
+                        visualReady
 
                 if (inSignalWindow && !minuteLatch.isLockedFor(nextIntervalId)) {
-                    val hasEnoughCandles =
-                        rawAnalysis.closedCandles.size >= StrongSignalQualification.MIN_CLOSED_CANDLES
-                    currentAssessment = if (hasEnoughCandles && hasDirection &&
-                        diagnostics.visualFreezeFrames < 7) {
-                        StrongSignalQualification.evaluate(
-                            liveCandidate,
-                            diagnostics,
-                            rawAnalysis.closedCandles.size,
-                            MarketStructure.evaluate(rawAnalysis.closedCandles)
-                        )
-                    } else null
-
-                    val qualified = currentAssessment?.accepted == true
-                    val consensusInput = if (qualified) {
+                    val consensusInput = if (candidateQualified) {
                         liveCandidate.copy(
                             reason = liveCandidate.reason +
-                                " • اجتاز فحص الانتقاء القوي: " +
-                                currentAssessment!!.summary()
+                                " • اجتاز فحص جودة الصورة؛ يجري تثبيت الاتجاه عبر 4 قراءات من 6."
                         )
                     } else {
-                        val rejection = currentAssessment?.summary()
-                            ?: when {
-                                diagnostics.visualFreezeFrames >= 7 ->
-                                    "تدفق صورة الشاشة متجمّد؛ تم استبعاد هذا الإطار."
-                                !hasEnoughCandles ->
-                                    "يلزم 34 شمعة مغلقة على الأقل؛ المتوفر " +
-                                        rawAnalysis.closedCandles.size + "."
-                                !hasDirection ->
-                                    liveCandidate.reason
-                                else -> "البيانات الحالية لا تجتاز شروط جودة الإطار."
-                            }
+                        val rejection = when {
+                            !historyReady ->
+                                "يلزم " + FiveMinuteTrendEntryEngine.MIN_M1_CANDLES +
+                                    " شمعة M1 متصلة و" + FiveMinuteTrendEntryEngine.MIN_M5_CANDLES +
+                                    " شموع M5 مكتملة؛ المتاح M1=" + screenM1History.size +
+                                    " وM5=" + completeFiveMinuteBars + "."
+                            !visualReady ->
+                                "جودة استخراج الشموع أو استمرارية الصورة لا تسمح بإشارة موثوقة."
+                            !hasDirection -> liveCandidate.reason
+                            else -> liveCandidate.reason
+                        }
                         liveCandidate.copy(
                             signal = "SCAN",
                             strengthScore = 0,
-                            reason = "لم تجتز القراءة شروط الانتقاء القوي: " + rejection
+                            reason = "لا يوجد دخول مؤهل الآن: " + rejection
                         )
                     }
-                    if (qualified) {
-                        lastQualificationReason = currentAssessment!!.summary()
-                    } else {
-                        lastQualificationReason = consensusInput.reason
-                    }
+                    lastQualificationReason = consensusInput.reason
                     val confirmedCandidate = consensusGate.observe(consensusInput)
 
                     if (signalTimingGate.isFinalizationTime(now)) {
-                        val finalCandidate = confirmedCandidate?.takeIf { qualified }
+                        val finalCandidate = confirmedCandidate?.takeIf {
+                            candidateQualified && it.signal == liveCandidate.signal
+                        }
                         if (finalCandidate != null &&
-                            finalCandidate.strengthScore >= StrongSignalQualification.MIN_STRENGTH_SCORE) {
+                            finalCandidate.strengthScore >= FiveMinuteTrendEntryEngine.MIN_ENTRY_SCORE) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
-                                    " • إشارة انتقائية مؤكدة بالاتفاق المتكرر 5/7، ثُبّتت قبل دخول شمعة M1 بنحو 30 ثانية. " +
-                                    "هذه إشارة تحليلية وليست ضماناً للنتيجة."
+                                    " • ثُبّتت الإشارة قبل افتتاح شمعة M1 التالية بنحو 30 ثانية، بعد توافق اتجاه M5 مع إعداد M1 و4/6 قراءات. " +
+                                    "درجة التوافق الفني ليست احتمال ربح ولا ضماناً للنتيجة."
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
                                 publishSignalNow = true
                                 consensusGate.reset()
+                                missedOpportunityMinutes = 0
                             }
                         } else {
                             lastQualificationReason =
-                                "لم يكتمل اتفاق 5 من 7 قراءات قوية في موعد القفل. " +
-                                    (currentAssessment?.summary() ?: "استمر انتظار فرصة مؤهلة.")
+                                "لم يكتمل توافق 4 من 6 قراءات صالحة عند موعد القفل؛ تم تجاوز هذه الدقيقة. " +
+                                    consensusInput.reason
                         }
                     }
                 } else if (signalTimingGate.isDeadlineMissed(now) &&
@@ -1012,14 +1025,12 @@ class ScreenAnalyzerService : Service() {
             "\nالزوج: " + pair + " • الإطار: " + MarketScreenMetadataStore.timeframe(this) +
             " • المتبقي لافتتاح الشمعة: " +
             String.format(Locale.US, "%02d:%02d", untilBoundaryMillis / 60_000L, (untilBoundaryMillis / 1_000L) % 60L) +
-            " • نافذة الإشارة 00:40–00:30" +
+            " • اتجاه M5 مجمّع؛ توقيت M1 قبل الدخول بـ30 ثانية" +
             "\nالتعرف التلقائي: " + MarketScreenMetadataStore.status(this)
         reasonText?.text = decision.reason +
-            "\nقوة الاتجاه: " + decision.strengthScore + "/100" +
-            " • اتفاق مصادر التحليل: " + quality.agreementPercent + "% (" + quality.directionVotes + "/" + quality.availableVotes + ")" +
-            " • موثوقية بيانات الإشارة: " + quality.reliabilityPercent + "/100" +
-            "\nمؤشر مخاطر الاستخراج: " + quality.visionRiskPercent + "/100 (ليس خطأً مرجعياً مقاساً)." +
-            "\nأسباب الترجيح: " + quality.reasons.joinToString("؛ ") +
+            "\nقوة توافق M5/M1: " + decision.strengthScore + "/100" +
+            " • جودة استخراج الشموع: " + String.format(Locale.US, "%.0f", diag.detectionQuality * 100.0) + "%" +
+            " • سلامة هندسة OHLC: " + String.format(Locale.US, "%.0f", diag.geometryQuality * 100.0) + "%" +
             "\nحالة الإطار: " + diag.visualFreezeFrames + " إطارات متطابقة متتابعة؛ الشموع المرفوضة هندسياً: " + diag.rejectedCandles +
             "\nانتقاء الفرصة: يتجاوز التطبيق الدقائق غير المؤهلة (حتى لو استغرق الانتظار 3 أو 5 أو 10 دقائق) ولا يصدر إشارة إلا عند تحقق الشروط." +
             "\nدقائق الانتظار: " + missedOpportunityMinutes + " • آخر فحص: " + lastQualificationReason +

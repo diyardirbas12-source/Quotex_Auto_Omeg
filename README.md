@@ -1,4 +1,4 @@
-# Q-LENS — Quotex Vision 5.0.0
+# Q-LENS — Quotex Vision 9.0.0
 
 Android M1 visual-chart analysis prototype. Q-LENS reads the chart selected by the user through Android MediaProjection. It does not connect to Quotex OHLC, symbol, payout, settlement, or server-clock APIs.
 
@@ -124,3 +124,15 @@ Paper records are associated with the target minute and are not resolved on the 
 
 Package: `com.quotexauto.vision`  
 Version: `5.0.0` (versionCode 24)
+
+
+## 9.0.0 — single multi-timeframe entry engine
+
+- The final signal path uses one strategy only: completed M5 trend, followed by an M1 pullback and rejection trigger.
+- Five consecutive timestamped M1 bars are aggregated into one M5 OHLC bar. Incomplete or non-consecutive five-minute buckets are discarded.
+- The current chart must remain on M1 so the app can time the next M1 entry. M5 direction is calculated internally from the local M1 archive.
+- At least 45 consecutive M1 candles and 8 complete M5 candles are required before the new engine can issue an entry candidate.
+- The app seeds the local screen-derived M1 archive from visible closed candles, then refreshes it once per minute. Timestamps are estimated from Android's local monotonic session clock.
+- A candidate must pass the single M5→M1 setup, a modest technical score floor of 70/100, basic visual-quality checks, and 4 matching reads out of 6.
+- Signal locking occurs around 30 seconds before the next M1 candle begins. If the setup is not present at the deadline, that minute is skipped instead of issuing a late or contradictory signal.
+- The score is a technical-confluence index, not a probability of success. Screen-derived OHLC remains relative chart geometry rather than official broker prices; zoom, chart scaling, missing candles, and device/server clock offsets can affect it.

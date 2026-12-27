@@ -790,6 +790,94 @@ object PairLearningRepository {
     }
 
     /**
+     * Seeds/re-aligns the currently visible closed M1 history to Android's minute
+     * boundary. Values remain screen-relative; this is only a local history for
+     * rolling M5 aggregation and is never represented as broker OHLC.
+     */
+    @Synchronized
+    fun seedScreenClosedCandles(
+        context: Context,
+        pair: String,
+        latestClosedOpenTimeMillis: Long,
+        candles: List<VisualCandle>
+    ) {
+        if (latestClosedOpenTimeMillis <= 0L || candles.isEmpty()) return
+        val ordered = candles.sortedBy { it.x }.takeLast(300)
+        if (ordered.any {
+                !it.open.isFinite() || !it.high.isFinite() || !it.low.isFinite() || !it.close.isFinite() ||
+                    it.high <= it.low || it.high < max(it.open, it.close) || it.low > min(it.open, it.close)
+            }) return
+
+        val canonical = canonicalPair(pair)
+        val db = Database(context.applicationContext).writableDatabase
+        db.beginTransaction()
+        try {
+            ordered.forEachIndexed { index, candle ->
+                val timestamp = latestClosedOpenTimeMillis -
+                    (ordered.lastIndex - index) * 60_000L
+                val values = ContentValues().apply {
+                    put("pair", canonical)
+                    put("timeframe", "M1")
+                    put("timestamp_ms", timestamp)
+                    put("open", candle.open)
+                    put("high", candle.high)
+                    put("low", candle.low)
+                    put("close", candle.close)
+                    put("source", "SCREEN_ESTIMATED_M1")
+                }
+                db.insertWithOnConflict(
+                    ARCHIVE_TABLE, null, values, SQLiteDatabase.CONFLICT_REPLACE
+                )
+            }
+            db.execSQL(
+                "DELETE FROM $ARCHIVE_TABLE WHERE pair=? AND timeframe=? AND id NOT IN " +
+                    "(SELECT id FROM $ARCHIVE_TABLE WHERE pair=? AND timeframe=? " +
+                    "ORDER BY timestamp_ms DESC LIMIT 50000)",
+                arrayOf(canonical, "M1", canonical, "M1")
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+            db.close()
+        }
+    }
+
+    /** Reads only screen-derived M1 bars for the selected pair, newest 1,500 at most. */
+    @Synchronized
+    fun loadScreenM1History(
+        context: Context,
+        pair: String,
+        limit: Int = 1_500
+    ): List<ScreenM1Candle> {
+        val safeLimit = limit.coerceIn(FiveMinuteTrendEntryEngine.MIN_M1_CANDLES, 5_000)
+        val db = Database(context.applicationContext).readableDatabase
+        val result = mutableListOf<ScreenM1Candle>()
+        try {
+            db.rawQuery(
+                "SELECT timestamp_ms,open,high,low,close FROM $ARCHIVE_TABLE " +
+                    "WHERE pair=? AND timeframe='M1' AND source='SCREEN_ESTIMATED_M1' " +
+                    "ORDER BY timestamp_ms DESC LIMIT ?",
+                arrayOf(canonicalPair(pair), safeLimit.toString())
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    result.add(
+                        ScreenM1Candle(
+                            timestampMillis = cursor.getLong(0),
+                            open = cursor.getDouble(1),
+                            high = cursor.getDouble(2),
+                            low = cursor.getDouble(3),
+                            close = cursor.getDouble(4)
+                        )
+                    )
+                }
+            }
+        } finally {
+            db.close()
+        }
+        return result.asReversed()
+    }
+
+    /**
      * Stores only the newest closed candle detected visually. Its minute timestamp
      * is estimated from Android's clock and values are chart-relative screen geometry,
      * not broker OHLC. These rows are never merged into CSV training labels.

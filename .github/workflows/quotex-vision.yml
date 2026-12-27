@@ -6,6 +6,7 @@ on:
       - q-lens-v6-ml-market-engine
       - q-lens-v7-signal-quality-vision
       - q-lens-v8-high-selectivity-entry
+      - q-lens-v9-5m-single-strategy
   workflow_dispatch:
 permissions:
   contents: read
