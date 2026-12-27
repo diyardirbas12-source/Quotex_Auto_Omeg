@@ -67,10 +67,12 @@ class AdvancedStatsActivity : ComponentActivity() {
                                 contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                                     ?: throw IllegalArgumentException("تعذّر فتح ملف CSV.")
                             }
-                            val selectedAsset = pairInput.ifBlank {
-                                PaperSignalJournal.activePair(this@AdvancedStatsActivity)
-                            }
-                            require(selectedAsset != "غير محدد") { "أدخل اسم الزوج واحفظه أولاً، ثم استورد ملفه." }
+                            val selectedAsset = PaperSignalJournal.setActivePair(
+                                this@AdvancedStatsActivity,
+                                pairInput.ifBlank { PaperSignalJournal.activePair(this@AdvancedStatsActivity) }
+                            )
+                            pairInput = selectedAsset
+                            journal = PaperSignalJournal.readSummary(this@AdvancedStatsActivity)
                             val parsed = withContext(Dispatchers.Default) {
                                 OhlcCsvImporter.parse(rawCsv, selectedAsset, "M1")
                             }
