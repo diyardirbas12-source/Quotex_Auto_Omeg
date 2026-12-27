@@ -499,6 +499,7 @@ object PairLearningRepository {
     private const val DATABASE = "q_lens_pair_learning.db"
     private const val DATABASE_VERSION = 1
     private const val TABLE = "pair_samples"
+    private const val ARCHIVE_TABLE = "market_candles"
     private const val PREFS = "q_lens_pair_models"
     private const val MODEL_PREFIX = "approved_model_"
     private const val DEGRADED_PREFIX = "degraded_"
@@ -548,6 +549,7 @@ object PairLearningRepository {
     /** Train on first 70%; test on frozen last 30%. Features stop before each target. */
     @Synchronized
     fun importHistory(context: Context, history: OhlcHistory): PairModelTrainingReport {
+        archiveHistory(context.applicationContext, history, "EXTERNAL_FEED_OR_CSV")
         val bars = history.bars.mapIndexed { index, bar ->
             VisualCandle(index, bar.open, bar.high, bar.low, bar.close, bar.close >= bar.open)
         }
@@ -599,6 +601,56 @@ object PairLearningRepository {
             pair = history.asset, trainingSamples = samples.size,
             message = external.message + " · تدريب زمني على أول 70% واختبار مستقل على آخر 30%."
         )
+    }
+
+    @Synchronized
+    fun archiveCount(context: Context, pair: String, timeframe: String = "M1"): Int {
+        val db = Database(context.applicationContext).readableDatabase
+        val count = db.rawQuery(
+            "SELECT COUNT(*) FROM $ARCHIVE_TABLE WHERE pair=? AND timeframe=?",
+            arrayOf(canonicalPair(pair), timeframe.uppercase(Locale.ROOT))
+        ).use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        db.close()
+        return count
+    }
+
+    /**
+     * Durable, timestamped OHLC archive. Re-imports update matching timestamps,
+     * so repeated API pulls append new candles without duplicating old intervals.
+     */
+    @Synchronized
+    private fun archiveHistory(context: Context, history: OhlcHistory, source: String) {
+        val pair = canonicalPair(history.asset)
+        val timeframe = history.timeframe.uppercase(Locale.ROOT)
+        val db = Database(context).writableDatabase
+        db.beginTransaction()
+        try {
+            history.bars.forEach { candle ->
+                val values = ContentValues().apply {
+                    put("pair", pair)
+                    put("timeframe", timeframe)
+                    put("timestamp_ms", candle.timestampMillis)
+                    put("open", candle.open)
+                    put("high", candle.high)
+                    put("low", candle.low)
+                    put("close", candle.close)
+                    put("source", source)
+                }
+                db.insertWithOnConflict(
+                    ARCHIVE_TABLE, null, values, SQLiteDatabase.CONFLICT_REPLACE
+                )
+            }
+            db.execSQL(
+                "DELETE FROM $ARCHIVE_TABLE WHERE pair=? AND timeframe=? AND timestamp_ms NOT IN " +
+                    "(SELECT timestamp_ms FROM $ARCHIVE_TABLE WHERE pair=? AND timeframe=? " +
+                    "ORDER BY timestamp_ms DESC LIMIT 50000)",
+                arrayOf(pair, timeframe, pair, timeframe)
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+            db.close()
+        }
     }
 
     @Synchronized
@@ -799,6 +851,24 @@ object PairLearningRepository {
                     "source TEXT NOT NULL)"
             )
             db.execSQL("CREATE INDEX idx_pair_samples ON $TABLE(pair,created_at)")
+            db.execSQL(
+                "CREATE TABLE $ARCHIVE_TABLE (" +
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                    "pair TEXT NOT NULL," +
+                    "timeframe TEXT NOT NULL," +
+                    "timestamp_ms INTEGER NOT NULL," +
+                    "open REAL NOT NULL," +
+                    "high REAL NOT NULL," +
+                    "low REAL NOT NULL," +
+                    "close REAL NOT NULL," +
+                    "source TEXT NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX idx_market_candle_unique ON $ARCHIVE_TABLE(pair,timeframe,timestamp_ms)"
+            )
+            db.execSQL(
+                "CREATE INDEX idx_market_candle_time ON $ARCHIVE_TABLE(pair,timeframe,timestamp_ms)"
+            )
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
     }
