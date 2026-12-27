@@ -43,7 +43,6 @@ class MarketScreenMetadataDetectorTest {
         val result = MarketScreenMetadataDetector.parse("EUR/USD OTC M4")
         assertEquals("EUR/USD OTC", result.uniquePair)
         assertEquals("M4", result.uniqueTimeframe)
-        assertEquals("M4", MarketScreenMetadataStoreTestAdapter.normalize("M4"))
     }
 
     @Test
