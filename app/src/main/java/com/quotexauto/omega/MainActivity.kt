@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
+import java.security.KeyStore
 import java.util.Date
 import java.util.Locale
 
@@ -64,8 +65,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Remove credentials left by the former optional OTCFeed experiment.
+        // Remove credentials and the Android Keystore key left by the former OTCFeed experiment.
         getSharedPreferences("q_lens_feed_credentials", MODE_PRIVATE).edit().clear().apply()
+        runCatching {
+            KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                .deleteEntry("q_lens_otcfeed_aes_gcm")
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
