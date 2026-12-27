@@ -59,9 +59,28 @@ object PaperSignalJournal {
         require(clean.length in 3..24 && clean.matches(Regex("[A-Z0-9 ./_()\\-]+"))) {
             "اكتب اسم الزوج بحروف وأرقام فقط، مثل EUR/USD أو EUR/USD OTC"
         }
-        context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).edit()
+        val app = context.applicationContext
+        val previous = activePair(app)
+        if (previous != clean && previous != "غير محدد") {
+            markPendingForPairStale(app, previous)
+        }
+        app.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).edit()
             .putString("active_pair", clean).apply()
         return clean
+    }
+
+    /** Old pending signals cannot be scored against a different chart after pair switching. */
+    @Synchronized
+    private fun markPendingForPairStale(context: Context, pair: String) {
+        val helper = JournalDb(context.applicationContext)
+        try {
+            val values = ContentValues().apply { put("status", "STALE") }
+            helper.writableDatabase.update(
+                TABLE, values, "pair=? AND status='PENDING'", arrayOf(pair)
+            )
+        } finally {
+            helper.close()
+        }
     }
 
     private data class PendingRecord(
