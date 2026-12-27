@@ -154,7 +154,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Q-LENS 5.1 • ML + MARKET ENGINE", color = accent, fontSize = 21.sp)
+                        Text("Q-LENS 6.0 • ML + MARKET ENGINE", color = accent, fontSize = 21.sp)
                         Text("إحصاءات محلية من سجل الإشارات الورقية المحسومة، وليست نتائج تنفيذ حقيقية لدى الوسيط.", color = Color.LightGray, fontSize = 11.sp)
 
                         StatsCard("TRUSTED OHLC IMPORT • اختبار آلاف الشموع") {
