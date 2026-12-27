@@ -21,13 +21,13 @@ class OhlcCsvImporterTest {
 
     @Test
     fun walkForwardExcludesTargetsSeparatedByMissingM1Intervals() {
-        val rows = (0 until 60).joinToString("\\n") { i ->
+        val rows = (0 until 60).joinToString("\n") { i ->
             val gapAdjustedIndex = i + if (i >= 55) 1 else 0
             val time = 1_700_000_000L + gapAdjustedIndex * 60L
             val close = 1.1000 + i * 0.0001
             "$time," + (close - 0.00005) + "," + (close + 0.00008) + "," + (close - 0.00009) + "," + close
         }
-        val history = OhlcCsvImporter.parse("timestamp,open,high,low,close\\n" + rows, "EUR/USD", "M1")
+        val history = OhlcCsvImporter.parse("timestamp,open,high,low,close\n" + rows, "EUR/USD", "M1")
         assertEquals(1, history.missingIntervalCount)
 
         val result = HistoricalBacktester.evaluateImported(history)
@@ -47,7 +47,7 @@ class OhlcCsvImporterTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsInconsistentOhlcGeometry() {
-        val rows = (0 until 50).joinToString("\n") { i ->
+        val rows = (0 until 60).joinToString("\n") { i ->
             val time = 1_700_000_000_000L + i * 60_000L
             "$time,1.0,0.9,0.8,1.1"
         }
