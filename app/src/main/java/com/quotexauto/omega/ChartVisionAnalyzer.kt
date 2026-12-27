@@ -45,6 +45,10 @@ data class IndicatorDecision(
     val marketRegime: String = "غير محدد",
     val supportLevel: Double? = null,
     val resistanceLevel: Double? = null,
+    val supportZoneLow: Double? = null,
+    val supportZoneHigh: Double? = null,
+    val resistanceZoneLow: Double? = null,
+    val resistanceZoneHigh: Double? = null,
     val falseBreakout: String? = null,
     val strategyConsensus: String = "غير متاح",
     val volatilityRatio: Double = 1.0
@@ -551,6 +555,10 @@ object IndicatorEngine {
             marketRegime = strategy.marketRegime,
             supportLevel = strategy.supportLevel,
             resistanceLevel = strategy.resistanceLevel,
+            supportZoneLow = strategy.supportZoneLow,
+            supportZoneHigh = strategy.supportZoneHigh,
+            resistanceZoneLow = strategy.resistanceZoneLow,
+            resistanceZoneHigh = strategy.resistanceZoneHigh,
             falseBreakout = strategy.falseBreakout,
             strategyConsensus = strategy.strategyConsensus,
             volatilityRatio = strategy.volatilityRatio
