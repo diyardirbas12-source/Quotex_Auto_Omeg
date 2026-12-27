@@ -516,11 +516,14 @@ object PairLearningRepository {
 
     @Synchronized
     fun recordMaturedOutcome(
-        context: Context, pair: String, featureJson: String, outcome: String,
+        context: Context, pair: String, featureJson: String, actualDirection: Int,
         predictedProbabilityUp: Double, timestampMillis: Long
     ) {
         val features = CandleLearningFeatures.decode(featureJson) ?: return
-        val label = when (outcome) { "WIN" -> 1; "LOSS" -> -1; else -> return }
+        if (actualDirection != -1 && actualDirection != 1) return
+        // Supervise the model with the actual price direction, not trade success.
+        // A successful DOWN signal is a negative market-direction label.
+        val label = actualDirection
         val canonicalPair = canonicalPair(pair)
         if (canonicalPair.isBlank()) return
         val db = Database(context.applicationContext).writableDatabase
@@ -560,6 +563,7 @@ object PairLearningRepository {
         val cut = (bars.size * 0.70).toInt().coerceAtLeast(100)
         val samples = ArrayList<PairModelSample>()
         for (targetIndex in 51 until cut) {
+            if (!isContinuous(history, targetIndex)) continue
             val previous = bars[targetIndex - 1]
             val target = bars[targetIndex]
             if (abs(target.close - previous.close) <= max(1e-10, (previous.high - previous.low) * 0.005)) continue
@@ -580,6 +584,7 @@ object PairLearningRepository {
                 "لم يتمكن النموذج من تكوين اختبار تحقق زمني صالح.")
         val holdout = ArrayList<PairModelSample>()
         for (targetIndex in cut until bars.size) {
+            if (!isContinuous(history, targetIndex)) continue
             val previous = bars[targetIndex - 1]
             val target = bars[targetIndex]
             if (abs(target.close - previous.close) <= max(1e-10, (previous.high - previous.low) * 0.005)) continue
@@ -651,6 +656,17 @@ object PairLearningRepository {
             db.endTransaction()
             db.close()
         }
+    }
+
+    private fun isContinuous(history: OhlcHistory, targetIndex: Int): Boolean {
+        val interval = history.expectedIntervalMillis ?: return true
+        val start = (targetIndex - 50).coerceAtLeast(1)
+        for (index in start..targetIndex) {
+            val elapsed = history.bars[index].timestampMillis -
+                history.bars[index - 1].timestampMillis
+            if (elapsed < interval * 0.5 || elapsed > interval * 1.5) return false
+        }
+        return true
     }
 
     @Synchronized
