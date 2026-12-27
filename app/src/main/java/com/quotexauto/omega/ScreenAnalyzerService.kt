@@ -63,6 +63,8 @@ class ScreenAnalyzerService : Service() {
     private var captureStartedAt = 0L
     private var frameNumber = 0L
     private var analyzedFrameNumber = 0L
+    private var lastVisualFingerprint: Long? = null
+    private var unchangedVisualFrames = 0
     private val captureLatencySamples = mutableListOf<Long>()
     private var lastCaptureLatencyMs = 0L
     private var maxCaptureLatencyMs = 0L
@@ -282,6 +284,8 @@ class ScreenAnalyzerService : Service() {
         lastAnalyzedAt = 0L
         frameNumber = 0L
         analyzedFrameNumber = 0L
+        lastVisualFingerprint = null
+        unchangedVisualFrames = 0
         lastBacktestSignature = ""
         cachedBacktest = HistoricalBacktestResult()
         lastArchivedScreenMinuteKey = ""
@@ -343,6 +347,10 @@ class ScreenAnalyzerService : Service() {
             val bitmap = imageToBitmap(image)
                 ?: throw IllegalStateException("وصل إطار فارغ أو غير صالح من Android")
             try {
+                val fingerprint = visualFingerprint(bitmap)
+                if (lastVisualFingerprint == fingerprint) unchangedVisualFrames++
+                else unchangedVisualFrames = 0
+                lastVisualFingerprint = fingerprint
                 maybeDetectScreenMetadata(bitmap, now)
                 val activePair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
                 if (cachedPairModelPair.isNotBlank() && activePair != cachedPairModelPair) {
@@ -354,9 +362,24 @@ class ScreenAnalyzerService : Service() {
                     cachedPairModelPair = activePair
                     lastPairModelRefreshAt = now
                 }
-                val visionResult = ChartVisionAnalyzer.analyze(
+                val detectedVision = ChartVisionAnalyzer.analyze(
                     bitmap, modelWeights, activePair, cachedPairModel
                 )
+                val visionResult = if (unchangedVisualFrames >= 7) {
+                    val frozen = IndicatorEngine.waitDecision(
+                        "تكررت بصمة صورة الشاشة دون أي تغير لعدة إطارات؛ أوقفت التصويت لمنع استخدام رسم متجمّد أو صورة قديمة.",
+                        detectedVision.closedCandles.size
+                    )
+                    detectedVision.copy(
+                        decision = frozen,
+                        preCloseDecision = frozen,
+                        diagnostics = detectedVision.diagnostics.copy(visualFreezeFrames = unchangedVisualFrames)
+                    )
+                } else {
+                    detectedVision.copy(
+                        diagnostics = detectedVision.diagnostics.copy(visualFreezeFrames = unchangedVisualFrames)
+                    )
+                }
                 val activeTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
                 val rawAnalysis = if (activeTimeframe == "M1") {
                     visionResult
@@ -517,6 +540,9 @@ class ScreenAnalyzerService : Service() {
                 )
 
                 val status = when {
+                    diagnostics.visualFreezeFrames >= 7 ->
+                        "تحذير: لم تتغير بصمة الشاشة خلال " + diagnostics.visualFreezeFrames +
+                            " إطارات متتالية؛ أُوقف التصويت حتى يتجدد الرسم."
                     analysis.detectedCandles == 0 ->
                         "الإطار وصل؛ لم أتعرف على شموع. بكسلات اللون: " + diagnostics.colorPixels +
                             "، مجموعات مرشحة: " + diagnostics.candidateGroups
@@ -715,6 +741,22 @@ class ScreenAnalyzerService : Service() {
             this@ScreenAnalyzerService,
             PaperSignalJournal.activePair(this@ScreenAnalyzerService)
         )
+    }
+
+    private fun visualFingerprint(bitmap: Bitmap): Long {
+        if (bitmap.width <= 0 || bitmap.height <= 0) return 0L
+        var hash = -3750763034362895579L
+        // Sparse full-screen sampling keeps this check cheap on mid-range phones.
+        for (row in 0..10) {
+            val y = ((row + 0.5) * bitmap.height / 11.0).toInt().coerceIn(0, bitmap.height - 1)
+            for (column in 0..14) {
+                val x = ((column + 0.5) * bitmap.width / 15.0).toInt().coerceIn(0, bitmap.width - 1)
+                hash = (hash xor (bitmap.getPixel(x, y).toLong() and 0x00FFFFFFL)) * 1099511628211L
+            }
+        }
+        hash = (hash xor bitmap.width.toLong()) * 1099511628211L
+        hash = (hash xor bitmap.height.toLong()) * 1099511628211L
+        return hash
     }
 
     private fun imageToBitmap(image: Image): Bitmap? {
@@ -920,8 +962,9 @@ class ScreenAnalyzerService : Service() {
             "\nقوة الاتجاه: " + decision.strengthScore + "/100" +
             " • اتفاق مصادر التحليل: " + quality.agreementPercent + "% (" + quality.directionVotes + "/" + quality.availableVotes + ")" +
             " • موثوقية بيانات الإشارة: " + quality.reliabilityPercent + "/100" +
-            "\nخطأ الرؤية التقديري: " + quality.estimatedVisionErrorPercent + "% (مستنتج من جودة اكتشاف الصورة، وليس قياساً مرجعياً)." +
+            "\nمؤشر مخاطر الاستخراج: " + quality.visionRiskPercent + "/100 (ليس خطأً مرجعياً مقاساً)." +
             "\nأسباب الترجيح: " + quality.reasons.joinToString("؛ ") +
+            "\nحالة الإطار: " + diag.visualFreezeFrames + " إطارات متطابقة متتابعة؛ الشموع المرفوضة هندسياً: " + diag.rejectedCandles +
             "\nهذا القرار ثابت طوال الصفقة؛ يجمع التطبيق الأدلة خلال آخر 30 ثانية ويقفلها عند 5 ثوانٍ وفق مرجع ساعة الهاتف، وليس مزامنة مؤكدة مع ساعة Quotex."
         showOverlay()
     }
@@ -970,6 +1013,8 @@ class ScreenAnalyzerService : Service() {
         captureLatencySamples.clear()
         lastCaptureLatencyMs = 0L
         maxCaptureLatencyMs = 0L
+        lastVisualFingerprint = null
+        unchangedVisualFrames = 0
         latchedDecision = null
         cachedPairModel = null
         cachedPairModelPair = ""
