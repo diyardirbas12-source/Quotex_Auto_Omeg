@@ -251,6 +251,7 @@ class ScreenAnalyzerService : Service() {
 
         signalTimingGate.reset()
         consensusGate.reset()
+        ChartVisionAnalyzer.resetTracking()
         activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
         minuteLatch.reset()
         captureLatencySamples.clear()
@@ -731,6 +732,7 @@ class ScreenAnalyzerService : Service() {
         workerHandler = null
         signalTimingGate.reset()
         consensusGate.reset()
+        ChartVisionAnalyzer.resetTracking()
         minuteClock.reset()
         activeIntervalId = Long.MIN_VALUE
         minuteLatch.reset()
