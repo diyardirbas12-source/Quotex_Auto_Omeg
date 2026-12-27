@@ -375,6 +375,11 @@ object PairLearningEngine {
         val labels = train.map { if (it.label > 0) 1.0 else 0.0 }
         val logits = DoubleArray(train.size) { baseLogit }
         val stumps = mutableListOf<DecisionStump>()
+        // Feature orderings never change between boosting rounds; sort them once
+        // to reduce CPU and allocation pressure on mid-range Android devices.
+        val sortedIndices = Array(PairMlFeatureExtractor.TECHNICAL_SIZE) { feature ->
+            matrix.indices.sortedBy { matrix[it][feature] }.toIntArray()
+        }
         repeat(TREE_ROUNDS) {
             val probabilities = logits.map { sigmoid(it) }
             val gradients = labels.indices.map { labels[it] - probabilities[it] }
@@ -382,7 +387,7 @@ object PairLearningEngine {
             var bestGain = 0.0
             var best: DecisionStump? = null
             for (feature in 0 until PairMlFeatureExtractor.TECHNICAL_SIZE) {
-                val ordered = matrix.indices.sortedBy { matrix[it][feature] }
+                val ordered = sortedIndices[feature]
                 var gradLeft = 0.0
                 var hessLeft = 0.0
                 val totalGrad = gradients.sum()
@@ -575,9 +580,10 @@ object PairLearningRepository {
         val bars = history.bars.mapIndexed { index, bar ->
             VisualCandle(index, bar.open, bar.high, bar.low, bar.close, bar.close >= bar.open)
         }
-        if (bars.size < 300) return PairModelTrainingReport(
+        if (bars.size < 420) return PairModelTrainingReport(
             history.asset, 0, 0, null, null, null, false,
-            "تدريب النموذج يحتاج 300 شمعة على الأقل؛ استوردت " + bars.size + " فقط."
+            "يلزم 420 شمعة مبدئياً لتجاوز فترة الإحماء وتكوين 240 عينة مؤهلة؛ استوردت " +
+                bars.size + " فقط، وقد يلزم أكثر عند وجود فجوات زمنية."
         )
         val cut = (bars.size * 0.70).toInt().coerceAtLeast(100)
         val samples = ArrayList<PairModelSample>()
