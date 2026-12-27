@@ -1,0 +1,784 @@
+package com.quotexauto.omega
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+
+class ScreenAnalyzerService : Service() {
+    companion object {
+        const val ACTION_START = "com.quotexauto.omega.START_SCREEN_ANALYSIS"
+        const val ACTION_STOP = "com.quotexauto.omega.STOP_SCREEN_ANALYSIS"
+        const val EXTRA_RESULT_CODE = "projection_result_code"
+        const val EXTRA_DATA = "projection_result_data"
+        private const val NOTIFICATION_ID = 9421
+        private const val CHANNEL_ID = "quotex_vision_capture"
+        private const val FRAME_INTERVAL_MS = 850L
+        private const val FRAME_STALE_MS = 5500L
+    }
+
+    private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private var workerThread: HandlerThread? = null
+    private var workerHandler: Handler? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var lastFrameAt = 0L
+    private var lastAnalyzedAt = 0L
+    private var captureStartedAt = 0L
+    private var frameNumber = 0L
+    private var analyzedFrameNumber = 0L
+    private val captureLatencySamples = mutableListOf<Long>()
+    private var lastCaptureLatencyMs = 0L
+    private var maxCaptureLatencyMs = 0L
+    private var lastBacktestSignature = ""
+    private var cachedBacktest = HistoricalBacktestResult()
+    private var shuttingDown = false
+
+    private var windowManager: WindowManager? = null
+    private var overlay: LinearLayout? = null
+    private var signalText: TextView? = null
+    private var detailsText: TextView? = null
+    private var reasonText: TextView? = null
+    private var overlayBody: LinearLayout? = null
+    private var overlayToggle: TextView? = null
+    private var overlayExpanded = false
+    private var overlayParams: WindowManager.LayoutParams? = null
+
+    // A direction is published once, 10 seconds before the next M1 boundary,
+    // and remains unchanged throughout the following minute.
+    private val signalTimingGate = CandleCloseSignalGate(
+        leadMillis = 20_000L,
+        finalizationMillis = 10_000L
+    )
+    private val consensusGate = SignalConsensusGate(
+        windowSize = 7,
+        requiredMatches = 4,
+        minimumScore = 60
+    )
+    private val minuteClock = MonotonicMinuteClock()
+    private val marketRegimeTracker = MarketRegimeTracker()
+    private var activeIntervalId = Long.MIN_VALUE
+    private val minuteLatch = MinuteSignalLatch()
+    @Volatile private var latchedDecision: IndicatorDecision? = null
+
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (projection == null || shuttingDown) return
+            val elapsed = SystemClock.elapsedRealtime()
+            val wallClockChanged = minuteClock.detectWallClockChange(
+                System.currentTimeMillis(), elapsed
+            )
+            val now = minuteClock.now(elapsed)
+            val message = when {
+                lastFrameAt == 0L && now - captureStartedAt > FRAME_STALE_MS ->
+                    "لم يصل أي إطار من Android؛ أوقف المشاركة وابدأها مجدداً واختر نافذة Quotex"
+                lastFrameAt > 0L && now - lastFrameAt > FRAME_STALE_MS ->
+                    "توقف تدفق إطارات الشاشة منذ أكثر من 5 ثوانٍ؛ تحقق من إذن المشاركة"
+                else -> null
+            }
+            if (message != null) {
+                VisionStateStore.setStatus(this@ScreenAnalyzerService, true, message)
+                mainHandler.post { reasonText?.text = message }
+            } else if (wallClockChanged) {
+                val warning = "تغيّرت ساعة الهاتف أثناء الجلسة؛ استمر عدّ الدقائق بالساعة الرتيبة المثبتة عند بدء الالتقاط. توقيت خادم Quotex غير متاح للتحقق."
+                VisionStateStore.setStatus(this@ScreenAnalyzerService, true, warning)
+                mainHandler.post { reasonText?.text = warning }
+            }
+            mainHandler.postDelayed(this, 2200L)
+        }
+    }
+
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() {
+            mainHandler.post {
+                if (!shuttingDown) {
+                    VisionStateStore.reset(this@ScreenAnalyzerService, "أوقف Android مشاركة الشاشة أو سُحب الإذن")
+                    stopSession(removeNotification = true)
+                    stopSelf()
+                }
+            }
+        }
+
+        override fun onCapturedContentResize(width: Int, height: Int) {
+            mainHandler.post { recreateVirtualDisplay(width, height) }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                VisionStateStore.reset(this, "تم إيقاف التحليل بطلب المستخدم")
+                stopSession(removeNotification = true)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_START -> {
+                val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+                val data = readProjectionIntent(intent)
+                if (data == null) {
+                    VisionStateStore.reset(this, "لم يصل إذن التقاط الشاشة من Android")
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                try {
+                    if (projection != null) stopSession(removeNotification = false)
+                    startCaptureForeground()
+                    beginCapture(resultCode, data)
+                } catch (error: Exception) {
+                    val message = "تعذر بدء الالتقاط: " + (error.message ?: "خطأ غير معروف")
+                    VisionStateStore.reset(this, message)
+                    stopSession(removeNotification = true)
+                    stopSelf()
+                }
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readProjectionIntent(intent: Intent): Intent? {
+        return if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(EXTRA_DATA, Intent::class.java)
+        } else {
+            intent.getParcelableExtra(EXTRA_DATA)
+        }
+    }
+
+    private fun startCaptureForeground() {
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "Quotex screen analysis",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Visible notification while the user-approved screen analysis is active"
+                    setShowBadge(false)
+                }
+            )
+        }
+
+        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_search)
+            .setContentTitle("Q-Lens: تحليل شاشة Quotex يعمل")
+            .setContentText("التقاط محلي للشاشة وحساب RSI وEMA وMACD. لا ينفذ صفقات.")
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun beginCapture(resultCode: Int, data: Intent) {
+        if (!Settings.canDrawOverlays(this)) {
+            throw IllegalStateException("امنح إذن الظهور فوق التطبيقات أولاً")
+        }
+
+        val metrics = resources.displayMetrics
+        val width = metrics.widthPixels
+        val height = metrics.heightPixels
+        val density = metrics.densityDpi
+        if (width <= 0 || height <= 0) throw IllegalStateException("تعذر تحديد أبعاد الشاشة")
+
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val newProjection = manager.getMediaProjection(resultCode, data)
+            ?: throw IllegalStateException("رفض النظام إذن التقاط الشاشة")
+
+        projection = newProjection
+        newProjection.registerCallback(projectionCallback, mainHandler)
+
+        workerThread = HandlerThread("QuotexVisionFrames").also { it.start() }
+        workerHandler = Handler(workerThread!!.looper)
+
+        // Initialize the monotonic epoch before the ImageReader listener can receive
+        // its first frame on the worker thread.
+        minuteClock.start(System.currentTimeMillis(), SystemClock.elapsedRealtime())
+        captureStartedAt = minuteClock.now(SystemClock.elapsedRealtime())
+
+        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+        imageReader?.setOnImageAvailableListener({ reader -> processLatestImage(reader) }, workerHandler)
+
+        virtualDisplay = newProjection.createVirtualDisplay(
+            "Q-Lens-Quotex",
+            width,
+            height,
+            density,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            imageReader!!.surface,
+            null,
+            workerHandler
+        ) ?: throw IllegalStateException("تعذر إنشاء شاشة الالتقاط الافتراضية")
+
+        signalTimingGate.reset()
+        consensusGate.reset()
+        ChartVisionAnalyzer.resetTracking()
+        marketRegimeTracker.reset()
+        activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
+        minuteLatch.reset()
+        captureLatencySamples.clear()
+        lastCaptureLatencyMs = 0L
+        maxCaptureLatencyMs = 0L
+        latchedDecision = IndicatorEngine.waitDecision(
+            "تُجمع القراءات في نافذة ما قبل الإغلاق، وتُثبت إشارة الصفقة التالية قبل الحد الزمني بعشر ثوانٍ.",
+            0
+        )
+        lastFrameAt = 0L
+        lastAnalyzedAt = 0L
+        frameNumber = 0L
+        analyzedFrameNumber = 0L
+        lastBacktestSignature = ""
+        cachedBacktest = HistoricalBacktestResult()
+        VisionStateStore.reset(this, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
+        VisionStateStore.setStatus(this, true, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
+        showOverlay()
+        mainHandler.removeCallbacks(watchdog)
+        mainHandler.postDelayed(watchdog, 2500L)
+    }
+
+    private fun recreateVirtualDisplay(width: Int, height: Int) {
+        if (width <= 0 || height <= 0 || projection == null || workerHandler == null) return
+        try {
+            val density = resources.displayMetrics.densityDpi
+            val oldReader = imageReader
+            imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+            imageReader?.setOnImageAvailableListener({ reader -> processLatestImage(reader) }, workerHandler)
+            virtualDisplay?.resize(width, height, density)
+            virtualDisplay?.setSurface(imageReader?.surface)
+            oldReader?.close()
+            VisionStateStore.setStatus(this, true, "تغيرت أبعاد الالتقاط إلى " + width + "×" + height + "؛ أعيد ضبط محلل الرسم")
+        } catch (error: Exception) {
+            val message = "فشل ضبط أبعاد التقاط الشاشة: " + (error.message ?: "خطأ")
+            VisionStateStore.setStatus(this, true, message)
+            mainHandler.post { reasonText?.text = message }
+        }
+    }
+
+    private fun processLatestImage(reader: ImageReader) {
+        val image: Image = try {
+            reader.acquireLatestImage() ?: return
+        } catch (error: Exception) {
+            val message = "تعذر استلام إطار الشاشة: " + (error.message ?: "خطأ")
+            VisionStateStore.setStatus(this, projection != null, message)
+            mainHandler.post { reasonText?.text = message }
+            return
+        }
+
+        try {
+            val receiveElapsedNanos = SystemClock.elapsedRealtimeNanos()
+            recordCaptureLatency(image.timestamp, receiveElapsedNanos)
+            val elapsedNow = SystemClock.elapsedRealtime()
+            val now = minuteClock.now(elapsedNow)
+            val wallNow = System.currentTimeMillis()
+            val clockOffsetMillis = minuteClock.wallClockOffsetMillis(wallNow, elapsedNow)
+            lastFrameAt = now
+            frameNumber += 1
+            if (now - lastAnalyzedAt < FRAME_INTERVAL_MS) return
+            lastAnalyzedAt = now
+            analyzedFrameNumber += 1
+
+            val bitmap = imageToBitmap(image)
+                ?: throw IllegalStateException("وصل إطار فارغ أو غير صالح من Android")
+            try {
+                val modelWeights = OnlineStrategyTrainer.weightsForPrediction(this@ScreenAnalyzerService)
+                val rawAnalysis = ChartVisionAnalyzer.analyze(bitmap, modelWeights)
+                val regimeTransition = if (rawAnalysis.closedCandles.size >= 24) {
+                    marketRegimeTracker.observe(rawAnalysis.decision.marketRegime)
+                } else {
+                    null
+                }
+                val backtestSignature = rawAnalysis.closedCandles.takeLast(180).joinToString(";") {
+                    String.format(Locale.US, "%.2f,%.2f,%.2f,%.2f", it.open, it.high, it.low, it.close)
+                }
+                if (backtestSignature != lastBacktestSignature) {
+                    cachedBacktest = HistoricalBacktester.evaluate(rawAnalysis.closedCandles)
+                    lastBacktestSignature = backtestSignature
+                }
+                val holdoutResult = cachedBacktest
+                val diagnostics = rawAnalysis.diagnostics.copy(
+                    frameNumber = frameNumber,
+                    lastFrameAt = wallNow,
+                    analyzedFrameNumber = analyzedFrameNumber
+                )
+                val intervalId = signalTimingGate.intervalId(now)
+                if (intervalId != activeIntervalId) {
+                    activeIntervalId = intervalId
+                    consensusGate.reset()
+                    // Keep the signal already prepared for this minute. If no fresh
+                    // signal was locked for this interval, fail visibly instead of
+                    // carrying an expired direction forward.
+                    latchedDecision = minuteLatch.decisionFor(intervalId) ?: IndicatorEngine.waitDecision(
+                        "لم تُثبت قراءة صالحة للصفقة الحالية قبل بداية الدقيقة؛ يلزم انتظار قرار جديد.",
+                        0
+                    )
+                }
+
+                // Internal analysis may update every frame, but the displayed decision
+                // is never replaced until the next one-shot lock. In the last 20 seconds
+                // the forming candle is used to gather independent reads; publication
+                // occurs once when 10 seconds remain before the next minute boundary.
+                val inSignalWindow = signalTimingGate.isInPublishWindow(now)
+                val liveCandidate = if (inSignalWindow) {
+                    rawAnalysis.preCloseDecision ?: rawAnalysis.decision
+                } else {
+                    rawAnalysis.decision
+                }
+                var publishSignalNow = false
+                val hasDirection = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
+                val hasEnoughCandles = rawAnalysis.closedCandles.size >= StrategyEngine.MIN_CANDLES
+                val nextIntervalId = intervalId + 1L
+
+                if (inSignalWindow && !minuteLatch.isLockedFor(nextIntervalId)) {
+                    val consensusInput = if (hasEnoughCandles && hasDirection) {
+                        liveCandidate
+                    } else {
+                        // Never let a provisional UP/DOWN based on an incomplete candle
+                        // count as a vote in the final fixed decision.
+                        liveCandidate.copy(
+                            signal = "SCAN",
+                            strengthScore = 0,
+                            reason = "إطار غير صالح للتصويت النهائي؛ يلزم شمعتان مغلقتان قابلتان للقراءة."
+                        )
+                    }
+                    val confirmedCandidate = consensusGate.observe(consensusInput)
+
+                    if (signalTimingGate.isFinalizationTime(now)) {
+                        val majorityFallback = if (hasEnoughCandles && hasDirection) {
+                            consensusGate.bestAvailable(minimumMatches = 3)
+                        } else {
+                            null
+                        }
+                        val finalCandidate = confirmedCandidate ?: majorityFallback
+
+                        if (finalCandidate != null) {
+                            val locked = finalCandidate.copy(
+                                reason = finalCandidate.reason +
+                                    " • قفل نهائي لموعد الدقيقة التالية: لا يمكن لأي إطار لاحق استبدال هذا الاتجاه خلال الدقيقة المستهدفة."
+                            )
+                            // Lock once per target interval. Even a later conflicting
+                            // frame or a higher score cannot overwrite this decision.
+                            if (minuteLatch.lock(nextIntervalId, locked)) {
+                                latchedDecision = locked
+                                publishSignalNow = true
+                                consensusGate.reset()
+                            }
+                        }
+                        // With unreadable data no new direction is invented. The current
+                        // locked signal remains displayed until its interval expires.
+                    }
+                }
+
+                val stableDecision = latchedDecision ?: IndicatorEngine.waitDecision(
+                    "بانتظار اكتمال قراءات كافية لتثبيت أول إشارة.",
+                    0
+                )
+                // Regime annotations update independently of direction: they never
+                // mutate the latched UP/DOWN signal or its target-minute identity.
+                val displayDecision = regimeTransition?.let { transition ->
+                    stableDecision.copy(
+                        marketRegime = transition.displayLabel + " · تغيرات الجلسة: " + transition.changeCount,
+                        reason = if (transition.changed) {
+                            stableDecision.reason + " • رُصد انتقال حالة السوق من " +
+                                (transition.previous ?: "غير محدد") + " إلى " + transition.current +
+                                "؛ لم يتغير اتجاه الدقيقة المقفلة."
+                        } else stableDecision.reason
+                    )
+                } ?: stableDecision
+                val analysis = rawAnalysis.copy(
+                    diagnostics = diagnostics,
+                    decision = displayDecision
+                )
+
+                // Journal a new paper signal only once at the lock event, never on
+                // every changing internal frame.
+                PaperSignalJournal.onAnalysis(
+                    applicationContext,
+                    stableDecision,
+                    rawAnalysis.closedCloses,
+                    now,
+                    recordNewSignal = publishSignalNow &&
+                        (stableDecision.signal == "UP" || stableDecision.signal == "DOWN"),
+                    targetIntervalId = if (publishSignalNow) nextIntervalId else intervalId,
+                    entryValue = rawAnalysis.allCandles.lastOrNull()?.close,
+                    expiresAt = if (publishSignalNow) {
+                        (nextIntervalId + 1L) * 60_000L
+                    } else {
+                        now + 60_000L
+                    },
+                    displayNow = wallNow
+                )
+
+                val status = when {
+                    analysis.detectedCandles == 0 ->
+                        "الإطار وصل؛ لم أتعرف على شموع. بكسلات اللون: " + diagnostics.colorPixels +
+                            "، مجموعات مرشحة: " + diagnostics.candidateGroups
+                    analysis.detectedCandles <= StrategyEngine.MIN_CANDLES ->
+                        "اكتُشفت " + analysis.detectedCandles + " شمعة مرئية؛ يلزم " +
+                            (StrategyEngine.MIN_CANDLES + 1) + " شموع على الأقل (2 مغلقتان وواحدة جارية)"
+                    publishSignalNow ->
+                        "ثُبّت قرار الصفقة التالية قبل بداية الدقيقة بنحو 10 ثوانٍ؛ لن يتغير المؤشر أثناء الصفقة"
+                    inSignalWindow && !minuteLatch.isLockedFor(intervalId + 1L) ->
+                        "تُجمع قراءات التأكيد في آخر 20 ثانية؛ يُقفل قرار واحد عند بقاء 10 ثوانٍ"
+                    stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
+                        "الإشارة مقفلة وثابتة للصفقة الحالية؛ التحليل الداخلي يجمع تأكيدات القرار القادم"
+                    else ->
+                        "لم تكتمل بيانات صالحة لقفل أول إشارة؛ لا يتم اختراع اتجاه"
+                }
+                VisionStateStore.write(
+                    this@ScreenAnalyzerService,
+                    true,
+                    status,
+                    analysis.detectedCandles,
+                    displayDecision,
+                    diagnostics,
+                    holdoutResult,
+                    OnlineStrategyTrainer.read(this@ScreenAnalyzerService),
+                    if (minuteClock.hasWallClockChanged()) {
+                        "تحذير: ساعة Android تغيّرت عن مرجع بدء الجلسة؛ الانحراف " + clockOffsetMillis + " ms. لم يتم قياس فرق ساعة خادم Quotex."
+                    } else {
+                        "ساعة Android مستقرة ضمن حد الفحص؛ انحرافها عن مرجع بدء الجلسة " + clockOffsetMillis + " ms. ساعة خادم Quotex غير متاحة."
+                    },
+                    CaptureLatencyStats(
+                        lastMs = lastCaptureLatencyMs,
+                        averageMs = if (captureLatencySamples.isEmpty()) 0L else captureLatencySamples.average().toLong(),
+                        maxMs = maxCaptureLatencyMs,
+                        samples = captureLatencySamples.size
+                    ),
+                    clockOffsetMillis
+                )
+                mainHandler.post { updateOverlay(analysis) }
+            } finally {
+                bitmap.recycle()
+            }
+        } catch (error: Exception) {
+            val message = "خطأ أثناء تحليل الإطار: " + (error.message ?: error.javaClass.simpleName)
+            VisionStateStore.setStatus(this, projection != null, message)
+            mainHandler.post { reasonText?.text = message }
+        } finally {
+            image.close()
+        }
+    }
+
+
+    /**
+     * Image.timestamp and elapsedRealtimeNanos share Android's monotonic
+     * timestamp domain. Their difference estimates frame-to-callback latency.
+     * Keep a rolling one-minute sample window to avoid a single old spike
+     * dominating the average for the rest of the session.
+     */
+    private fun recordCaptureLatency(frameTimestampNanos: Long, receivedAtNanos: Long) {
+        if (frameTimestampNanos <= 0L || receivedAtNanos < frameTimestampNanos) return
+        val latency = (receivedAtNanos - frameTimestampNanos) / 1_000_000L
+        if (latency > 60_000L) return
+        lastCaptureLatencyMs = latency
+        maxCaptureLatencyMs = maxOf(maxCaptureLatencyMs, latency)
+        captureLatencySamples.add(latency)
+        if (captureLatencySamples.size > 60) captureLatencySamples.removeAt(0)
+    }
+
+    private fun imageToBitmap(image: Image): Bitmap? {
+        val plane = image.planes.firstOrNull() ?: return null
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        if (pixelStride <= 0 || rowStride <= 0) return null
+        val rowPadding = (rowStride - pixelStride * image.width) / pixelStride
+        val paddedWidth = image.width + rowPadding
+        val padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
+        val buffer = plane.buffer
+        buffer.rewind()
+        padded.copyPixelsFromBuffer(buffer)
+        val cropped = Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
+        if (cropped !== padded) padded.recycle()
+        return cropped
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun setOverlayExpanded(expanded: Boolean) {
+        overlayExpanded = expanded
+        overlayBody?.visibility = if (expanded) View.VISIBLE else View.GONE
+        overlayToggle?.text = if (expanded) "−" else "+"
+        overlayParams?.width = dp(if (expanded) 292 else 182)
+        val current = overlay
+        val params = overlayParams
+        if (current != null && params != null && current.parent != null) {
+            try {
+                windowManager?.updateViewLayout(current, params)
+            } catch (_: Exception) { }
+        }
+    }
+
+    private fun showOverlay() {
+        if (!Settings.canDrawOverlays(this)) return
+        if (overlay == null) {
+            windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(8), dp(5), dp(8), dp(5))
+                background = GradientDrawable().apply {
+                    setColor(android.graphics.Color.rgb(12, 20, 32))
+                    cornerRadius = dp(13).toFloat()
+                    setStroke(dp(1), android.graphics.Color.rgb(46, 190, 170))
+                }
+            }
+
+            val header = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val dragHandle = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                isClickable = true
+            }
+            val title = TextView(this).apply {
+                text = "Q-LENS"
+                textSize = 9f
+                setTextColor(android.graphics.Color.rgb(46, 220, 190))
+            }
+            signalText = TextView(this).apply {
+                text = "SCAN · 0"
+                textSize = 13f
+                setPadding(dp(7), 0, dp(4), 0)
+                setTextColor(android.graphics.Color.rgb(255, 200, 105))
+            }
+            dragHandle.addView(title, LinearLayout.LayoutParams(-2, -2))
+            dragHandle.addView(signalText, LinearLayout.LayoutParams(0, -2, 1f))
+            header.addView(dragHandle, LinearLayout.LayoutParams(0, dp(38), 1f))
+
+            overlayToggle = TextView(this).apply {
+                text = "+"
+                textSize = 20f
+                gravity = Gravity.CENTER
+                setTextColor(android.graphics.Color.WHITE)
+                setPadding(dp(8), 0, dp(8), 0)
+                isClickable = true
+                setOnClickListener { setOverlayExpanded(!overlayExpanded) }
+            }
+            header.addView(overlayToggle, LinearLayout.LayoutParams(dp(34), dp(38)))
+            root.addView(header)
+
+            val body = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(4), 0, dp(2))
+                visibility = View.GONE
+            }
+            detailsText = TextView(this).apply {
+                textSize = 10f
+                setTextColor(android.graphics.Color.LTGRAY)
+                maxLines = 4
+            }
+            body.addView(detailsText)
+
+            reasonText = TextView(this).apply {
+                textSize = 9f
+                setTextColor(android.graphics.Color.rgb(255, 202, 120))
+                maxLines = 3
+                setPadding(0, dp(3), 0, 0)
+            }
+            body.addView(reasonText)
+            root.addView(body)
+
+            // Drag the compact chip out of the way. A tap on the same handle
+            // expands it; the + button also expands without moving the chip.
+            var downRawX = 0f
+            var downRawY = 0f
+            var startX = 0
+            var startY = 0
+            var dragged = false
+            val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+            dragHandle.setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downRawX = event.rawX
+                        downRawY = event.rawY
+                        startX = overlayParams?.x ?: 0
+                        startY = overlayParams?.y ?: 0
+                        dragged = false
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val deltaX = (event.rawX - downRawX).toInt()
+                        val deltaY = (event.rawY - downRawY).toInt()
+                        if (abs(deltaX) > touchSlop || abs(deltaY) > touchSlop) dragged = true
+                        if (dragged) {
+                            overlayParams?.let { params ->
+                                // Gravity is TOP|END: x grows to the left, y grows down.
+                                params.x = (startX - deltaX).coerceAtLeast(0)
+                                params.y = (startY + deltaY).coerceAtLeast(0)
+                                try {
+                                    windowManager?.updateViewLayout(root, params)
+                                } catch (_: Exception) { }
+                            }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (!dragged) setOverlayExpanded(!overlayExpanded)
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> true
+                    else -> false
+                }
+            }
+
+            overlay = root
+            overlayBody = body
+            overlayExpanded = false
+            overlayParams = WindowManager.LayoutParams(
+                dp(182),
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.END
+                x = dp(10)
+                y = dp(4)
+            }
+        }
+
+        try {
+            if (overlay?.parent == null) windowManager?.addView(overlay, overlayParams)
+        } catch (error: Exception) {
+            VisionStateStore.setStatus(this, projection != null, "تعذر عرض النافذة المصغرة: " + (error.message ?: "خطأ"))
+        }
+    }
+
+    private fun updateOverlay(analysis: VisionAnalysis) {
+        val decision = analysis.decision
+        signalText?.text = decision.signal + "  ·  " + decision.strengthScore + "/100"
+        signalText?.setTextColor(
+            when (decision.signal) {
+                "UP" -> android.graphics.Color.rgb(65, 220, 145)
+                "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
+                else -> android.graphics.Color.rgb(255, 200, 105)
+            }
+        )
+        val diag = analysis.diagnostics
+        val frameTime = if (diag.lastFrameAt > 0L) {
+            SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(diag.lastFrameAt))
+        } else "—"
+        val macdLine = decision.macdLine?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
+        val macdSignal = decision.macdSignal?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
+        val histogram = decision.macdHistogram?.let { String.format(Locale.US, "%.3f", it) } ?: "—"
+        detailsText?.text = "شموع مرصودة " + analysis.detectedCandles + " (" + decision.closedCandles + " مستخدمة) • RSI " +
+            (decision.rsi?.let { String.format(Locale.US, "%.1f", it) } ?: "—") +
+            "\nالاتجاه اللحظي: " + decision.instantTrend + " • الاتجاه العام: " + decision.overallTrend +
+            "\nMACD " + macdLine + " • Signal " + macdSignal + " • Hist " + histogram +
+            "\nFrames RX " + diag.frameNumber + " / Analyzed " + diag.analyzedFrameNumber + " • " + frameTime
+        reasonText?.text = decision.reason +
+            "\nتوافق الشروط " + decision.strengthScore + "/100 — ليس احتمال ربح." +
+            "\nهذا القرار ثابت طوال الصفقة؛ يُحدّث مرة واحدة فقط قبل بداية الدقيقة التالية بعشر ثوانٍ وفق ساعة الهاتف، وقد يختلف ذلك عن ساعة خادم Quotex."
+        showOverlay()
+    }
+
+    private fun hideOverlay() {
+        try {
+            if (overlay?.parent != null) windowManager?.removeView(overlay)
+        } catch (_: Exception) { }
+        overlay = null
+        signalText = null
+        detailsText = null
+        reasonText = null
+        overlayBody = null
+        overlayToggle = null
+        overlayExpanded = false
+    }
+
+    private fun stopSession(removeNotification: Boolean) {
+        if (shuttingDown) return
+        shuttingDown = true
+        mainHandler.removeCallbacks(watchdog)
+
+        try { virtualDisplay?.release() } catch (_: Exception) { }
+        virtualDisplay = null
+        try { imageReader?.setOnImageAvailableListener(null, null) } catch (_: Exception) { }
+        try { imageReader?.close() } catch (_: Exception) { }
+        imageReader = null
+
+        val activeProjection = projection
+        projection = null
+        try {
+            activeProjection?.unregisterCallback(projectionCallback)
+            activeProjection?.stop()
+        } catch (_: Exception) { }
+
+        workerThread?.quitSafely()
+        workerThread = null
+        workerHandler = null
+        signalTimingGate.reset()
+        consensusGate.reset()
+        ChartVisionAnalyzer.resetTracking()
+        marketRegimeTracker.reset()
+        minuteClock.reset()
+        activeIntervalId = Long.MIN_VALUE
+        minuteLatch.reset()
+        captureLatencySamples.clear()
+        lastCaptureLatencyMs = 0L
+        maxCaptureLatencyMs = 0L
+        latchedDecision = null
+        hideOverlay()
+
+        if (removeNotification) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+        }
+        shuttingDown = false
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(watchdog)
+        VisionStateStore.reset(this, "تم إيقاف خدمة تحليل الشاشة")
+        stopSession(removeNotification = true)
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}

@@ -1,0 +1,383 @@
+package com.quotexauto.omega
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import java.util.Locale
+import kotlin.math.abs
+
+data class PaperJournalSummary(
+    val total: Int = 0,
+    val resolved: Int = 0,
+    val wins: Int = 0,
+    val losses: Int = 0,
+    val draws: Int = 0,
+    val pending: Int = 0,
+    val winRatePercent: Double? = null,
+    val recentRows: List<String> = emptyList(),
+    val strategyRows: List<String> = emptyList(),
+    val pairRows: List<String> = emptyList(),
+    val performancePoints: List<Float> = emptyList(),
+    val activePair: String = "غير محدد",
+    val trainedExamples: Int = 0,
+    val adaptiveWeightsActive: Boolean = false
+)
+
+object PaperOutcomeEvaluator {
+    fun evaluate(direction: String, entryValue: Double, exitValue: Double): String {
+        if (abs(exitValue - entryValue) < 0.0001) return "DRAW"
+        val won = when (direction) {
+            "UP" -> exitValue > entryValue
+            "DOWN" -> exitValue < entryValue
+            else -> false
+        }
+        return if (won) "WIN" else "LOSS"
+    }
+
+    fun isMature(nowMillis: Long, expiryMillis: Long): Boolean =
+        expiryMillis > 0L && nowMillis >= expiryMillis
+}
+
+/**
+ * Local paper journal only; no broker balance or order execution is accessed.
+ * Each signal is associated with its intended M1 interval and is not resolved
+ * until that interval has elapsed and a changed closed-candle signature exists.
+ * Entry/exit values are screen-relative chart coordinates, not broker OHLC quotes.
+ */
+object PaperSignalJournal {
+    private const val DB_NAME = "q_lens_paper_journal.db"
+    private const val DB_VERSION = 4
+    private const val TABLE = "paper_signals"
+    private const val SETTINGS = "q_lens_journal_settings"
+
+    fun activePair(context: Context): String = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
+        .getString("active_pair", "غير محدد") ?: "غير محدد"
+
+    fun setActivePair(context: Context, value: String): String {
+        val clean = value.trim().uppercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+        require(clean.length in 3..24 && clean.matches(Regex("[A-Z0-9 ./_()\\-]+"))) {
+            "اكتب اسم الزوج بحروف وأرقام فقط، مثل EUR/USD أو EUR/USD OTC"
+        }
+        context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).edit()
+            .putString("active_pair", clean).apply()
+        return clean
+    }
+
+    private data class PendingRecord(
+        val id: Long,
+        val direction: String,
+        val entry: Double,
+        val entryKey: String,
+        val expiresAt: Long,
+        val trend: Double,
+        val momentum: Double,
+        val priceAction: Double,
+        val secondary: Double
+    )
+
+    @Synchronized
+    fun onAnalysis(
+        context: Context,
+        decision: IndicatorDecision,
+        closedCloses: List<Double>,
+        now: Long = System.currentTimeMillis(),
+        recordNewSignal: Boolean = true,
+        targetIntervalId: Long = Long.MIN_VALUE,
+        entryValue: Double? = null,
+        expiresAt: Long = now + 60_000L,
+        displayNow: Long = System.currentTimeMillis()
+    ) {
+        if (closedCloses.size < 2) return
+        val latestValue = closedCloses.last()
+        val key = candleKey(closedCloses)
+        val helper = JournalDb(context.applicationContext)
+        val resolved = mutableListOf<Pair<PendingRecord, String>>()
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            val pending = db.rawQuery(
+                "SELECT id, direction, entry_value, entry_key, expires_at, " +
+                    "trend_feature, momentum_feature, price_feature, secondary_feature " +
+                    "FROM $TABLE WHERE status='PENDING'",
+                null
+            )
+            val records = mutableListOf<PendingRecord>()
+            pending.use {
+                while (it.moveToNext()) {
+                    records.add(
+                        PendingRecord(
+                            id = it.getLong(0),
+                            direction = it.getString(1),
+                            entry = it.getDouble(2),
+                            entryKey = it.getString(3) ?: "",
+                            expiresAt = it.getLong(4),
+                            trend = it.getDouble(5),
+                            momentum = it.getDouble(6),
+                            priceAction = it.getDouble(7),
+                            secondary = it.getDouble(8)
+                        )
+                    )
+                }
+            }
+
+            records.forEach { record ->
+                // The signal is for the NEXT minute. Do not mark the previous
+                // candle as its result; wait for its target interval to expire.
+                if (record.entryKey != key && PaperOutcomeEvaluator.isMature(now, record.expiresAt)) {
+                    val outcome = PaperOutcomeEvaluator.evaluate(record.direction, record.entry, latestValue)
+                    val values = ContentValues().apply {
+                        put("status", "RESOLVED")
+                        put("outcome", outcome)
+                        put("exit_value", latestValue)
+                        put("resolved_at", displayNow)
+                    }
+                    db.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
+                    resolved.add(record to outcome)
+                }
+            }
+
+            if (recordNewSignal && (decision.signal == "UP" || decision.signal == "DOWN")) {
+                val target = if (targetIntervalId == Long.MIN_VALUE) now / 60_000L else targetIntervalId
+                val signalKey = "$key:$target"
+                val values = ContentValues().apply {
+                    put("source_key", signalKey)
+                    put("pair", activePair(context.applicationContext))
+                    put("entry_key", key)
+                    put("target_interval", target)
+                    put("expires_at", expiresAt)
+                    put("created_at", displayNow)
+                    put("direction", decision.signal)
+                    put("strength", decision.strengthScore)
+                    put("strategy_name", decision.strategyName)
+                    put("entry_value", entryValue ?: latestValue)
+                    put("trend_feature", decision.trendFeature)
+                    put("momentum_feature", decision.momentumFeature)
+                    put("price_feature", decision.priceActionFeature)
+                    put("secondary_feature", decision.secondaryFeature)
+                    put("status", "PENDING")
+                }
+                db.insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_IGNORE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+            helper.close()
+        }
+
+        // Train after committing the outcome, so a failed database transaction
+        // cannot update model weights without a matching recorded label.
+        resolved.forEach { (record, outcome) ->
+            // Legacy rows from 2.x have no stored feature vector; do not count
+            // those zero-feature records as training examples.
+            val featureMagnitude = abs(record.trend) + abs(record.momentum) +
+                abs(record.priceAction) + abs(record.secondary)
+            if (featureMagnitude > 0.02) {
+                OnlineStrategyTrainer.recordOutcome(
+                    context.applicationContext,
+                    record.trend,
+                    record.momentum,
+                    record.priceAction,
+                    record.secondary,
+                    outcome,
+                    record.direction
+                )
+            }
+        }
+    }
+
+    @Synchronized
+    fun readSummary(context: Context): PaperJournalSummary {
+        val helper = JournalDb(context.applicationContext)
+        val db = helper.readableDatabase
+        try {
+            var total = 0
+            var resolved = 0
+            var wins = 0
+            var losses = 0
+            var draws = 0
+            var pending = 0
+            db.rawQuery(
+                "SELECT COUNT(*), " +
+                    "SUM(CASE WHEN status='RESOLVED' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN status='PENDING' THEN 1 ELSE 0 END) FROM $TABLE",
+                null
+            ).use {
+                if (it.moveToFirst()) {
+                    total = it.getInt(0)
+                    resolved = it.getInt(1)
+                    wins = it.getInt(2)
+                    losses = it.getInt(3)
+                    draws = it.getInt(4)
+                    pending = it.getInt(5)
+                }
+            }
+
+            val recent = mutableListOf<String>()
+            db.rawQuery(
+                "SELECT pair, direction, strength, status, outcome, created_at, strategy_name " +
+                    "FROM $TABLE ORDER BY id DESC LIMIT 8",
+                null
+            ).use {
+                while (it.moveToNext()) {
+                    val pair = it.getString(0) ?: "غير محدد"
+                    val direction = it.getString(1)
+                    val strength = it.getInt(2)
+                    val status = it.getString(3)
+                    val outcome = it.getString(4) ?: "قيد الانتظار"
+                    val time = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+                        .format(java.util.Date(it.getLong(5)))
+                    val strategy = it.getString(6) ?: "غير محددة"
+                    val label = when {
+                        status == "PENDING" -> "معلّقة"
+                        outcome == "WIN" -> "نجاح"
+                        outcome == "LOSS" -> "خسارة"
+                        else -> "تعادل"
+                    }
+                    recent.add("$time · $pair · $direction · $strategy · قوة $strength/100 · $label")
+                }
+            }
+
+            val strategyRows = mutableListOf<String>()
+            db.rawQuery(
+                "SELECT strategy_name, COUNT(*), " +
+                    "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
+                    "FROM $TABLE WHERE status='RESOLVED' GROUP BY strategy_name ORDER BY strategy_name",
+                null
+            ).use {
+                while (it.moveToNext()) {
+                    val name = it.getString(0) ?: "غير محددة"
+                    val count = it.getInt(1)
+                    val strategyWins = it.getInt(2)
+                    val strategyLosses = it.getInt(3)
+                    val strategyDraws = it.getInt(4)
+                    val decisive = strategyWins + strategyLosses
+                    val rate = if (decisive > 0) String.format(Locale.US, "%.1f%%", strategyWins * 100.0 / decisive) else "—"
+                    strategyRows.add("$name: $count محكومة · نجاح $strategyWins · خسارة $strategyLosses · تعادل $strategyDraws · $rate")
+                }
+            }
+
+            val pairRows = mutableListOf<String>()
+            db.rawQuery(
+                "SELECT pair, COUNT(*), " +
+                    "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
+                    "FROM $TABLE WHERE status='RESOLVED' GROUP BY pair ORDER BY pair",
+                null
+            ).use {
+                while (it.moveToNext()) {
+                    val pair = it.getString(0) ?: "غير محدد"
+                    val count = it.getInt(1)
+                    val pairWins = it.getInt(2)
+                    val pairLosses = it.getInt(3)
+                    val pairDraws = it.getInt(4)
+                    val pairDecisive = pairWins + pairLosses
+                    val rate = if (pairDecisive > 0) String.format(Locale.US, "%.1f%%", pairWins * 100.0 / pairDecisive) else "—"
+                    pairRows.add("$pair: $count محكومة · نجاح $pairWins · إشارات خاطئة $pairLosses · تعادل $pairDraws · $rate")
+                }
+            }
+
+            val performancePoints = mutableListOf<Float>()
+            db.rawQuery(
+                "SELECT outcome FROM (SELECT id, outcome FROM $TABLE " +
+                    "WHERE status='RESOLVED' AND outcome IN ('WIN','LOSS') " +
+                    "ORDER BY id DESC LIMIT 40) ORDER BY id ASC",
+                null
+            ).use {
+                var cumulative = 0f
+                while (it.moveToNext()) {
+                    cumulative += if (it.getString(0) == "WIN") 1f else -1f
+                    performancePoints.add(cumulative)
+                }
+            }
+
+            val decisive = wins + losses
+            val trainer = OnlineStrategyTrainer.read(context.applicationContext)
+            return PaperJournalSummary(
+                total = total,
+                resolved = resolved,
+                wins = wins,
+                losses = losses,
+                draws = draws,
+                pending = pending,
+                winRatePercent = if (decisive > 0) wins * 100.0 / decisive else null,
+                recentRows = recent,
+                strategyRows = strategyRows,
+                pairRows = pairRows,
+                performancePoints = performancePoints,
+                activePair = activePair(context.applicationContext),
+                trainedExamples = trainer.trainedExamples,
+                adaptiveWeightsActive = trainer.isAdaptive
+            )
+        } finally {
+            helper.close()
+        }
+    }
+
+    private fun candleKey(closes: List<Double>): String {
+        val suffix = closes.takeLast(4).joinToString(",") {
+            String.format(Locale.US, "%.2f", it)
+        }
+        return closes.size.toString() + ":" + suffix
+    }
+
+    private class JournalDb(context: Context) :
+        SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE $TABLE (" +
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT," +
+                    "source_key TEXT NOT NULL UNIQUE," +
+                    "pair TEXT NOT NULL DEFAULT 'غير محدد'," +
+                    "entry_key TEXT NOT NULL," +
+                    "target_interval INTEGER NOT NULL," +
+                    "expires_at INTEGER NOT NULL," +
+                    "created_at INTEGER NOT NULL," +
+                    "direction TEXT NOT NULL," +
+                    "strength INTEGER NOT NULL," +
+                    "strategy_name TEXT NOT NULL DEFAULT 'غير محددة'," +
+                    "entry_value REAL NOT NULL," +
+                    "trend_feature REAL NOT NULL DEFAULT 0," +
+                    "momentum_feature REAL NOT NULL DEFAULT 0," +
+                    "price_feature REAL NOT NULL DEFAULT 0," +
+                    "secondary_feature REAL NOT NULL DEFAULT 0," +
+                    "status TEXT NOT NULL," +
+                    "outcome TEXT," +
+                    "exit_value REAL," +
+                    "resolved_at INTEGER)"
+            )
+            db.execSQL("CREATE INDEX idx_paper_status ON $TABLE(status)")
+            db.execSQL("CREATE INDEX idx_paper_interval ON $TABLE(target_interval)")
+        }
+
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) {
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN strategy_name TEXT NOT NULL DEFAULT 'غير محددة'")
+            }
+            if (oldVersion < 3) {
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN entry_key TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN target_interval INTEGER NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN trend_feature REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN momentum_feature REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN price_feature REAL NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN secondary_feature REAL NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE $TABLE SET entry_key=source_key WHERE entry_key=''")
+                // Old 2.x timestamps used wall-clock epoch milliseconds, while
+                // 3.x expiry is based on a monotonic session clock. They cannot be
+                // compared safely, so old pending rows are excluded from metrics/training.
+                db.execSQL("UPDATE $TABLE SET status='STALE' WHERE status='PENDING' AND expires_at=0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_paper_interval ON $TABLE(target_interval)")
+            }
+            if (oldVersion < 4) {
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN pair TEXT NOT NULL DEFAULT 'غير محدد'")
+            }
+        }
+    }
+}

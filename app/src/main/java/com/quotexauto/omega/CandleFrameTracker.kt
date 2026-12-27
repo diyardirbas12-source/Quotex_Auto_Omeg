@@ -1,0 +1,103 @@
+package com.quotexauto.omega
+
+import kotlin.math.abs
+import kotlin.math.max
+
+data class CandleTrackingResult(
+    val candles: List<VisualCandle>,
+    val matched: Int,
+    val newTracks: Int,
+    val activeTracks: Int
+)
+
+/**
+ * Associates detections between consecutive frames. Matching uses normalized
+ * horizontal position and OHLC shape so ordinary zoom changes do not immediately
+ * discard candle identity. IDs are session-local and never affect price signals.
+ */
+class CandleFrameTracker {
+    private data class Track(
+        val id: Long,
+        val xFraction: Double,
+        val open: Double,
+        val high: Double,
+        val low: Double,
+        val close: Double,
+        val bullish: Boolean,
+        val misses: Int
+    )
+
+    private var nextId = 1L
+    private var previous = emptyList<Track>()
+
+    @Synchronized
+    fun update(candles: List<VisualCandle>): CandleTrackingResult {
+        if (candles.isEmpty()) {
+            previous = previous.map { it.copy(misses = it.misses + 1) }.filter { it.misses <= 2 }
+            return CandleTrackingResult(emptyList(), 0, 0, previous.size)
+        }
+        val minX = candles.minOf { it.x }
+        val maxX = candles.maxOf { it.x }
+        val span = (maxX - minX).coerceAtLeast(1).toDouble()
+        val minPrice = candles.minOf { it.low }
+        val maxPrice = candles.maxOf { it.high }
+        val priceSpan = (maxPrice - minPrice).coerceAtLeast(0.05)
+        val used = BooleanArray(previous.size)
+        var matched = 0
+        var created = 0
+
+        val updatedTracks = ArrayList<Track>(candles.size)
+        val trackedCandles = candles.map { candle ->
+            val fraction = (candle.x - minX) / span
+            val normalizedOpen = (candle.open - minPrice) / priceSpan
+            val normalizedHigh = (candle.high - minPrice) / priceSpan
+            val normalizedLow = (candle.low - minPrice) / priceSpan
+            val normalizedClose = (candle.close - minPrice) / priceSpan
+            var bestIndex = -1
+            var bestCost = Double.MAX_VALUE
+            previous.forEachIndexed { index, old ->
+                if (used[index] || old.misses > 1) return@forEachIndexed
+                val xCost = abs(fraction - old.xFraction)
+                // Normalize price geometry per frame so vertical zoom/pan does not
+                // invalidate identities solely because the visible scale changed.
+                val priceCost = (
+                    abs(normalizedClose - old.close) +
+                        abs(normalizedOpen - old.open) * 0.35 +
+                        abs(normalizedHigh - old.high) * 0.25 +
+                        abs(normalizedLow - old.low) * 0.25
+                    )
+                val directionPenalty = if (candle.bullish == old.bullish) 0.0 else 0.10
+                val cost = xCost * 1.65 + priceCost * 1.75 + directionPenalty
+                if (xCost <= 0.30 && cost < bestCost) {
+                    bestCost = cost
+                    bestIndex = index
+                }
+            }
+
+            val id = if (bestIndex >= 0 && bestCost <= 0.62) {
+                used[bestIndex] = true
+                matched++
+                previous[bestIndex].id
+            } else {
+                created++
+                nextId++
+                nextId - 1L
+            }
+            updatedTracks.add(
+                Track(id, fraction, normalizedOpen, normalizedHigh, normalizedLow, normalizedClose, candle.bullish, 0)
+            )
+            candle.copy(trackId = id)
+        }
+        val missed = previous.filterIndexed { index, _ -> !used[index] }
+            .map { it.copy(misses = it.misses + 1) }
+            .filter { it.misses <= 2 }
+        previous = (updatedTracks + missed).takeLast(180)
+        return CandleTrackingResult(trackedCandles, matched, created, updatedTracks.size)
+    }
+
+    @Synchronized
+    fun reset() {
+        previous = emptyList()
+        nextId = 1L
+    }
+}
