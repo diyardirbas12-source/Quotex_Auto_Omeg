@@ -3,6 +3,8 @@ package com.quotexauto.omega
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,6 +39,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.lifecycle.lifecycleScope
 import java.util.Locale
 
 class AdvancedStatsActivity : ComponentActivity() {
@@ -47,8 +53,49 @@ class AdvancedStatsActivity : ComponentActivity() {
             var vision by remember { mutableStateOf(VisionStateStore.read(this@AdvancedStatsActivity)) }
             var pairInput by remember { mutableStateOf(PaperSignalJournal.activePair(this@AdvancedStatsActivity).takeUnless { it == "غير محدد" } ?: "") }
             var message by remember { mutableStateOf("كل إشارة جديدة ستُسجل تحت الزوج المختار هنا.") }
+            var importedHistory by remember { mutableStateOf<OhlcHistory?>(null) }
+            var importedBacktest by remember { mutableStateOf<HistoricalBacktestResult?>(null) }
+            var historyMessage by remember { mutableStateOf("استورد CSV يحتوي على Time,Open,High,Low,Close لتشغيل اختبار حتى 5,000 شمعة.") }
+
+            val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) {
+                    lifecycleScope.launch {
+                        historyMessage = "جارٍ قراءة ملف OHLC والتحقق من الطوابع الزمنية..." 
+                        try {
+                            val rawCsv = withContext(Dispatchers.IO) {
+                                contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                                    ?: throw IllegalArgumentException("تعذّر فتح ملف CSV.")
+                            }
+                            val selectedAsset = pairInput.ifBlank {
+                                PaperSignalJournal.activePair(this@AdvancedStatsActivity)
+                            }
+                            require(selectedAsset != "غير محدد") { "أدخل اسم الزوج واحفظه أولاً، ثم استورد ملفه." }
+                            val parsed = withContext(Dispatchers.Default) {
+                                OhlcCsvImporter.parse(rawCsv, selectedAsset, "M1")
+                            }
+                            withContext(Dispatchers.IO) { OhlcHistoryStore.save(this@AdvancedStatsActivity, rawCsv, parsed) }
+                            val tested = withContext(Dispatchers.Default) {
+                                HistoricalBacktester.evaluateImported(parsed)
+                            }
+                            importedHistory = parsed
+                            importedBacktest = tested
+                            historyMessage = "تم استيراد " + parsed.bars.size + " شمعة للزوج " + parsed.asset + "، وانتهى اختبار Walk-Forward."
+                        } catch (error: Exception) {
+                            historyMessage = error.message ?: "فشل استيراد ملف OHLC."
+                        }
+                    }
+                }
+            }
 
             LaunchedEffect(Unit) {
+                val savedHistory = withContext(Dispatchers.IO) { OhlcHistoryStore.load(this@AdvancedStatsActivity) }
+                if (savedHistory != null) {
+                    importedHistory = savedHistory
+                    importedBacktest = withContext(Dispatchers.Default) {
+                        HistoricalBacktester.evaluateImported(savedHistory)
+                    }
+                    historyMessage = "تم تحميل مجموعة OHLC المحلية المحفوظة للزوج " + savedHistory.asset + "."
+                }
                 while (true) {
                     journal = PaperSignalJournal.readSummary(this@AdvancedStatsActivity)
                     vision = VisionStateStore.read(this@AdvancedStatsActivity)
@@ -72,6 +119,38 @@ class AdvancedStatsActivity : ComponentActivity() {
                     ) {
                         Text("Q-LENS 4.0 • PERFORMANCE CENTER", color = accent, fontSize = 21.sp)
                         Text("إحصاءات محلية من سجل الإشارات الورقية المحسومة، وليست نتائج تنفيذ حقيقية لدى الوسيط.", color = Color.LightGray, fontSize = 11.sp)
+
+                        StatsCard("TRUSTED OHLC IMPORT • اختبار آلاف الشموع") {
+                            Button(
+                                onClick = { csvPicker.launch(arrayOf("text/*", "text/csv", "application/vnd.ms-excel")) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("IMPORT HISTORICAL OHLC CSV") }
+                            Text(historyMessage, color = Color.White, fontSize = 12.sp)
+                            importedHistory?.let { history ->
+                                MetricRow("الأصل", history.asset)
+                                MetricRow("الإطار", history.timeframe)
+                                MetricRow("عدد الشموع الصالحة", history.bars.size.toString())
+                                importedBacktest?.let { result ->
+                                    MetricRow("نمط التحقق", "Expanding Walk-Forward")
+                                    MetricRow("عدد الطيات الزمنية", result.folds.toString())
+                                    MetricRow("شموع الاختبار خارج العينة", result.holdoutSamples.toString())
+                                    MetricRow("التنبؤات الصادرة", result.predictions.toString())
+                                    MetricRow("الدقة الاتجاهية", result.accuracyPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—")
+                                    MetricRow("التغطية", result.coveragePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—")
+                                    MetricRow("صحيحة / خاطئة / متعادلة / فائتة", result.wins.toString() + " / " + result.losses + " / " + result.draws + " / " + result.missed)
+                                }
+                            }
+                            Text("الملف يُقرأ محلياً فقط. تحقق من مصدره، والزوج، والإطار الزمني، والمنطقة الزمنية قبل الاعتماد على نتائجه. لا يوجد اتصال مباشر ببيانات Quotex.", color = Color(0xFFFFC56B), fontSize = 10.sp)
+                        }
+
+                        StatsCard("LIVE MARKET CONTEXT • حالة السوق الحالية") {
+                            MetricRow("حالة السوق", vision.marketRegime)
+                            MetricRow("نسبة التذبذب ATR", vision.volatilityRatio)
+                            MetricRow("منطقة الدعم", vision.supportLevel)
+                            MetricRow("منطقة المقاومة", vision.resistanceLevel)
+                            MetricRow("الاختراق الكاذب", vision.falseBreakout)
+                            Text("الأصوات المستقلة: " + vision.strategyConsensus, color = Color.LightGray, fontSize = 10.sp)
+                        }
 
                         StatsCard("PAIR LABEL • تسمية الزوج الحالي") {
                             Text("الزوج النشط الآن: " + journal.activePair, color = Color.White, fontSize = 15.sp)
