@@ -770,6 +770,8 @@ class ScreenAnalyzerService : Service() {
     private fun resetPredictionForMarketChange(reason: String) {
         consensusGate.reset()
         minuteLatch.reset()
+        missedOpportunityMinutes = 0
+        lastQualificationReason = "أُعيد بدء الانتقاء بسبب تغيير الزوج أو إطار الرسم."
         latchedDecision = IndicatorEngine.waitDecision(
             reason + "؛ تم إلغاء الإشارة السابقة حتى لا تنتقل بين أزواج أو أطر مختلفة.",
             0
