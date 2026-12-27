@@ -498,7 +498,8 @@ class ScreenAnalyzerService : Service() {
                     val confirmedCandidate = consensusGate.observe(consensusInput)
 
                     if (signalTimingGate.isFinalizationTime(now) &&
-                        qualification?.accepted == true && confirmedCandidate != null) {
+                        qualification?.accepted == true && confirmedCandidate != null &&
+                        confirmedCandidate.strengthScore >= StrongSignalGate.MIN_DIRECTION_SCORE) {
                         val locked = confirmedCandidate.copy(
                             reason = confirmedCandidate.reason +
                                 " • إعداد قوي اجتاز فحوص الاتجاه والزخم والسعر وجودة الرؤية، وثُبّت قبل الدخول بـ30–35 ثانية. " +
