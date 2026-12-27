@@ -1,21 +1,21 @@
 package com.quotexauto.omega
 
 /**
- * Time-window helper for the final seconds of each one-minute interval.
- * It collects independent frame reads during the final 30 seconds of the minute,
- * then finalizes once 5 seconds remain before the next device-clock minute.
- *
- * Uses device epoch time; it cannot verify Quotex server-clock synchronization.
+ * Selects a narrow pre-entry window. The service can collect candidates from
+ * leadMillis down to finalizationFloorMillis, then can publish only inside the
+ * finalization band. Device time is used; broker-server synchronization is not verified.
  */
 class CandleCloseSignalGate(
     private val intervalMillis: Long = 60_000L,
     private val leadMillis: Long = 30_000L,
-    private val finalizationMillis: Long = 5_000L
+    private val finalizationMillis: Long = 5_000L,
+    private val finalizationFloorMillis: Long = 1L
 ) {
     init {
         require(intervalMillis > 0L)
         require(leadMillis in 1 until intervalMillis)
         require(finalizationMillis in 1..leadMillis)
+        require(finalizationFloorMillis in 1..finalizationMillis)
     }
 
     fun intervalId(nowMillis: Long): Long =
@@ -24,13 +24,15 @@ class CandleCloseSignalGate(
     fun remainingMillis(nowMillis: Long): Long =
         intervalMillis - Math.floorMod(nowMillis, intervalMillis)
 
+    /** Candidate collection window, measured as time remaining to the entry minute. */
     fun isInPublishWindow(nowMillis: Long): Boolean =
-        remainingMillis(nowMillis) in 1..leadMillis
+        remainingMillis(nowMillis) in finalizationFloorMillis..leadMillis
 
+    /** Narrow band in which a qualified and repeatedly confirmed candidate may be locked. */
     fun isFinalizationTime(nowMillis: Long): Boolean =
-        remainingMillis(nowMillis) in 1..finalizationMillis
+        remainingMillis(nowMillis) in finalizationFloorMillis..finalizationMillis
 
     fun reset() {
-        // Stateless helper. Kept for the service lifecycle call sites.
+        // Stateless helper. Kept for service lifecycle call sites.
     }
 }
