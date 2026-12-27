@@ -14,7 +14,13 @@ data class StrategyResult(
     val trendFeature: Double = 0.0,
     val momentumFeature: Double = 0.0,
     val priceActionFeature: Double = 0.0,
-    val secondaryFeature: Double = 0.0
+    val secondaryFeature: Double = 0.0,
+    val marketRegime: String = "غير محدد",
+    val supportLevel: Double? = null,
+    val resistanceLevel: Double? = null,
+    val falseBreakout: String? = null,
+    val strategyConsensus: String = "غير متاح",
+    val volatilityRatio: Double = 1.0
 )
 
 /**
@@ -149,16 +155,25 @@ object StrategyEngine {
             "DOWN" -> -secondaryVote.strength
             else -> 0.0
         }
+        // Independent fourth strategy family: trend, momentum, breakout and
+        // support/resistance. The analytics receives only the closed prefix.
+        val marketContext = AdvancedMarketAnalytics.evaluate(candles)
+        val marketSigned = when (marketContext.fusedDirection) {
+            "UP" -> marketContext.fusedStrength
+            "DOWN" -> -marketContext.fusedStrength
+            else -> 0.0
+        }
         val safeWeights = if (StrategyWeightMath.areValid(weights) && weights.isAdaptive) {
             weights
         } else {
             StrategyWeights.DEFAULT
         }
-        val fusedCombined =
+        val coreCombined =
             safeWeights.trend * trendGroup +
             safeWeights.momentum * momentumGroup +
             safeWeights.priceAction * priceActionGroup +
             safeWeights.secondary * secondarySigned
+        val fusedCombined = (coreCombined * 0.86 + marketSigned * 0.14).coerceIn(-1.0, 1.0)
         val combined = fusedCombined
 
         val baseDirection = when {
@@ -174,6 +189,9 @@ object StrategyEngine {
             secondaryVote.direction != null &&
                 secondaryVote.strength >= 0.78 &&
                 abs(combined) < 0.16 -> secondaryVote.direction
+            marketContext.fusedDirection != null &&
+                marketContext.fusedStrength >= 0.82 &&
+                abs(combined) < 0.13 -> marketContext.fusedDirection
             fusedCombined > 0.015 -> "UP"
             fusedCombined < -0.015 -> "DOWN"
             else -> baseDirection
@@ -214,6 +232,12 @@ object StrategyEngine {
         } else if (secondaryVote.direction != null) {
             score -= (4.0 + secondaryVote.strength * 7.0).roundToInt()
         }
+        if (marketContext.fusedDirection == direction) {
+            score += (2.0 + marketContext.fusedStrength * 4.0).roundToInt()
+        } else if (marketContext.fusedDirection != null) {
+            score -= (3.0 + marketContext.fusedStrength * 5.0).roundToInt()
+        }
+        if (marketContext.falseBreakout != null) score -= 4
 
         // Risk penalties affect strength, not the existence of the directional read.
         if (compression) score -= 13
@@ -246,6 +270,8 @@ object StrategyEngine {
         if (!momentumAligned) warnings.add("الزخم غير متوافق بالكامل")
         if (!priceActionAligned) warnings.add("شمعة السعر الأخيرة لا تقدم تأكيدًا كافيًا")
         if (metrics.adx == null) warnings.add("ADX لم يكتمل بعد؛ استُخدم تقدير DI أولي")
+        if (marketContext.falseBreakout != null) warnings.add(marketContext.falseBreakout)
+        if (marketContext.regime.isNotBlank()) warnings.add("حالة السوق: " + marketContext.regime)
         if (closes.size < 20) warnings.add("العينة قصيرة جدًا؛ خُفضت درجة التأكيد")
         else if (closes.size < 34) warnings.add("عدد الشموع لا يكفي لتأكيد EMA34 وEMA50؛ خُفضت الدرجة")
         else if (closes.size < 50) warnings.add("EMA50 لم يكتمل؛ خُفضت الدرجة")
@@ -261,7 +287,9 @@ object StrategyEngine {
                 "اتفاق المجموعات $alignedGroups/3، ADX=$adxText، RSI=${rsiNow.roundToInt()}، " +
                 "DI+=${metrics.plusDi.roundToInt()} / DI-=${metrics.minusDi.roundToInt()}؛ " +
                 secondaryVoteText(secondaryVote, direction) + "؛ " +
-                "التوافق الفني $score/100 وليس احتمال ربح. $warningText"
+                "التوافق الفني $score/100 وليس احتمال ربح. " +
+                "توافق الاستراتيجيات المستقلة: " + marketContext.voteSummary + "؛ " +
+                "نسبة ATR القصير/المرجعي=" + String.format(java.util.Locale.US, "%.2f", marketContext.volatilityRatio) + "؛ " + warningText
 
         val trainingText = if (safeWeights.isAdaptive) {
             " • معايرة تلقائية نشطة بعد ${safeWeights.trainedExamples} نتيجة ورقية محسومة"
@@ -273,7 +301,13 @@ object StrategyEngine {
             trendFeature = trendGroup,
             momentumFeature = momentumGroup,
             priceActionFeature = priceActionGroup,
-            secondaryFeature = secondarySigned
+            secondaryFeature = secondarySigned,
+            marketRegime = marketContext.regime,
+            supportLevel = marketContext.support?.price,
+            resistanceLevel = marketContext.resistance?.price,
+            falseBreakout = marketContext.falseBreakout,
+            strategyConsensus = marketContext.voteSummary,
+            volatilityRatio = marketContext.volatilityRatio
         )
     }
 
