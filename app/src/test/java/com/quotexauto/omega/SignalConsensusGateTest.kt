@@ -99,6 +99,28 @@ class SignalConsensusGateTest {
         assertTrue(fallback!!.reason.contains("أغلبية UP"))
     }
 
+    @Test
+    fun liveSelectiveConfigurationRequiresFiveOfSevenReadsAtScore86() {
+        val gate = SignalConsensusGate(windowSize = 7, requiredMatches = 5, minimumScore = 86)
+        repeat(4) { index ->
+            assertNull(gate.observe(decision("UP", 90)))
+        }
+        val confirmed = gate.observe(decision("UP", 90))
+        assertNotNull(confirmed)
+        assertEquals("UP", confirmed?.signal)
+    }
+
+    @Test
+    fun liveSelectiveConfigurationRejectsFourOfSevenAndSubThresholdScores() {
+        val gate = SignalConsensusGate(windowSize = 7, requiredMatches = 5, minimumScore = 86)
+        repeat(4) { gate.observe(decision("UP", 90)) }
+        repeat(3) { gate.observe(decision("SCAN", 0)) }
+        assertNull(gate.bestAvailable(minimumMatches = 5))
+        gate.reset()
+        repeat(7) { gate.observe(decision("UP", 85)) }
+        assertNull(gate.bestAvailable(minimumMatches = 5))
+    }
+
     private fun decision(signal: String, score: Int) = IndicatorDecision(
         signal = signal,
         rsi = 60.0,
