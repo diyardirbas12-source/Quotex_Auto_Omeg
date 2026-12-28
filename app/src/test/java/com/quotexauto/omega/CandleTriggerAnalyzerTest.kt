@@ -60,7 +60,7 @@ class CandleTriggerAnalyzerTest {
             "UP", M1AdvancedStrategyMatrix.Regime.RANGE
         )
         val inMiddle = CandleTriggerAnalyzer.evaluate(
-            history, candle(50, 50.00, 50.10, 49.76, 50.07),
+            history, candle(50, 50.00, 50.10, 49.98, 50.07),
             "UP", M1AdvancedStrategyMatrix.Regime.RANGE
         )
         assertTrue(atSupport.accepted)
