@@ -132,7 +132,6 @@ class MainActivity : ComponentActivity() {
                                 )
                                 Text("حالة السوق: " + snapshot.marketRegime + " | ATR ratio: " + snapshot.volatilityRatio, color = Color.White, fontSize = 12.sp)
                                 Text("نطاق الدعم: " + snapshot.supportZone + " | نطاق المقاومة: " + snapshot.resistanceZone, color = Color.White, fontSize = 11.sp)
-                                Text("كشف الاختراق الكاذب: " + snapshot.falseBreakout, color = Color(0xFFFFC56B), fontSize = 11.sp)
                                 Text("محرك القرار: " + snapshot.strategyConsensus, color = Color.LightGray, fontSize = 10.sp)
                                 Text(snapshot.reason, color = Color.White, fontSize = 12.sp)
                                 Text(snapshot.status, color = Color(0xFFB8C6D8), fontSize = 11.sp)
@@ -234,7 +233,7 @@ class MainActivity : ComponentActivity() {
                                 Text("نسبة النجاح بين الصفقات المحسومة غير المتعادلة: " + winRate, color = Color.White, fontSize = 13.sp)
                                 Text("أداء الاستراتيجية النشطة:", color = accent, fontSize = 11.sp)
                                 if (paper.strategyRows.isEmpty()) {
-                                    Text("لا توجد نتائج محسومة كافية للاستراتيجية المدمجة بعد.", color = Color.LightGray, fontSize = 11.sp)
+                                    Text("لا توجد نتائج ورقية محسومة كافية للاستراتيجية الحالية بعد.", color = Color.LightGray, fontSize = 11.sp)
                                 } else {
                                     paper.strategyRows.forEach { row ->
                                         Text(row, color = Color.White, fontSize = 11.sp)
@@ -242,7 +241,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Text("آخر السجلات:", color = accent, fontSize = 11.sp)
                                 if (paper.recentRows.isEmpty()) {
-                                    Text("لا توجد إشارات UP/DOWN مسجلة بعد. يبدأ التسجيل عند ظهور إشارة مطابقة للقواعد.", color = Color.LightGray, fontSize = 11.sp)
+                                    Text("لا توجد إشارات مسجلة لهذه الاستراتيجية بعد.", color = Color.LightGray, fontSize = 11.sp)
                                 } else {
                                     paper.recentRows.forEach { row ->
                                         Text(row, color = Color.LightGray, fontSize = 11.sp)
