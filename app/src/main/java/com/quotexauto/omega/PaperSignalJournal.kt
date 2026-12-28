@@ -198,6 +198,152 @@ object PaperSignalJournal {
     }
 
 
+    @Synchronized
+    fun readSummary(context: Context): PaperJournalSummary {
+        val app = context.applicationContext
+        val helper = JournalDb(app)
+        val db = helper.readableDatabase
+        try {
+            var total = 0
+            var resolved = 0
+            var wins = 0
+            var losses = 0
+            var draws = 0
+            var pending = 0
+
+            db.rawQuery(
+                "SELECT COUNT(*), " +
+                    "SUM(CASE WHEN status='RESOLVED' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN status='PENDING' THEN 1 ELSE 0 END) " +
+                    "FROM $TABLE WHERE strategy_name=?",
+                arrayOf(ACTIVE_STRATEGY_NAME)
+            ).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    total = cursor.getInt(0)
+                    resolved = cursor.getInt(1)
+                    wins = cursor.getInt(2)
+                    losses = cursor.getInt(3)
+                    draws = cursor.getInt(4)
+                    pending = cursor.getInt(5)
+                }
+            }
+
+            val recent = mutableListOf<String>()
+            db.rawQuery(
+                "SELECT pair, direction, strength, status, outcome, created_at, strategy_name " +
+                    "FROM $TABLE WHERE strategy_name=? ORDER BY id DESC LIMIT 8",
+                arrayOf(ACTIVE_STRATEGY_NAME)
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val pair = cursor.getString(0) ?: "غير محدد"
+                    val direction = cursor.getString(1) ?: "SCAN"
+                    val strength = cursor.getInt(2)
+                    val status = cursor.getString(3) ?: ""
+                    val outcome = cursor.getString(4) ?: "قيد الانتظار"
+                    val time = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+                        .format(java.util.Date(cursor.getLong(5)))
+                    val strategy = cursor.getString(6) ?: ACTIVE_STRATEGY_NAME
+                    val label = when {
+                        status == "PENDING" -> "معلّقة"
+                        outcome == "WIN" -> "نجاح"
+                        outcome == "LOSS" -> "خسارة"
+                        else -> "تعادل"
+                    }
+                    recent.add("$time · $pair · $direction · $strategy · قوة $strength/100 · $label")
+                }
+            }
+
+            val strategyRows = mutableListOf<String>()
+            db.rawQuery(
+                "SELECT strategy_name, COUNT(*), " +
+                    "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
+                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name=? " +
+                    "GROUP BY strategy_name ORDER BY strategy_name",
+                arrayOf(ACTIVE_STRATEGY_NAME)
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(0) ?: ACTIVE_STRATEGY_NAME
+                    val count = cursor.getInt(1)
+                    val strategyWins = cursor.getInt(2)
+                    val strategyLosses = cursor.getInt(3)
+                    val strategyDraws = cursor.getInt(4)
+                    val decisive = strategyWins + strategyLosses
+                    val rate = if (decisive > 0) {
+                        String.format(Locale.US, "%.1f%%", strategyWins * 100.0 / decisive)
+                    } else "—"
+                    strategyRows.add(
+                        "$name: $count محكومة · نجاح $strategyWins · خسارة $strategyLosses · تعادل $strategyDraws · $rate"
+                    )
+                }
+            }
+
+            val pairRows = mutableListOf<String>()
+            db.rawQuery(
+                "SELECT pair, COUNT(*), " +
+                    "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
+                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name=? " +
+                    "GROUP BY pair ORDER BY pair",
+                arrayOf(ACTIVE_STRATEGY_NAME)
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val pair = cursor.getString(0) ?: "غير محدد"
+                    val count = cursor.getInt(1)
+                    val pairWins = cursor.getInt(2)
+                    val pairLosses = cursor.getInt(3)
+                    val pairDraws = cursor.getInt(4)
+                    val decisive = pairWins + pairLosses
+                    val rate = if (decisive > 0) {
+                        String.format(Locale.US, "%.1f%%", pairWins * 100.0 / decisive)
+                    } else "—"
+                    pairRows.add(
+                        "$pair: $count محكومة · نجاح $pairWins · إشارات خاطئة $pairLosses · تعادل $pairDraws · $rate"
+                    )
+                }
+            }
+
+            val performancePoints = mutableListOf<Float>()
+            db.rawQuery(
+                "SELECT outcome FROM (SELECT id, outcome FROM $TABLE " +
+                    "WHERE status='RESOLVED' AND outcome IN ('WIN','LOSS') AND strategy_name=? " +
+                    "ORDER BY id DESC LIMIT 40) ORDER BY id ASC",
+                arrayOf(ACTIVE_STRATEGY_NAME)
+            ).use { cursor ->
+                var cumulative = 0f
+                while (cursor.moveToNext()) {
+                    cumulative += if (cursor.getString(0) == "WIN") 1f else -1f
+                    performancePoints.add(cumulative)
+                }
+            }
+
+            val decisive = wins + losses
+            return PaperJournalSummary(
+                total = total,
+                resolved = resolved,
+                wins = wins,
+                losses = losses,
+                draws = draws,
+                pending = pending,
+                winRatePercent = if (decisive > 0) wins * 100.0 / decisive else null,
+                recentRows = recent,
+                strategyRows = strategyRows,
+                pairRows = pairRows,
+                performancePoints = performancePoints,
+                activePair = activePair(app),
+                trainedExamples = 0,
+                adaptiveWeightsActive = false
+            )
+        } finally {
+            helper.close()
+        }
+    }
+
     private fun candleKey(closes: List<Double>): String {
         val suffix = closes.takeLast(4).joinToString(",") {
             String.format(Locale.US, "%.2f", it)
