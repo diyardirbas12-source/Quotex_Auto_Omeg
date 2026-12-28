@@ -5,72 +5,77 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TwoStrategySelectorTest {
-    @Test
-    fun alignedStrategyIsSelectedEvenWhenOtherStrategyConflictsWithM4() {
-        val alligator = decision("UP", 88, M1AlligatorStrategy.STRATEGY_NAME)
-        val donchian = decision("DOWN", 94, DonchianContinuation.NAME)
-
-        val selected = TwoStrategySelector.select(alligator, donchian, m4("UP", 80))
-
-        assertEquals("UP", selected.signal)
-        assertEquals(M1AlligatorStrategy.STRATEGY_NAME, selected.strategyName)
-        assertTrue(selected.strengthScore >= M1AlligatorStrategy.MIN_SCORE)
-    }
-
-    @Test
-    fun noSignalIsSelectedWhenNoStrategyAgreesWithM4() {
-        val alligator = decision("DOWN", 90, M1AlligatorStrategy.STRATEGY_NAME)
-        val donchian = decision("SCAN", 0, DonchianContinuation.NAME)
-
-        val selected = TwoStrategySelector.select(alligator, donchian, m4("UP", 80))
-
-        assertEquals("SCAN", selected.signal)
-    }
-
-    @Test
-    fun strongestOfAlignedStrategiesIsSelected() {
-        val alligator = decision("UP", 84, M1AlligatorStrategy.STRATEGY_NAME)
-        val donchian = decision("UP", 91, DonchianContinuation.NAME)
-
-        val selected = TwoStrategySelector.select(alligator, donchian, m4("UP", 80))
-
-        assertEquals("UP", selected.signal)
-        assertEquals(DonchianContinuation.NAME, selected.strategyName)
-        assertEquals(91, selected.strengthScore)
-    }
-
-    @Test
-    fun weakM4ContextBlocksDirectionalSignals() {
-        val alligator = decision("UP", 97, M1AlligatorStrategy.STRATEGY_NAME)
-        val donchian = decision("UP", 90, DonchianContinuation.NAME)
-
-        val selected = TwoStrategySelector.select(
-            alligator, donchian, m4("UP", FourMinuteTrendEntryEngine.MIN_CONTEXT_SCORE - 1)
+    private fun candidate(direction: String, score: Int, name: String) =
+        M1AlligatorStrategy.waitDecision("test candidate", 50).copy(
+            signal = direction,
+            strengthScore = score,
+            strategyName = name
         )
 
-        assertEquals("SCAN", selected.signal)
+    private fun m4(direction: String, score: Int = 76) =
+        M1AlligatorStrategy.waitDecision("test M4", 24).copy(
+            signal = direction,
+            strengthScore = score,
+            overallTrend = "M4 $direction",
+            marketRegime = "M4 directional"
+        )
+
+    @Test
+    fun strongOpposingStrategiesVetoInsteadOfChoosingTheHighestScore() {
+        val result = TwoStrategySelector.select(
+            a = candidate("UP", 90, "Alligator"),
+            b = candidate("DOWN", 96, "Donchian"),
+            m4 = m4("UP")
+        )
+        assertEquals("SCAN", result.signal)
+        assertTrue(result.reason.contains("تعارض"))
+        assertTrue(result.strategyConsensus.contains("Alligator"))
+        assertTrue(result.strategyConsensus.contains("Donchian"))
     }
 
-    private fun decision(signal: String, score: Int, strategy: String) = IndicatorDecision(
-        signal = signal,
-        rsi = null,
-        emaTrend = "غير محسوم",
-        macdTrend = "غير محسوم",
-        reason = "test",
-        closedCandles = 50,
-        strengthScore = score,
-        strategyName = strategy
-    )
+    @Test
+    fun strongM1CandidateOpposingM4IsRejected() {
+        val result = TwoStrategySelector.select(
+            a = candidate("UP", 94, "Alligator"),
+            b = candidate("SCAN", 0, "Donchian"),
+            m4 = m4("DOWN")
+        )
+        assertEquals("SCAN", result.signal)
+        assertTrue(result.reason.contains("M4"))
+    }
 
-    private fun m4(signal: String, score: Int) = IndicatorDecision(
-        signal = signal,
-        rsi = null,
-        emaTrend = "غير محسوم",
-        macdTrend = "غير محسوم",
-        reason = "test M4",
-        closedCandles = 20,
-        strengthScore = score,
-        overallTrend = "test M4",
-        marketRegime = "test"
-    )
+    @Test
+    fun strongestCandidateIsSelectedWhenEveryStrongCandidateAgreesWithM4() {
+        val result = TwoStrategySelector.select(
+            a = candidate("UP", 86, "Alligator"),
+            b = candidate("UP", 93, "Donchian"),
+            m4 = m4("UP")
+        )
+        assertEquals("UP", result.signal)
+        assertEquals(93, result.strengthScore)
+        assertEquals("Donchian", result.strategyName)
+        assertTrue(result.strategyConsensus.contains("لا يوجد مرشح قوي معاكس"))
+    }
+
+    @Test
+    fun weakOppositeCandidateDoesNotVetoAQualifiedCandidate() {
+        val result = TwoStrategySelector.select(
+            a = candidate("UP", 92, "Alligator"),
+            b = candidate("DOWN", 79, "Donchian"),
+            m4 = m4("UP")
+        )
+        assertEquals("UP", result.signal)
+        assertEquals("Alligator", result.strategyName)
+    }
+
+    @Test
+    fun refusesSignalWhenM4ContextIsNotStrongEnough() {
+        val result = TwoStrategySelector.select(
+            a = candidate("UP", 99, "Alligator"),
+            b = candidate("UP", 98, "Donchian"),
+            m4 = m4("UP", 60)
+        )
+        assertEquals("SCAN", result.signal)
+        assertTrue(result.reason.contains("غير حاسم"))
+    }
 }
