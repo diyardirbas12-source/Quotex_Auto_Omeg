@@ -400,6 +400,11 @@ class ScreenAnalyzerService : Service() {
                             visionResult.closedCandles.size
                         )
                     }
+                    val breakout = DonchianContinuation.evaluate(
+                        visionResult.closedCandles, liveFormingCandle, baseDecision,
+                        OnlineStrategyTrainer.weightsForPrediction(this@ScreenAnalyzerService, activePair + "|Donchian")
+                    )
+                    val chosen = TwoStrategySelector.select(alligator, breakout, m4Context)
                     when {
                         mappedHistory == null || m4Context == null ->
                             M1AlligatorStrategy.waitDecision(
@@ -417,32 +422,8 @@ class ScreenAnalyzerService : Service() {
                                 strategyConsensus = "Alligator فقط؛ مرشح M4 غير مستوفٍ: " +
                                     m4Context.signal + " " + m4Context.strengthScore + "/100."
                             )
-                        liveFormingCandle == null -> alligator
-                        alligator.signal !in setOf("UP", "DOWN") ->
-                            alligator.copy(
-                                overallTrend = m4Context.overallTrend,
-                                marketRegime = m4Context.marketRegime,
-                                strategyConsensus = "Alligator فقط؛ سياق M4=" + m4Context.signal +
-                                    " " + m4Context.strengthScore + "/100؛ " + alligator.reason
-                            )
-                        alligator.signal != m4Context.signal ->
-                            M1AlligatorStrategy.waitDecision(
-                                "تعارض الاتجاه: Alligator M1=" + alligator.signal +
-                                    " بينما سياق M4=" + m4Context.signal +
-                                    ". تم حجب الدخول بدلاً من فرض اتجاه."
-                            ).copy(
-                                overallTrend = m4Context.overallTrend,
-                                marketRegime = "تعارض M1/M4",
-                                strategyConsensus = "محرك الدخول الوحيد Alligator؛ M4 مرشح اتجاه فقط."
-                            )
-                        else -> alligator.copy(
-                            overallTrend = m4Context.overallTrend + " | Alligator M1",
-                            instantTrend = alligator.instantTrend + " | M4 مؤيد",
-                            marketRegime = m4Context.marketRegime,
-                            strategyConsensus = "استراتيجية واحدة فقط: Alligator Trend Continuation؛ " +
-                                "سياق M4 يؤيد " + m4Context.signal + " (" + m4Context.strengthScore +
-                                "/100)؛ نتائج التعلم لهذا الزوج=" + learnedWeights.trainedExamples + "."
-                        )
+                        else -> chosen
+
                     }
                 } else if (activeTimeframe == "M1") {
                     M1AlligatorStrategy.waitDecision(

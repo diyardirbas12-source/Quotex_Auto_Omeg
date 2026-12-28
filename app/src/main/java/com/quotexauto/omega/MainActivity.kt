@@ -108,9 +108,9 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 16.0  |  ALLIGATOR M1", color = accent, fontSize = 23.sp)
+                        Text("Q-LENS 17.0  |  TWO STRATEGIES", color = accent, fontSize = 23.sp)
                         Text("ONE STRATEGY • 50 M1 CANDLES • M4 FILTER • 5-SECOND LEAD", color = Color.LightGray, fontSize = 10.sp)
-                        Text("يستخدم Alligator Trend Continuation وحده على 50 شمعة M1؛ سياق الأربع دقائق مرشح اتجاه، وتظهر الإشارة قبل الدخول بنحو خمس ثوانٍ.", color = Color.LightGray, fontSize = 10.sp)
+                        Text("يختار بين Alligator وDonchian حسب حالة السوق؛ سياق الأربع دقائق مرشح اتجاه، والإشارة قبل الدخول بنحو خمس ثوانٍ.", color = Color.LightGray, fontSize = 10.sp)
                         Text("يتبع الأصل المفتوح حالياً على مخطط Quotex؛ غيّر الأصل من المنصة لتطبيق الاستراتيجية نفسها عليه.", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("ALLIGATOR TREND CONTINUATION", color = accent, fontSize = 11.sp)
+                                Text("ALLIGATOR / DONCHIAN BREAKOUT", color = accent, fontSize = 11.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text(snapshot.signal, color = signalColor, fontSize = 34.sp)
                                     Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 26.sp)
@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
                                     fontSize = 12.sp
                                 )
                                 Text("حالة السوق: " + snapshot.marketRegime + " | ATR ratio: " + snapshot.volatilityRatio, color = Color.White, fontSize = 12.sp)
-                                Text("محرك الدخول الوحيد: Alligator SMMA(13/8/5) + AO(5/34) + RSI(14) + ATR", color = Color.White, fontSize = 11.sp)
+                                Text("Alligator لاستمرار الاتجاه؛ Donchian + ATR لاختراق النطاق.", color = Color.White, fontSize = 11.sp)
                                 Text("محرك القرار: " + snapshot.strategyConsensus, color = Color.LightGray, fontSize = 10.sp)
                                 Text(snapshot.reason, color = Color.White, fontSize = 12.sp)
                                 Text(snapshot.status, color = Color(0xFFB8C6D8), fontSize = 11.sp)
@@ -238,7 +238,7 @@ class MainActivity : ComponentActivity() {
                                         if (paper.adaptiveWeightsActive) "الأوزان التكيفية نشطة" else "التعلّم يجمع العينات؛ التفعيل بعد 25 نتيجة",
                                     color = accent, fontSize = 12.sp
                                 )
-                                Text("أداء الاستراتيجية الوحيدة: Alligator Trend Continuation", color = accent, fontSize = 11.sp)
+                                Text("أداء الاستراتيجيتين يظهر في السجل؛ أوزان التعلم مستقلة لكل زوج واستراتيجية.", color = accent, fontSize = 11.sp)
                                 if (paper.strategyRows.isEmpty()) {
                                     Text("لا توجد نتائج ورقية محسومة كافية للاستراتيجية الحالية بعد.", color = Color.LightGray, fontSize = 11.sp)
                                 } else {
@@ -255,7 +255,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 Text(
-                                    "اختبار ورقي محلي: تُحدّث أوزان Alligator بعد انتهاء الدقيقة وحسم النتيجة من الرسم. هذا ليس تسوية Quotex رسمية؛ تغيّر مقياس الرسم قد يؤثر على النتيجة. لا ينفذ التطبيق صفقات.",
+                                    "اختبار ورقي محلي: تُحدّث أوزان الاستراتيجية المختارة بعد انتهاء الدقيقة وحسم النتيجة من الرسم. هذا ليس تسوية Quotex رسمية؛ تغيّر مقياس الرسم قد يؤثر على النتيجة. لا ينفذ التطبيق صفقات.",
                                     color = Color(0xFFFFC56B),
                                     fontSize = 10.sp
                                 )

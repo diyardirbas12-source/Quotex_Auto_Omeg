@@ -96,7 +96,8 @@ object PaperSignalJournal {
         val secondary: Double,
         val pair: String,
         val mlFeatures: String,
-        val mlProbabilityUp: Double
+        val mlProbabilityUp: Double,
+        val strategy: String
     )
 
     @Synchronized
@@ -125,9 +126,9 @@ object PaperSignalJournal {
             val pending = db.rawQuery(
                 "SELECT id, direction, entry_value, entry_key, expires_at, " +
                     "trend_feature, momentum_feature, price_feature, secondary_feature, " +
-                    "pair, ml_features, ml_probability_up FROM $TABLE " +
-                    "WHERE status='PENDING' AND pair=? AND strategy_name=?",
-                arrayOf(selectedPair, ACTIVE_STRATEGY_NAME)
+                    "pair, ml_features, ml_probability_up, strategy_name FROM $TABLE " +
+                    "WHERE status='PENDING' AND pair=? AND strategy_name IN (?,?)",
+                arrayOf(selectedPair, ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME)
             )
             val records = mutableListOf<PendingRecord>()
             pending.use {
@@ -145,7 +146,8 @@ object PaperSignalJournal {
                             secondary = it.getDouble(8),
                             pair = it.getString(9) ?: selectedPair,
                             mlFeatures = it.getString(10) ?: "",
-                            mlProbabilityUp = it.getDouble(11)
+                            mlProbabilityUp = it.getDouble(11),
+                            strategy = it.getString(12) ?: ACTIVE_STRATEGY_NAME
                         )
                     )
                 }
@@ -170,7 +172,7 @@ object PaperSignalJournal {
             }
 
             if (recordNewSignal &&
-                decision.strategyName == ACTIVE_STRATEGY_NAME &&
+                decision.strategyName in setOf(ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME) &&
                 (decision.signal == "UP" || decision.signal == "DOWN")) {
                 val target = if (targetIntervalId == Long.MIN_VALUE) now / 60_000L else targetIntervalId
                 val signalKey = "$key:$target"
@@ -211,7 +213,7 @@ object PaperSignalJournal {
                     secondary = record.secondary,
                     outcome = outcome,
                     predictedDirection = record.direction,
-                    pair = record.pair
+                    pair = if (record.strategy == DonchianContinuation.NAME) record.pair + "|Donchian" else record.pair
                 )
             }
         }
@@ -238,8 +240,8 @@ object PaperSignalJournal {
                     "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN status='PENDING' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE strategy_name=?",
-                arrayOf(ACTIVE_STRATEGY_NAME)
+                    "FROM $TABLE WHERE strategy_name IN (?,?)",
+                arrayOf(ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME)
             ).use { cursor ->
                 if (cursor.moveToFirst()) {
                     total = cursor.getInt(0)
@@ -254,8 +256,8 @@ object PaperSignalJournal {
             val recent = mutableListOf<String>()
             db.rawQuery(
                 "SELECT pair, direction, strength, status, outcome, created_at, strategy_name " +
-                    "FROM $TABLE WHERE strategy_name=? ORDER BY id DESC LIMIT 8",
-                arrayOf(ACTIVE_STRATEGY_NAME)
+                    "FROM $TABLE WHERE strategy_name IN (?,?) ORDER BY id DESC LIMIT 8",
+                arrayOf(ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME)
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val pair = cursor.getString(0) ?: "غير محدد"
@@ -282,9 +284,9 @@ object PaperSignalJournal {
                     "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name=? " +
+                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name IN (?,?) " +
                     "GROUP BY strategy_name ORDER BY strategy_name",
-                arrayOf(ACTIVE_STRATEGY_NAME)
+                arrayOf(ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME)
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val name = cursor.getString(0) ?: "Adaptive Strategy"
@@ -308,9 +310,9 @@ object PaperSignalJournal {
                     "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name=? " +
+                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name IN (?,?) " +
                     "GROUP BY pair ORDER BY pair",
-                arrayOf(ACTIVE_STRATEGY_NAME)
+                arrayOf(ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME)
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val pair = cursor.getString(0) ?: "غير محدد"
@@ -331,9 +333,9 @@ object PaperSignalJournal {
             val performancePoints = mutableListOf<Float>()
             db.rawQuery(
                 "SELECT outcome FROM (SELECT id, outcome FROM $TABLE " +
-                    "WHERE status='RESOLVED' AND outcome IN ('WIN','LOSS') AND strategy_name=? " +
+                    "WHERE status='RESOLVED' AND outcome IN ('WIN','LOSS') AND strategy_name IN (?,?) " +
                     "ORDER BY id DESC LIMIT 40) ORDER BY id ASC",
-                arrayOf(ACTIVE_STRATEGY_NAME)
+                arrayOf(ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME)
             ).use { cursor ->
                 var cumulative = 0f
                 while (cursor.moveToNext()) {
