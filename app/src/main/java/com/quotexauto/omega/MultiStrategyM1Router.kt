@@ -256,8 +256,6 @@ object MultiStrategyM1Router {
 
         // A separate market-structure veto prevents a strong-looking pattern
         // from being used during an explicitly detected false breakout.
-        val marketContext = AdvancedMarketAnalytics.evaluate(analysisBars)
-        val structure = MarketStructure.evaluate(analysisBars)
         val falseBreakout = marketContext.falseBreakout ?: structure.falseBreakout
         if (falseBreakout != null) {
             return waitDecision(
