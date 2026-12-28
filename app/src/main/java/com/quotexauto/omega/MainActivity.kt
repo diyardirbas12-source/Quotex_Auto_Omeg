@@ -108,21 +108,21 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 10.0  |  4M TREND + 1M ENTRY", color = accent, fontSize = 23.sp)
-                        Text("M4 TREND • SIMPLE M1 CONFIRMATION • 10-SECOND LOCK", color = Color.LightGray, fontSize = 10.sp)
+                        Text("Q-LENS 12.0  |  M5 TREND + M1 ENTRY", color = accent, fontSize = 23.sp)
+                        Text("EMA20/50 • SUPPORT/RESISTANCE • RSI/MACD/ATR • 10-SECOND LOCK", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
                             Column(
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("CURRENT ANALYSIS", color = accent, fontSize = 11.sp)
+                                Text("SINGLE STRATEGY ANALYSIS", color = accent, fontSize = 11.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text(snapshot.signal, color = signalColor, fontSize = 34.sp)
                                     Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 26.sp)
                                 }
                                 Text("الميل المرجح: " + snapshot.directionBias, color = Color.White, fontSize = 15.sp)
-                                Text("استراتيجيتان مدمجتان — الإشارة مقفلة: " + snapshot.strategyName, color = accent, fontSize = 13.sp)
+                                Text("الاستراتيجية الوحيدة — الإشارة المقفلة: " + snapshot.strategyName, color = accent, fontSize = 13.sp)
                                 Text("الرقم يقيس توافق الشروط فقط، وليس احتمال ربح.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                                 Text(
                                     "الشموع: " + snapshot.detectedCandles +
@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
                                 Text("حالة السوق: " + snapshot.marketRegime + " | ATR ratio: " + snapshot.volatilityRatio, color = Color.White, fontSize = 12.sp)
                                 Text("نطاق الدعم: " + snapshot.supportZone + " | نطاق المقاومة: " + snapshot.resistanceZone, color = Color.White, fontSize = 11.sp)
                                 Text("كشف الاختراق الكاذب: " + snapshot.falseBreakout, color = Color(0xFFFFC56B), fontSize = 11.sp)
-                                Text("تصويت الاستراتيجيات: " + snapshot.strategyConsensus, color = Color.LightGray, fontSize = 10.sp)
+                                Text("محرك القرار: " + snapshot.strategyConsensus, color = Color.LightGray, fontSize = 10.sp)
                                 Text(snapshot.reason, color = Color.White, fontSize = 12.sp)
                                 Text(snapshot.status, color = Color(0xFFB8C6D8), fontSize = 11.sp)
                             }
@@ -144,9 +144,9 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("TREND ANALYSIS", color = accent, fontSize = 11.sp)
-                                Text("الاتجاه اللحظي (آخر 5 شموع): " + snapshot.instantTrend, color = Color.White, fontSize = 14.sp)
-                                Text("الاتجاه العام (EMA21 مقابل EMA50): " + snapshot.overallTrend, color = Color.White, fontSize = 14.sp)
+                                Text("M5 TREND + M1 ENTRY", color = accent, fontSize = 11.sp)
+                                Text("تأكيد الرفض على M1: " + snapshot.instantTrend, color = Color.White, fontSize = 14.sp)
+                                Text("اتجاه M5 (EMA20 مقابل EMA50): " + snapshot.overallTrend, color = Color.White, fontSize = 14.sp)
                                 Text(snapshot.ema, color = Color.LightGray, fontSize = 12.sp)
                                 Text("RSI(14): " + snapshot.rsi, color = Color.White, fontSize = 14.sp)
                             }
@@ -157,7 +157,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("MACD — NUMERICAL VALUES", color = accent, fontSize = 11.sp)
+                                Text("M1 MOMENTUM — MACD(12,26,9)", color = accent, fontSize = 11.sp)
                                 Text("MACD line: " + snapshot.macdLine, color = Color.White, fontSize = 14.sp)
                                 Text("Signal line: " + snapshot.macdSignal, color = Color.White, fontSize = 14.sp)
                                 Text("Histogram (MACD − Signal): " + snapshot.macdHistogram, color = Color.White, fontSize = 14.sp)
@@ -204,76 +204,6 @@ class MainActivity : ComponentActivity() {
                                     fontSize = 12.sp
                                 )
                                 Text("عدد عينات قياس التأخر: " + snapshot.captureLatencySamples, color = Color.LightGray, fontSize = 11.sp)
-                            }
-                        }
-
-                        Card(colors = CardDefaults.cardColors(containerColor = panel)) {
-                            Column(
-                                Modifier.fillMaxWidth().padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                Text("HISTORICAL WALK-FORWARD — CHRONOLOGICAL HOLDOUT", color = accent, fontSize = 11.sp)
-                                Text("شموع الرسم المستخدمة: " + snapshot.historicalCandles, color = Color.White, fontSize = 13.sp)
-                                Text(
-                                    "عينة الاختبار الأخيرة: " + snapshot.holdoutSamples +
-                                        " | تنبؤات صادرة: " + snapshot.holdoutPredictions,
-                                    color = Color.LightGray,
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    "صحيحة: " + snapshot.holdoutWins +
-                                        " | خاطئة: " + snapshot.holdoutLosses +
-                                        " | تعادل: " + snapshot.holdoutDraws +
-                                        " | بلا إشارة: " + snapshot.holdoutMissed,
-                                    color = Color.White,
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    "الدقة داخل التنبؤات الحاسمة: " + snapshot.holdoutAccuracy +
-                                        " | تغطية العينة: " + snapshot.holdoutCoverage,
-                                    color = Color.White,
-                                    fontSize = 13.sp
-                                )
-                                Text(
-                                    if (snapshot.holdoutSamples >= HistoricalBacktestResult.MIN_HOLDOUT_SAMPLES)
-                                        "توجد عينة اختبار زمنية منفصلة من آخر 30% من الشموع المرئية."
-                                    else
-                                        "العينة المرئية قصيرة؛ يلزم مزيد من الشموع قبل عرض نتيجة اختبار مستقلة.",
-                                    color = Color(0xFFFFC56B),
-                                    fontSize = 11.sp
-                                )
-                                Text(
-                                    "الاختبار يستخدم بيانات مرئية نسبية ويعيد بناء القرار من الشموع السابقة فقط. لا يمثل بيانات OHLC رسمية ولا يضمن أداءً مستقبليًا.",
-                                    color = Color.LightGray,
-                                    fontSize = 10.sp
-                                )
-                            }
-                        }
-
-                        Card(colors = CardDefaults.cardColors(containerColor = panel)) {
-                            Column(
-                                Modifier.fillMaxWidth().padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                Text("AUTOMATIC ONLINE CALIBRATION", color = accent, fontSize = 11.sp)
-                                Text(
-                                    "نتائج ورقية ناضجة استخدمت للتدريب: " + snapshot.trainingExamples,
-                                    color = Color.White,
-                                    fontSize = 13.sp
-                                )
-                                Text(
-                                    if (snapshot.adaptiveWeightsActive)
-                                        "المعايرة التكيفية نشطة؛ الأوزان تتغير تدريجيًا من نتائج محسومة."
-                                    else
-                                        "الأوزان الأساسية ثابتة حتى جمع " + OnlineStrategyTrainer.MIN_ACTIVE_EXAMPLES + " نتيجة محسومة؛ الجاري: " + snapshot.trainingExamples,
-                                    color = if (snapshot.adaptiveWeightsActive) accent else Color(0xFFFFC56B),
-                                    fontSize = 11.sp
-                                )
-                                Text(
-                                    "لا تُستخدم نتائج غير مكتملة أو تعادلات في التدريب. لا يتعلم النظام من الشمعة المستهدفة قبل انتهائها.",
-                                    color = Color.LightGray,
-                                    fontSize = 10.sp
-                                )
                             }
                         }
 
@@ -378,13 +308,6 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("REFRESH STATUS")
-                        }
-
-                        Button(
-                            onClick = { startActivity(Intent(this@MainActivity, AdvancedStatsActivity::class.java)) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("OPEN ADVANCED PERFORMANCE DASHBOARD")
                         }
 
                         Spacer(Modifier.height(3.dp))
