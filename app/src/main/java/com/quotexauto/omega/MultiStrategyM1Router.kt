@@ -1,0 +1,647 @@
+package com.quotexauto.omega
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Multi-strategy M1 router.
+ *
+ * A completed M4 trend is aggregated from four consecutive M1 bars and anchored
+ * to the synchronized Quotex UTC minute. M4 is a direction/regime filter; M1
+ * strategies must independently confirm that direction before an entry is
+ * eligible. The visible OHLC source remains chart-image extraction.
+ */
+object MultiStrategyM1Router {
+    const val REQUIRED_CANDLES = 50
+    const val MIN_SCORE = 82
+    const val MIN_M4_CONTEXT_SCORE = 66
+    const val MIN_MATCHING_STRATEGIES = 2
+    const val STRATEGY_NAME = "Adaptive · M1 Multi-Strategy Router"
+
+    data class Candidate(
+        val direction: String,
+        val score: Int,
+        val name: String,
+        val reason: String,
+        val decision: IndicatorDecision
+    )
+
+    fun waitDecision(
+        reason: String,
+        candleCount: Int = 0,
+        regime: String = "بانتظار تحليل M4",
+        details: String = "موجّه M4/M1 يجمع الأدلة من الاستراتيجيات السابقة والجديدة"
+    ): IndicatorDecision = IndicatorDecision(
+        signal = "SCAN",
+        rsi = null,
+        emaTrend = "غير محسوم",
+        macdTrend = "غير محسوم",
+        reason = reason,
+        closedCandles = candleCount,
+        directionBias = "محايد — لا توجد إشارة دخول مكتملة",
+        strengthScore = 0,
+        instantTrend = "بانتظار توافق الدقيقة",
+        overallTrend = regime,
+        strategyName = STRATEGY_NAME,
+        marketRegime = regime,
+        strategyConsensus = details
+    )
+
+    fun evaluate(
+        visibleClosedCandles: List<VisualCandle>,
+        formingCandle: VisualCandle?,
+        quotexNowMillis: Long,
+        diagnosticBase: IndicatorDecision
+    ): IndicatorDecision {
+        val count = visibleClosedCandles.size
+        if (count < REQUIRED_CANDLES) {
+            return waitDecision(
+                "يلزم إظهار 50 شمعة M1 مغلقة على الأقل؛ المتاح " + count +
+                    ". وسّع الرسم للخلف حتى تكتمل العينة.",
+                count,
+                "عينة M1 غير مكتملة"
+            )
+        }
+
+        val closed = visibleClosedCandles.takeLast(REQUIRED_CANDLES)
+        if (closed.any { !valid(it) } ||
+            closed.zipWithNext().any { it.first.x >= it.second.x }
+        ) {
+            return waitDecision(
+                "تم رفض OHLC أو ترتيب الشموع؛ لا يصدر الموجّه قراراً من بيانات مرئية غير متسقة.",
+                count,
+                "بيانات M1 مرفوضة"
+            )
+        }
+        if (formingCandle != null &&
+            (!valid(formingCandle) || formingCandle.x <= closed.last().x)
+        ) {
+            return waitDecision(
+                "الشمعة الجارية غير صالحة أو تسبق آخر شمعة مغلقة؛ تم إيقاف فحص الدخول.",
+                count,
+                "قراءة الشمعة الجارية مرفوضة"
+            )
+        }
+
+        val screenHistory = mapClosedBarsToQuotexMinutes(closed, quotexNowMillis)
+            ?: return waitDecision(
+                "تعذّرت محاذاة شموع M1 مع ساعة Quotex UTC؛ لا يتم تخمين توقيت شموع M4.",
+                count,
+                "مزامنة توقيت M4 غير مكتملة"
+            )
+
+        val base = diagnosticBase.copy(closedCandles = count)
+        val m4 = FourMinuteTrendEntryEngine.evaluate(
+            history = screenHistory,
+            formingCandle = formingCandle,
+            diagnosticBase = base
+        )
+        if (m4.signal !in setOf("UP", "DOWN") ||
+            m4.strengthScore < MIN_M4_CONTEXT_SCORE
+        ) {
+            return waitDecision(
+                "تحليل الأربع دقائق لم يثبت اتجاهاً واضحاً بدرجة كافية؛ " +
+                    "اتجاه M4=" + m4.signal + "، الدرجة=" + m4.strengthScore +
+                    "/100. تستمر المراقبة دون فرض اتجاه للدقيقة التالية.",
+                count,
+                m4.marketRegime,
+                m4.strategyConsensus
+            ).copy(
+                rsi = base.rsi,
+                macdLine = base.macdLine,
+                macdSignal = base.macdSignal,
+                macdHistogram = base.macdHistogram,
+                volatilityRatio = base.volatilityRatio
+            )
+        }
+
+        val analysisBars = if (formingCandle != null) closed + formingCandle else closed
+        val candidates = mutableListOf<Candidate>()
+
+        // Current adaptive router: Alligator, Bollinger/RSI/Stochastic,
+        // Donchian/ATR, squeeze breakout and EMA/MACD momentum.
+        val adaptive = AdaptiveM1Strategy.evaluate(
+            visibleClosedCandles = closed,
+            formingCandle = formingCandle,
+            diagnosticBase = base
+        )
+        addDecisionCandidate(candidates, adaptive, "Adaptive M1 · خمس عائلات", 82)
+
+        // Preserve and actively evaluate the former dedicated Alligator engine.
+        val legacyAlligator = M1AlligatorStrategy.evaluate(closed, base)
+        addDecisionCandidate(candidates, legacyAlligator, "Legacy M1 Alligator + AO", 82)
+
+        // Preserve the multi-horizon engine. It already includes the independent
+        // regime-adaptive price-action vote, AdvancedMarketAnalytics and structure.
+        val multiHorizon = StrategyEngine.evaluate(
+            closes = analysisBars.map { it.close },
+            candles = analysisBars
+        )
+        if (multiHorizon.signal in setOf("UP", "DOWN") &&
+            multiHorizon.strengthScore >= MIN_SCORE
+        ) {
+            val decision = base.copy(
+                signal = multiHorizon.signal,
+                strengthScore = multiHorizon.strengthScore,
+                strategyName = multiHorizon.strategyName,
+                reason = multiHorizon.reason,
+                directionBias = multiHorizon.signal,
+                trendFeature = multiHorizon.trendFeature,
+                momentumFeature = multiHorizon.momentumFeature,
+                priceActionFeature = multiHorizon.priceActionFeature,
+                secondaryFeature = multiHorizon.secondaryFeature,
+                marketRegime = multiHorizon.marketRegime,
+                supportLevel = multiHorizon.supportLevel,
+                resistanceLevel = multiHorizon.resistanceLevel,
+                supportZoneLow = multiHorizon.supportZoneLow,
+                supportZoneHigh = multiHorizon.supportZoneHigh,
+                resistanceZoneLow = multiHorizon.resistanceZoneLow,
+                resistanceZoneHigh = multiHorizon.resistanceZoneHigh,
+                falseBreakout = multiHorizon.falseBreakout,
+                strategyConsensus = multiHorizon.strategyConsensus,
+                volatilityRatio = multiHorizon.volatilityRatio,
+                modelPrediction = multiHorizon.modelPrediction
+            )
+            addDecisionCandidate(candidates, decision, "M1 Multi-Horizon + PA", MIN_SCORE)
+        }
+
+        // Added specialist families, all constrained to the M4 direction.
+        M1SpecialistStrategyLibrary.evaluate(
+            closed = closed,
+            forming = formingCandle,
+            requiredDirection = m4.signal
+        ).forEach { vote ->
+            val sign = if (vote.direction == "UP") 1.0 else -1.0
+            val decision = base.copy(
+                signal = vote.direction,
+                strengthScore = vote.score,
+                strategyName = vote.name,
+                reason = vote.reason,
+                directionBias = vote.direction,
+                trendFeature = sign * 0.72,
+                momentumFeature = sign * 0.66,
+                priceActionFeature = sign * 0.70,
+                secondaryFeature = sign * 0.58,
+                marketRegime = m4.marketRegime
+            )
+            addDecisionCandidate(candidates, decision, vote.name, MIN_SCORE)
+        }
+
+        // A separate market-structure veto prevents a strong-looking pattern
+        // from being used during an explicitly detected false breakout.
+        val marketContext = AdvancedMarketAnalytics.evaluate(analysisBars)
+        val structure = MarketStructure.evaluate(analysisBars)
+        val falseBreakout = marketContext.falseBreakout ?: structure.falseBreakout
+        if (falseBreakout != null) {
+            return waitDecision(
+                "تم حجب الإشارة: " + falseBreakout +
+                    ". يلزم أن يهدأ الاختراق الكاذب ويظهر إعداد جديد.",
+                count,
+                m4.marketRegime,
+                "M4 اتجاه " + m4.signal + "؛ مرشحو M1 " + candidates.size +
+                    "؛ مرشح الاختراق الكاذب فعّال."
+            )
+        }
+        if (marketContext.fusedDirection != null &&
+            marketContext.fusedDirection != m4.signal &&
+            marketContext.fusedStrength >= 0.78
+        ) {
+            return waitDecision(
+                "تحليل الاتجاه/الزخم/الدعم والمقاومة يعارض اتجاه M4 بقوة؛ " +
+                    "تم حجب الإشارة حتى يزول التعارض.",
+                count,
+                m4.marketRegime,
+                "M4=" + m4.signal + " مقابل توافق التحليلات المستقلة=" +
+                    marketContext.fusedDirection
+            )
+        }
+
+        val aligned = candidates.filter { it.direction == m4.signal }
+            .distinctBy { it.name }
+        val opposing = candidates.filter { it.direction != m4.signal }
+            .distinctBy { it.name }
+        if (opposing.any { it.score >= MIN_SCORE }) {
+            return waitDecision(
+                "أحد محركات M1 القوية يعارض اتجاه الأربع دقائق؛ لا يتم اختيار الإشارة بالأغلبية العمياء.",
+                count,
+                m4.marketRegime,
+                "المؤيد لـ M4=" + aligned.size + "؛ المعارض القوي=" + opposing.size
+            )
+        }
+        if (aligned.size < MIN_MATCHING_STRATEGIES) {
+            return waitDecision(
+                "اتجاه M4 هو " + m4.signal + "، لكن عدد استراتيجيات M1 المؤيدة " +
+                    aligned.size + "/" + MIN_MATCHING_STRATEGIES +
+                    ". ينتظر الموجّه تأكيد استراتيجية ثانية مستقلة.",
+                count,
+                m4.marketRegime,
+                "M4=" + m4.signal + " بدرجة " + m4.strengthScore +
+                    "؛ مرشحو M1 المؤيدون=" + aligned.size +
+                    "؛ العائلات المفحوصة=" + M1SpecialistStrategyLibrary.FAMILY_NAMES.joinToString(" | ")
+            )
+        }
+
+        val ranked = aligned.sortedByDescending { it.score }
+        val selected = ranked.first()
+        val meanM1 = aligned.map { it.score }.average()
+        val extraAgreement = ((aligned.size - MIN_MATCHING_STRATEGIES) * 1.5)
+            .coerceIn(0.0, 4.0)
+        val consensusScore = (
+            meanM1 * 0.72 + m4.strengthScore * 0.28 + extraAgreement
+        ).roundToInt().coerceIn(0, 100)
+
+        if (consensusScore < MIN_SCORE) {
+            return waitDecision(
+                "توافق M4/M1 بلغ " + consensusScore + "/100، وهو أقل من حد الدخول " +
+                    MIN_SCORE + "/100؛ لن يتم تخفيض العتبة لإجبار إشارة.",
+                count,
+                m4.marketRegime,
+                "الأفضل: " + selected.name + "؛ المؤيدة=" + aligned.size +
+                    "؛ متوسط M1=" + meanM1.roundToInt() +
+                    "؛ درجة M4=" + m4.strengthScore
+            )
+        }
+
+        val directionLabel = if (m4.signal == "UP") "صعود UP" else "هبوط DOWN"
+        val names = ranked.joinToString(" + ") { it.name + " " + it.score + "/100" }
+        return selected.decision.copy(
+            signal = m4.signal,
+            directionBias = directionLabel + " — سياق الأربع دقائق مؤيد",
+            strengthScore = consensusScore,
+            instantTrend = directionLabel + " — إشارة M1",
+            overallTrend = m4.overallTrend,
+            marketRegime = m4.marketRegime,
+            strategyName = "Adaptive · M1 Router · " + selected.name,
+            strategyConsensus = "M4=" + m4.signal + " (" + m4.strengthScore +
+                "/100) | تأكيد M1: " + names + " | عدد المؤيدين=" +
+                aligned.size + " | من دون معارضة قوية",
+            reason = directionLabel + " — اختيرت «" + selected.name +
+                "» لأنها اجتازت شروط نظام السوق واتجاه M4. " +
+                "الاستراتيجيات المؤيدة: " + names +
+                ". الدرجة النهائية " + consensusScore +
+                "/100 هي توافق فني وليست احتمال ربح أو ضماناً.",
+            falseBreakout = null,
+            volatilityRatio = selected.decision.volatilityRatio,
+            closedCandles = count
+        )
+    }
+
+    /**
+     * The newest completed candle is anchored to the last completed Quotex UTC
+     * minute. Earlier visible candles are stepped back by one minute each, then
+     * FourMinuteTrendEntryEngine groups them into UTC-aligned four-minute bars.
+     */
+    internal fun mapClosedBarsToQuotexMinutes(
+        candles: List<VisualCandle>,
+        quotexNowMillis: Long
+    ): List<ScreenM1Candle>? {
+        if (candles.isEmpty() || quotexNowMillis <= 0L || candles.any { !valid(it) }) return null
+        val ordered = candles.sortedBy { it.x }
+        if (ordered.zipWithNext().any { it.first.x >= it.second.x }) return null
+        val lastClosedMinute = Math.floorDiv(quotexNowMillis, 60_000L) * 60_000L - 60_000L
+        val firstMinute = lastClosedMinute - (ordered.size - 1L) * 60_000L
+        return ordered.mapIndexed { index, candle ->
+            ScreenM1Candle(
+                timestampMillis = firstMinute + index * 60_000L,
+                open = candle.open,
+                high = candle.high,
+                low = candle.low,
+                close = candle.close
+            )
+        }
+    }
+
+    private fun addDecisionCandidate(
+        output: MutableList<Candidate>,
+        decision: IndicatorDecision,
+        name: String,
+        minimum: Int
+    ) {
+        if (decision.signal !in setOf("UP", "DOWN") || decision.strengthScore < minimum) return
+        output.add(
+            Candidate(
+                direction = decision.signal,
+                score = decision.strengthScore.coerceIn(0, 100),
+                name = name,
+                reason = decision.reason,
+                decision = decision
+            )
+        )
+    }
+
+    private fun valid(c: VisualCandle): Boolean =
+        c.open.isFinite() && c.high.isFinite() && c.low.isFinite() && c.close.isFinite() &&
+            c.high > c.low && c.high >= max(c.open, c.close) && c.low <= min(c.open, c.close)
+}
+
+/** Additional M1 setups. They provide candidates, never a stand-alone guarantee. */
+private object M1SpecialistStrategyLibrary {
+    data class Vote(
+        val direction: String,
+        val score: Int,
+        val name: String,
+        val reason: String
+    )
+
+    val FAMILY_NAMES = listOf(
+        "Keltner EMA Pullback",
+        "Fibonacci Retracement",
+        "Parabolic SAR",
+        "Engulfing at S/R",
+        "Inside-Bar Expansion",
+        "Ichimoku Cloud"
+    )
+
+    fun evaluate(
+        closed: List<VisualCandle>,
+        forming: VisualCandle?,
+        requiredDirection: String
+    ): List<Vote> {
+        val all = if (forming != null) closed + forming else closed
+        if (all.size < 25) return emptyList()
+        val history = all.dropLast(1)
+        val trigger = all.last()
+        val votes = mutableListOf<Vote>()
+        keltnerPullback(history, trigger, requiredDirection)?.let(votes::add)
+        fibonacciContinuation(history, trigger, requiredDirection)?.let(votes::add)
+        parabolicSarContinuation(all, requiredDirection)?.let(votes::add)
+        engulfingAtLevel(history, trigger, requiredDirection)?.let(votes::add)
+        insideBarExpansion(history, trigger, requiredDirection)?.let(votes::add)
+        ichimokuContinuation(history, trigger, requiredDirection)?.let(votes::add)
+        return votes
+    }
+
+    private fun keltnerPullback(
+        history: List<VisualCandle>,
+        trigger: VisualCandle,
+        direction: String
+    ): Vote? {
+        if (history.size < 24) return null
+        val closes = history.map { it.close }
+        val e9 = ema(closes, 9)
+        val e20 = ema(closes, 20)
+        val atr = atr(history + trigger)
+        if (atr <= 0.0) return null
+        val slope = e20.last() - e20[(e20.lastIndex - 4).coerceAtLeast(0)]
+        val upTrend = e9.last() > e20.last() && slope > atr * 0.025
+        val downTrend = e9.last() < e20.last() && slope < -atr * 0.025
+        val touchedMid = history.takeLast(5).any {
+            it.low <= e20.last() + atr * 0.38 && it.high >= e20.last() - atr * 0.38
+        }
+        val body = bodyRatio(trigger)
+        val closePos = closePosition(trigger)
+        val up = direction == "UP" && upTrend && touchedMid &&
+            trigger.close > trigger.open && trigger.close > e9.last() &&
+            body >= 0.28 && closePos >= 0.64
+        val down = direction == "DOWN" && downTrend && touchedMid &&
+            trigger.close < trigger.open && trigger.close < e9.last() &&
+            body >= 0.28 && closePos <= 0.36
+        if (!up && !down) return null
+        val quality = if (up) closePos else 1.0 - closePos
+        val score = (82 + body * 7.0 + quality * 6.0 +
+            (abs(slope) / atr).coerceIn(0.0, 1.0) * 4.0).roundToInt().coerceIn(82, 96)
+        return Vote(
+            direction, score, "Keltner EMA Pullback",
+            "ارتداد إلى مركز قناة Keltner/EMA20 مع استئناف EMA9/20 وميل الاتجاه، وإغلاق M1 قوي."
+        )
+    }
+
+    private fun fibonacciContinuation(
+        history: List<VisualCandle>,
+        trigger: VisualCandle,
+        direction: String
+    ): Vote? {
+        val swing = history.takeLast(30)
+        if (swing.size < 24) return null
+        val highIndex = swing.indices.maxByOrNull { swing[it].high } ?: return null
+        val lowIndex = swing.indices.minByOrNull { swing[it].low } ?: return null
+        val swingHigh = swing[highIndex].high
+        val swingLow = swing[lowIndex].low
+        val range = swingHigh - swingLow
+        val atr = atr(history + trigger)
+        if (range <= atr * 2.0 || atr <= 0.0) return null
+        val buffer = atr * 0.12
+        val body = bodyRatio(trigger)
+        val closePos = closePosition(trigger)
+
+        val upZoneLow = swingHigh - range * 0.618
+        val upZoneHigh = swingHigh - range * 0.382
+        val downZoneLow = swingLow + range * 0.382
+        val downZoneHigh = swingLow + range * 0.618
+        val up = direction == "UP" && lowIndex < highIndex &&
+            trigger.low <= upZoneHigh + buffer && trigger.low >= upZoneLow - buffer &&
+            trigger.close > upZoneLow && trigger.close > trigger.open &&
+            body >= 0.25 && closePos >= 0.62
+        val down = direction == "DOWN" && highIndex < lowIndex &&
+            trigger.high >= downZoneLow - buffer && trigger.high <= downZoneHigh + buffer &&
+            trigger.close < downZoneHigh && trigger.close < trigger.open &&
+            body >= 0.25 && closePos <= 0.38
+        if (!up && !down) return null
+        val quality = if (up) closePos else 1.0 - closePos
+        val score = (82 + body * 8.0 + quality * 6.0 +
+            (range / atr / 12.0).coerceIn(0.0, 1.0) * 3.0).roundToInt().coerceIn(82, 96)
+        return Vote(
+            direction, score, "Fibonacci Retracement",
+            "ارتداد سعري من نطاق تصحيح 38.2–61.8% مع شمعة استئناف متوافقة مع M4."
+        )
+    }
+
+    private data class SarPoint(val value: Double, val rising: Boolean)
+
+    private fun parabolicSarContinuation(
+        bars: List<VisualCandle>,
+        direction: String
+    ): Vote? {
+        if (bars.size < 25) return null
+        val series = sarSeries(bars)
+        if (series.size < 3) return null
+        val last = bars.last()
+        val currentSar = series.last()
+        val previousSar = series[series.lastIndex - 1]
+        val closes = bars.dropLast(1).map { it.close }
+        val e9 = ema(closes, 9).last()
+        val e21 = ema(closes, 21).last()
+        val up = direction == "UP" && currentSar.rising &&
+            last.close > currentSar.value && previousSar.rising &&
+            bars[bars.lastIndex - 1].close > previousSar.value && e9 > e21
+        val down = direction == "DOWN" && !currentSar.rising &&
+            last.close < currentSar.value && !previousSar.rising &&
+            bars[bars.lastIndex - 1].close < previousSar.value && e9 < e21
+        if (!up && !down) return null
+        val distance = abs(last.close - currentSar.value) / atr(bars)
+        val score = (82 + distance.coerceIn(0.0, 1.0) * 8.0 +
+            (abs(e9 - e21) / atr(bars)).coerceIn(0.0, 1.0) * 6.0).roundToInt().coerceIn(82, 96)
+        return Vote(
+            direction, score, "Parabolic SAR",
+            "اتجاه Parabolic SAR مستمر على الجهة الصحيحة من السعر ومتوافق مع EMA9/21 واتجاه M4."
+        )
+    }
+
+    private fun sarSeries(bars: List<VisualCandle>): List<SarPoint> {
+        if (bars.size < 2) return emptyList()
+        var rising = bars[1].close >= bars[0].close
+        var sar = if (rising) min(bars[0].low, bars[1].low) else max(bars[0].high, bars[1].high)
+        var extreme = if (rising) max(bars[0].high, bars[1].high) else min(bars[0].low, bars[1].low)
+        var acceleration = 0.02
+        val output = mutableListOf(SarPoint(sar, rising), SarPoint(sar, rising))
+        for (i in 2 until bars.size) {
+            var nextSar = sar + acceleration * (extreme - sar)
+            if (rising) {
+                nextSar = min(nextSar, min(bars[i - 1].low, bars[i - 2].low))
+                if (bars[i].low < nextSar) {
+                    rising = false
+                    nextSar = extreme
+                    extreme = bars[i].low
+                    acceleration = 0.02
+                } else if (bars[i].high > extreme) {
+                    extreme = bars[i].high
+                    acceleration = (acceleration + 0.02).coerceAtMost(0.20)
+                }
+            } else {
+                nextSar = max(nextSar, max(bars[i - 1].high, bars[i - 2].high))
+                if (bars[i].high > nextSar) {
+                    rising = true
+                    nextSar = extreme
+                    extreme = bars[i].high
+                    acceleration = 0.02
+                } else if (bars[i].low < extreme) {
+                    extreme = bars[i].low
+                    acceleration = (acceleration + 0.02).coerceAtMost(0.20)
+                }
+            }
+            sar = nextSar
+            output.add(SarPoint(sar, rising))
+        }
+        return output
+    }
+
+    private fun engulfingAtLevel(
+        history: List<VisualCandle>,
+        trigger: VisualCandle,
+        direction: String
+    ): Vote? {
+        if (history.size < 16) return null
+        val previous = history.last()
+        val reference = history.dropLast(1).takeLast(14)
+        val atr = atr(history + trigger)
+        if (atr <= 0.0) return null
+        val support = reference.minOf { it.low }
+        val resistance = reference.maxOf { it.high }
+        val bullishEngulfing = previous.close < previous.open &&
+            trigger.close > trigger.open && trigger.open <= previous.close &&
+            trigger.close >= previous.open && bodyRatio(trigger) >= 0.30
+        val bearishEngulfing = previous.close > previous.open &&
+            trigger.close < trigger.open && trigger.open >= previous.close &&
+            trigger.close <= previous.open && bodyRatio(trigger) >= 0.30
+        val up = direction == "UP" && bullishEngulfing &&
+            (previous.low <= support + atr * 0.25 || trigger.low <= support + atr * 0.25) &&
+            closePosition(trigger) >= 0.65
+        val down = direction == "DOWN" && bearishEngulfing &&
+            (previous.high >= resistance - atr * 0.25 || trigger.high >= resistance - atr * 0.25) &&
+            closePosition(trigger) <= 0.35
+        if (!up && !down) return null
+        val quality = if (up) closePosition(trigger) else 1.0 - closePosition(trigger)
+        val score = (82 + bodyRatio(trigger) * 8.0 + quality * 7.0).roundToInt().coerceIn(82, 96)
+        return Vote(
+            direction, score, "Engulfing at S/R",
+            "نموذج ابتلاع سعري عند دعم/مقاومة حديثة مع إغلاق قوي في اتجاه الأربع دقائق."
+        )
+    }
+
+    private fun insideBarExpansion(
+        history: List<VisualCandle>,
+        trigger: VisualCandle,
+        direction: String
+    ): Vote? {
+        if (history.size < 3) return null
+        val mother = history[history.lastIndex - 1]
+        val inside = history.last()
+        val insideConfirmed = inside.high <= mother.high && inside.low >= mother.low
+        if (!insideConfirmed) return null
+        val atr = atr(history + trigger)
+        if (atr <= 0.0) return null
+        val range = trigger.high - trigger.low
+        val expansion = range / atr
+        val up = direction == "UP" && trigger.close > mother.high &&
+            trigger.close > trigger.open && bodyRatio(trigger) >= 0.32 &&
+            closePosition(trigger) >= 0.68 && expansion >= 0.85
+        val down = direction == "DOWN" && trigger.close < mother.low &&
+            trigger.close < trigger.open && bodyRatio(trigger) >= 0.32 &&
+            closePosition(trigger) <= 0.32 && expansion >= 0.85
+        if (!up && !down) return null
+        val location = if (up) closePosition(trigger) else 1.0 - closePosition(trigger)
+        val score = (82 + bodyRatio(trigger) * 7.0 + location * 6.0 +
+            expansion.coerceIn(0.0, 1.0) * 4.0).roundToInt().coerceIn(82, 96)
+        return Vote(
+            direction, score, "Inside-Bar Expansion",
+            "انضغاط داخل شمعة أم ثم إغلاق اختراقي مع توسع المدى وتأكيد اتجاه M4."
+        )
+    }
+
+    private fun ichimokuContinuation(
+        history: List<VisualCandle>,
+        trigger: VisualCandle,
+        direction: String
+    ): Vote? {
+        if (history.size < 52) return null
+        val tenkan = midpoint(history.takeLast(9))
+        val kijun = midpoint(history.takeLast(26))
+        val spanB = midpoint(history.takeLast(52))
+        val spanA = (tenkan + kijun) / 2.0
+        val cloudTop = max(spanA, spanB)
+        val cloudBottom = min(spanA, spanB)
+        val up = direction == "UP" && trigger.close > cloudTop &&
+            tenkan > kijun && trigger.close > trigger.open
+        val down = direction == "DOWN" && trigger.close < cloudBottom &&
+            tenkan < kijun && trigger.close < trigger.open
+        if (!up && !down) return null
+        val atr = atr(history + trigger).coerceAtLeast(1e-8)
+        val cloudDistance = if (up) (trigger.close - cloudTop) / atr else (cloudBottom - trigger.close) / atr
+        val tkSpread = abs(tenkan - kijun) / atr
+        val score = (82 + cloudDistance.coerceIn(0.0, 1.0) * 7.0 +
+            tkSpread.coerceIn(0.0, 1.0) * 7.0 +
+            bodyRatio(trigger) * 3.0).roundToInt().coerceIn(82, 96)
+        return Vote(
+            direction, score, "Ichimoku Cloud",
+            "السعر خارج سحابة Ichimoku مع توافق Tenkan/Kijun وإغلاق متوافق مع اتجاه M4."
+        )
+    }
+
+    private fun midpoint(bars: List<VisualCandle>): Double =
+        (bars.maxOf { it.high } + bars.minOf { it.low }) / 2.0
+
+    private fun ema(values: List<Double>, period: Int): List<Double> {
+        if (values.isEmpty()) return emptyList()
+        val alpha = 2.0 / (period + 1.0)
+        val output = ArrayList<Double>(values.size)
+        var value = values.first()
+        output.add(value)
+        for (i in 1 until values.size) {
+            value = values[i] * alpha + value * (1.0 - alpha)
+            output.add(value)
+        }
+        return output
+    }
+
+    private fun atr(bars: List<VisualCandle>): Double {
+        if (bars.size < 2) return 0.0
+        val ranges = (1 until bars.size).map { i ->
+            max(
+                bars[i].high - bars[i].low,
+                max(
+                    abs(bars[i].high - bars[i - 1].close),
+                    abs(bars[i].low - bars[i - 1].close)
+                )
+            )
+        }
+        return ranges.takeLast(14).average().takeIf { it.isFinite() } ?: 0.0
+    }
+
+    private fun bodyRatio(c: VisualCandle): Double =
+        (abs(c.close - c.open) / (c.high - c.low).coerceAtLeast(1e-8)).coerceIn(0.0, 1.0)
+
+    private fun closePosition(c: VisualCandle): Double =
+        ((c.close - c.low) / (c.high - c.low).coerceAtLeast(1e-8)).coerceIn(0.0, 1.0)
+}
