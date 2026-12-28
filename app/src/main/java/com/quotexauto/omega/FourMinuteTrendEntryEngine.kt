@@ -119,8 +119,8 @@ object FourMinuteTrendEntryEngine {
             preliminaryDirection != null && efficiency >= 0.38 &&
                 spreadAtr >= 0.06 && slopeAtr >= 0.015 &&
                 (structuralVotes >= 2 || recentDirectionalBars >= 3) -> Regime.TREND
-            efficiency <= 0.20 && spreadAtr <= 0.08 -> Regime.RANGE
             volatilityRatio <= 0.68 -> Regime.COMPRESSION
+            efficiency <= 0.20 && spreadAtr <= 0.08 -> Regime.RANGE
             else -> Regime.TRANSITION
         }
         val direction = if (regime == Regime.HIGH_VOLATILITY) null else preliminaryDirection
