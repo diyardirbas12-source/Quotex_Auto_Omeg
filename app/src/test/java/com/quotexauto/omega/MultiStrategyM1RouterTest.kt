@@ -205,6 +205,26 @@ class MultiStrategyM1RouterTest {
     }
 
     @Test
+    fun newPriceActionStrategiesUseNonDuplicatingEvidenceFamilies() {
+        assertEquals("TREND_STRUCTURE", MultiStrategyM1Router.canonicalEvidenceFamily("TREND_STRUCTURE"))
+        assertEquals("CANDLE_SEQUENCE", MultiStrategyM1Router.canonicalEvidenceFamily("CANDLE_SEQUENCE"))
+        assertEquals("STRUCTURE_SHIFT", MultiStrategyM1Router.canonicalEvidenceFamily("CHoCH"))
+        assertEquals("LEVEL_REVERSAL", MultiStrategyM1Router.canonicalEvidenceFamily("FAILED_BREAKOUT"))
+    }
+
+    @Test
+    fun strongOpposingChochBlocksInsteadOfBeingCountedAsTrendConfirmation() {
+        val base = MultiStrategyM1Router.waitDecision("test")
+        val opposing = listOf(
+            MultiStrategyM1Router.Candidate(
+                "DOWN", 91, "Change of Character (CHoCH)", "test",
+                base, "STRUCTURE_SHIFT", "TREND"
+            )
+        )
+        assertTrue(MultiStrategyM1Router.hasIndependentOpposingConflict(opposing))
+    }
+
+    @Test
     fun unknownFalseBreakoutLabelDoesNotCreateAnArtificialDirectionalVeto() {
         assertTrue(MultiStrategyM1Router.falseBreakoutDirection("ملاحظة غير مصنفة") == null)
         assertEquals("DOWN", MultiStrategyM1Router.falseBreakoutDirection("اختراق صاعد كاذب"))
