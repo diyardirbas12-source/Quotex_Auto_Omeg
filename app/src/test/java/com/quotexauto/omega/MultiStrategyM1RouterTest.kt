@@ -105,12 +105,12 @@ class MultiStrategyM1RouterTest {
     }
 
     @Test
-    fun oneOpposingStrategyCannotVetoIndependentSupport() {
+    fun oneStrongIndependentOpposingStrategyBlocksTheSignal() {
         val base = MultiStrategyM1Router.waitDecision("test")
         val loneOpposition = listOf(
             MultiStrategyM1Router.Candidate("DOWN", 96, "RSI reversal", "test", base, "OSCILLATOR", "RANGE")
         )
-        assertFalse(MultiStrategyM1Router.hasIndependentOpposingConflict(loneOpposition))
+        assertTrue(MultiStrategyM1Router.hasIndependentOpposingConflict(loneOpposition))
     }
 
     @Test
@@ -166,6 +166,22 @@ class MultiStrategyM1RouterTest {
         assertFalse(MultiStrategyM1Router.hasMaterialRegimeConflict(
             trend, M1AdvancedStrategyMatrix.Regime.TRANSITION, 0.95
         ))
+        assertTrue(MultiStrategyM1Router.hasMaterialRegimeConflict(
+            trend, M1AdvancedStrategyMatrix.Regime.COMPRESSION, 0.80
+        ))
+        assertTrue(MultiStrategyM1Router.hasMaterialRegimeConflict(
+            M1AdvancedStrategyMatrix.Regime.RANGE, M1AdvancedStrategyMatrix.Regime.COMPRESSION, 0.80
+        ))
+        assertTrue(MultiStrategyM1Router.hasMaterialRegimeConflict(
+            trend, M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY, 0.40
+        ))
+    }
+
+    @Test
+    fun strongOpposingMarketContextBlocksTheRequiredDirection() {
+        assertTrue(MultiStrategyM1Router.hasStrongDirectionConflict("DOWN", "UP", 0.82, 0.78))
+        assertFalse(MultiStrategyM1Router.hasStrongDirectionConflict("DOWN", "UP", 0.70, 0.78))
+        assertFalse(MultiStrategyM1Router.hasStrongDirectionConflict("UP", "UP", 0.95, 0.78))
     }
 
     @Test
