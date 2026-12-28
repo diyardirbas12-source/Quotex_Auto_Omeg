@@ -476,6 +476,10 @@ object ChartVisionAnalyzer {
 object IndicatorEngine {
     private const val RSI_PERIOD = 14
 
+    /**
+     * Diagnostic-only indicator extraction. This class never creates a trade
+     * direction. UP/DOWN can be produced only by FiveMinuteTrendEntryEngine.
+     */
     fun evaluate(
         closes: List<Double>,
         candles: List<VisualCandle> = emptyList(),
@@ -483,118 +487,66 @@ object IndicatorEngine {
         pairModel: PairModelSnapshot? = null
     ): IndicatorDecision {
         val safeCloses = closes.filter { it.isFinite() }
-        if (safeCloses.size < StrategyEngine.MIN_CANDLES) {
-            return waitDecision("يلزم شمعتان مغلقتان على الأقل لتقدير اتجاه تمهيدي؛ المتوفر " + safeCloses.size, safeCloses.size)
-        }
-
-        val ema9 = emaSeries(safeCloses, 9)
-        val ema12 = emaSeries(safeCloses, 12)
-        val ema21 = emaSeries(safeCloses, 21)
-        val ema26 = emaSeries(safeCloses, 26)
-        val ema50 = if (safeCloses.size >= 50) emaSeries(safeCloses, 50) else emptyList()
-        val rsi = calculateRsi(safeCloses, RSI_PERIOD)
-
-        val macdSeries = ema12.indices.map { ema12[it] - ema26[it] }
-        val signalSeries = emaSeries(macdSeries, 9)
-        val macdLineNow = macdSeries.last()
-        val macdSignalNow = signalSeries.last()
-        val histogram = macdLineNow - macdSignalNow
-
-        val averageMove = averageAbsoluteMove(safeCloses.takeLast(21)).coerceAtLeast(0.015)
-        val instantDelta = safeCloses.last() - safeCloses[(safeCloses.lastIndex - 5).coerceAtLeast(0)]
-        val instantScore = (instantDelta / (averageMove * 5.0)).coerceIn(-1.0, 1.0)
-        val instantTrend = when {
-            instantScore >= 0.18 -> "صاعد"
-            instantScore <= -0.18 -> "هابط"
-            else -> "عرضي"
-        }
-
-        val overallScore = if (ema50.isNotEmpty()) {
-            ((ema21.last() - ema50.last()) / (averageMove * 4.0)).coerceIn(-1.0, 1.0)
-        } else {
-            0.0
-        }
-        val overallTrend = when {
-            ema50.isEmpty() -> "بيانات 50 شمعة مطلوبة"
-            overallScore >= 0.10 -> "صاعد"
-            overallScore <= -0.10 -> "هابط"
-            else -> "عرضي"
-        }
-
-        val emaBullish = ema9.last() > ema21.last()
-        val emaBearish = ema9.last() < ema21.last()
-        val macdBullish = macdLineNow > macdSignalNow && histogram > 0.0
-        val macdBearish = macdLineNow < macdSignalNow && histogram < 0.0
-        // The single EMA Trend-Pullback engine is the only source of UP/DOWN.
-        // RSI, EMA, MACD and ADX are confirmation filters within that one setup.
-        // Keep indicator diagnostics available without allowing an entry decision
-        // when OHLC candle geometry was not supplied or does not match the close series.
-        val strategy = if (candles.size != safeCloses.size) {
-            StrategyResult(
-                signal = "SCAN",
-                strategyName = StrategyEngine.SIMPLE_MOMENTUM,
-                reason = "بيانات OHLC غير مكتملة؛ تُعرض قيم RSI وMACD للتشخيص فقط ولا تصدر إشارة دخول.",
-                strengthScore = 0
+        if (safeCloses.size < 2 || candles.size != safeCloses.size) {
+            return waitDecision(
+                "بيانات الشموع غير مكتملة؛ لا يصدر محرك المؤشرات التشخيصي إشارة تداول.",
+                safeCloses.size
             )
-        } else {
-            StrategyEngine.evaluate(safeCloses, candles, weights, pairModel)
         }
-        val signal = strategy.signal
-        val reason = strategy.reason
+
+        val ema12 = emaSeries(safeCloses, 12)
+        val ema20 = emaSeries(safeCloses, 20)
+        val ema26 = emaSeries(safeCloses, 26)
+        val rsi = calculateRsi(safeCloses, RSI_PERIOD)
+        val macdLine = ema12.indices.map { ema12[it] - ema26[it] }
+        val macdSignal = emaSeries(macdLine, 9)
+        val line = macdLine.last()
+        val signal = macdSignal.last()
+        val histogram = line - signal
+        val macdTrend = when {
+            line > signal && histogram > 0.0 -> "UP"
+            line < signal && histogram < 0.0 -> "DOWN"
+            else -> "FLAT"
+        }
+        val localTrend = when {
+            safeCloses.last() > ema20.last() -> "صاعد"
+            safeCloses.last() < ema20.last() -> "هابط"
+            else -> "عرضي"
+        }
 
         return IndicatorDecision(
-            signal = signal,
+            signal = "SCAN",
             rsi = rsi,
-            emaTrend = if (emaBullish) "UP" else if (emaBearish) "DOWN" else "FLAT",
-            macdTrend = if (macdBullish) "UP" else if (macdBearish) "DOWN" else "FLAT",
-            reason = reason,
+            emaTrend = "غير محسوم",
+            macdTrend = macdTrend,
+            reason = "قراءة RSI وMACD تشخيصية فقط؛ الإشارة لا تصدر إلا من استراتيجية M5 EMA20/50 + M1 دعم/مقاومة ورفض.",
             closedCandles = safeCloses.size,
-            macdLine = macdLineNow,
-            macdSignal = macdSignalNow,
+            macdLine = line,
+            macdSignal = signal,
             macdHistogram = histogram,
-            directionBias = when {
-                signal == "UP" && strategy.strengthScore >= 80 -> "صاعد — توافق مرتفع نسبيًا"
-                signal == "UP" && strategy.strengthScore >= 65 -> "صاعد — توافق متوسط"
-                signal == "UP" -> "صاعد — ميل ضعيف، دون تأكيد قوي"
-                signal == "DOWN" && strategy.strengthScore >= 80 -> "هابط — توافق مرتفع نسبيًا"
-                signal == "DOWN" && strategy.strengthScore >= 65 -> "هابط — توافق متوسط"
-                signal == "DOWN" -> "هابط — ميل ضعيف، دون تأكيد قوي"
-                emaBullish && overallTrend == "صاعد" -> "صاعد — بيانات الشموع غير كافية"
-                emaBearish && overallTrend == "هابط" -> "هابط — بيانات الشموع غير كافية"
-                else -> "محايد — بيانات الشموع غير كافية"
-            },
-            instantTrend = instantTrend,
-            overallTrend = overallTrend,
-            strategyName = strategy.strategyName,
-            strengthScore = strategy.strengthScore,
-            trendFeature = strategy.trendFeature,
-            momentumFeature = strategy.momentumFeature,
-            priceActionFeature = strategy.priceActionFeature,
-            secondaryFeature = strategy.secondaryFeature,
-            marketRegime = strategy.marketRegime,
-            supportLevel = strategy.supportLevel,
-            resistanceLevel = strategy.resistanceLevel,
-            supportZoneLow = strategy.supportZoneLow,
-            supportZoneHigh = strategy.supportZoneHigh,
-            resistanceZoneLow = strategy.resistanceZoneLow,
-            resistanceZoneHigh = strategy.resistanceZoneHigh,
-            falseBreakout = strategy.falseBreakout,
-            strategyConsensus = strategy.strategyConsensus,
-            volatilityRatio = strategy.volatilityRatio,
-            modelPrediction = strategy.modelPrediction
+            directionBias = "بانتظار اكتمال الاستراتيجية الوحيدة",
+            strengthScore = 0,
+            instantTrend = localTrend + " (M1)",
+            overallTrend = "بانتظار EMA20/50 (M5)",
+            strategyName = FiveMinuteTrendEntryEngine.let { "M5 EMA20/50 + M1 S/R Rejection" },
+            strategyConsensus = "محرك القرار الوحيد: FiveMinuteTrendEntryEngine",
+            marketRegime = "بانتظار تحليل M5/M1"
         )
     }
 
     fun waitDecision(reason: String, count: Int): IndicatorDecision =
         IndicatorDecision(
-            "SCAN", null, "—", "—", reason, count,
-            strategyName = StrategyEngine.SIMPLE_MOMENTUM
+            signal = "SCAN",
+            rsi = null,
+            emaTrend = "—",
+            macdTrend = "—",
+            reason = reason,
+            closedCandles = count,
+            directionBias = "محايد",
+            strengthScore = 0,
+            strategyName = "M5 EMA20/50 + M1 S/R Rejection",
+            strategyConsensus = "استراتيجية واحدة فقط"
         )
-
-    private fun averageAbsoluteMove(values: List<Double>): Double {
-        if (values.size < 2) return 0.0
-        return values.zipWithNext().map { abs(it.second - it.first) }.average()
-    }
 
     private fun emaSeries(values: List<Double>, period: Int): List<Double> {
         if (values.isEmpty()) return emptyList()
