@@ -25,7 +25,7 @@ class MultiStrategyM1RouterTest {
             MultiStrategyM1Router.waitDecision("test")
         )
         assertEquals("SCAN", result.signal)
-        assertTrue(result.reason.contains("الشمعة") && result.reason.contains("الجارية"))
+        assertTrue(result.reason.contains("لم تُكتشف") && result.reason.contains("الجارية"))
     }
 
     @Test

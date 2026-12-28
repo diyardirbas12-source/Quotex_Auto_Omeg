@@ -126,7 +126,7 @@ object MultiStrategyM1Router {
             )
         }
 
-        val analysisBars = if (formingCandle != null) closed + formingCandle else closed
+        val analysisBars = closed + formingCandle
         val marketContext = AdvancedMarketAnalytics.evaluate(analysisBars)
         val structure = MarketStructure.evaluate(analysisBars)
         val matrix = M1AdvancedStrategyMatrix.evaluate(analysisBars)
