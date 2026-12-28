@@ -30,7 +30,7 @@ class ChartIndicatorTest {
         val result = IndicatorEngine.evaluate(closes)
         assertEquals("SCAN", result.signal)
         assertEquals(29, result.closedCandles)
-        assertTrue(result.reason.contains("غير مكتملة") || result.reason.contains("30"))
+        assertTrue(result.reason.contains("تشخيصية فقط"))
     }
 
     @Test
