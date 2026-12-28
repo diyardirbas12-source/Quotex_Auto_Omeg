@@ -48,7 +48,7 @@ class ScreenAnalyzerService : Service() {
         const val EXTRA_DATA = "projection_result_data"
         private const val NOTIFICATION_ID = 9421
         private const val CHANNEL_ID = "quotex_vision_capture"
-        private const val FRAME_INTERVAL_MS = 850L
+        private const val FRAME_INTERVAL_MS = 500L
         private const val FRAME_STALE_MS = 5500L
     }
 
@@ -89,8 +89,8 @@ class ScreenAnalyzerService : Service() {
 
     private val signalTimingGate = CandleCloseSignalGate()
     private val consensusGate = SignalConsensusGate(
-        windowSize = 3,
-        requiredMatches = 2,
+        windowSize = 7,
+        requiredMatches = 5,
         minimumScore = M1AlligatorStrategy.MIN_SCORE
     )
     private val minuteClock = MonotonicMinuteClock()
@@ -202,7 +202,7 @@ class ScreenAnalyzerService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("Q-Lens: تحليل شاشة Quotex يعمل")
-            .setContentText("استراتيجية Alligator Trend Continuation فقط؛ سياق M4 مرشح اتجاه، والإشارة قبل الدخول بخمس ثوانٍ. لا ينفذ صفقات.")
+            .setContentText("تحكيم متعدد الاستراتيجيات M1 مع منع التعارض؛ تثبيت الإشارة قبل الدخول بنحو خمس ثوانٍ. لا ينفذ صفقات.")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -268,7 +268,7 @@ class ScreenAnalyzerService : Service() {
         lastCaptureLatencyMs = 0L
         maxCaptureLatencyMs = 0L
         missedOpportunityMinutes = 0
-        lastQualificationReason = "استراتيجية الدخول الوحيدة Alligator Trend Continuation؛ سياق M4 مرشح اتجاه فقط، والتثبيت قبل الدخول بخمس ثوانٍ."
+        lastQualificationReason = "تحكيم M1 متعدد الاستراتيجيات؛ لا تُعتمد الإشارة عند وجود تعارض قوي، والتثبيت قبل الدخول بنحو خمس ثوانٍ."
         quotexClock.reset()
         latchedDecision = M1AlligatorStrategy.waitDecision(
             "اختر إطار M1؛ يحلل الموجّه اتجاه M4 ثم ينتقي استراتيجيات M1 المؤيدة.",
@@ -404,7 +404,17 @@ class ScreenAnalyzerService : Service() {
                         visionResult.closedCandles, liveFormingCandle, baseDecision,
                         OnlineStrategyTrainer.weightsForPrediction(this@ScreenAnalyzerService, activePair + "|Donchian")
                     )
-                    val chosen = TwoStrategySelector.select(alligator, breakout, m4Context)
+                    val adaptiveCandidate = AdaptiveM1Strategy.evaluate(
+                        visibleClosedCandles = visionResult.closedCandles,
+                        formingCandle = liveFormingCandle,
+                        diagnosticBase = baseDecision.copy(closedCandles = visionResult.closedCandles.size)
+                    )
+                    val chosen = TwoStrategySelector.select(
+                        alligator = alligator,
+                        b = breakout,
+                        m4 = m4Context,
+                        additionalCandidates = listOf(adaptiveCandidate)
+                    )
                     when {
                         mappedHistory == null || m4Context == null ->
                             M1AlligatorStrategy.waitDecision(
