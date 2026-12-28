@@ -15,6 +15,28 @@ import kotlin.math.roundToInt
  */
 internal object M1AdvancedStrategyMatrix {
     const val STRATEGY_COUNT = 20
+    val STRATEGY_NAMES = listOf(
+        "EMA Ribbon Pullback",
+        "MACD Zero-Line Continuation",
+        "DMI/ADX Directional Drive",
+        "ATR SuperTrend Continuation",
+        "ROC Acceleration Continuation",
+        "Donchian 20 Breakout",
+        "Bollinger Squeeze Breakout",
+        "Keltner Channel Expansion",
+        "ATR Expansion Breakout",
+        "NR7 Range Expansion",
+        "Bollinger Band Re-entry",
+        "RSI-2 Mean Reversion",
+        "Williams %R Reversal",
+        "CCI ±100 Re-entry",
+        "Stochastic 14-3 Reversal",
+        "Rolling Pivot Rejection",
+        "Swing Pin-Bar Rejection",
+        "Three-Candle Star Reversal",
+        "Double Top/Bottom Neckline",
+        "Liquidity Sweep Reversal"
+    )
 
     enum class Regime(val key: String, val label: String) {
         TREND("TREND", "اتجاه واضح"),
@@ -137,7 +159,7 @@ internal object M1AdvancedStrategyMatrix {
             atrRatio = atrRatio,
             efficiency = efficiency,
             adx = dmi.adx,
-            votes = votes.distinctBy { it.name }
+            votes = votes.distinctBy { it.name }.map { it.copy(regime = regime.key) }
         )
     }
 
