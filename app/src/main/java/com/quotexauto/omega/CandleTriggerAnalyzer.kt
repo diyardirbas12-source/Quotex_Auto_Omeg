@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-data class CandleTriggerAssessment(
+internal data class CandleTriggerAssessment(
     val accepted: Boolean,
     val direction: String,
     val score: Int,
@@ -22,7 +22,7 @@ data class CandleTriggerAssessment(
  * The ratios are scale-free because image-derived OHLC values are chart-relative,
  * not broker prices. History classifies context; the forming candle is only the trigger.
  */
-object CandleTriggerAnalyzer {
+internal object CandleTriggerAnalyzer {
     fun evaluate(
         history: List<VisualCandle>,
         trigger: VisualCandle,
