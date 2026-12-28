@@ -51,6 +51,17 @@ object PaperSignalJournal {
     private const val TABLE = "paper_signals"
     private const val SETTINGS = "q_lens_journal_settings"
     private const val ACTIVE_STRATEGY_NAME = M1AlligatorStrategy.STRATEGY_NAME
+    private const val MULTI_ROUTER_PREFIX = "Adaptive · M1 Router · "
+    private const val MULTI_ROUTER_LIKE = "Adaptive · M1 Router · %"
+    private const val TRACKED_STRATEGY_FILTER = "(strategy_name = ? OR strategy_name = ? OR strategy_name LIKE ?)"
+
+    private fun trackedStrategyArgs() =
+        arrayOf(ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME, MULTI_ROUTER_LIKE)
+
+    internal fun isTrackedStrategy(strategyName: String): Boolean =
+        strategyName == ACTIVE_STRATEGY_NAME ||
+            strategyName == DonchianContinuation.NAME ||
+            strategyName.startsWith(MULTI_ROUTER_PREFIX)
 
     fun activePair(context: Context): String = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
         .getString("active_pair", "غير محدد") ?: "غير محدد"
@@ -127,8 +138,8 @@ object PaperSignalJournal {
                 "SELECT id, direction, entry_value, entry_key, expires_at, " +
                     "trend_feature, momentum_feature, price_feature, secondary_feature, " +
                     "pair, ml_features, ml_probability_up, strategy_name FROM $TABLE " +
-                    "WHERE status='PENDING' AND pair=? AND strategy_name IN (?,?)",
-                arrayOf(selectedPair, ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME)
+                    "WHERE status='PENDING' AND pair=? AND $TRACKED_STRATEGY_FILTER",
+                arrayOf(selectedPair, *trackedStrategyArgs())
             )
             val records = mutableListOf<PendingRecord>()
             pending.use {
@@ -172,7 +183,7 @@ object PaperSignalJournal {
             }
 
             if (recordNewSignal &&
-                decision.strategyName in setOf(ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME) &&
+                isTrackedStrategy(decision.strategyName) &&
                 (decision.signal == "UP" || decision.signal == "DOWN")) {
                 val target = if (targetIntervalId == Long.MIN_VALUE) now / 60_000L else targetIntervalId
                 val signalKey = "$key:$target"
@@ -204,17 +215,22 @@ object PaperSignalJournal {
         }
 
         maturedForTraining.forEach { (record, outcome) ->
-            runCatching {
-                OnlineStrategyTrainer.recordOutcome(
-                    context = context.applicationContext,
-                    trend = record.trend,
-                    momentum = record.momentum,
-                    priceAction = record.priceAction,
-                    secondary = record.secondary,
-                    outcome = outcome,
-                    predictedDirection = record.direction,
-                    pair = if (record.strategy == DonchianContinuation.NAME) record.pair + "|Donchian" else record.pair
-                )
+            // The generic four-feature trainer is calibrated only from legacy
+            // engines whose stored features are genuine feature-group values.
+            // Router strategy outcomes are tracked separately, not fed synthetic votes.
+            if (record.strategy == ACTIVE_STRATEGY_NAME || record.strategy == DonchianContinuation.NAME) {
+                runCatching {
+                    OnlineStrategyTrainer.recordOutcome(
+                        context = context.applicationContext,
+                        trend = record.trend,
+                        momentum = record.momentum,
+                        priceAction = record.priceAction,
+                        secondary = record.secondary,
+                        outcome = outcome,
+                        predictedDirection = record.direction,
+                        pair = if (record.strategy == DonchianContinuation.NAME) record.pair + "|Donchian" else record.pair
+                    )
+                }
             }
         }
     }
@@ -240,8 +256,8 @@ object PaperSignalJournal {
                     "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN status='PENDING' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE strategy_name IN (?,?)",
-                arrayOf(ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME)
+                    "FROM $TABLE WHERE $TRACKED_STRATEGY_FILTER",
+                trackedStrategyArgs()
             ).use { cursor ->
                 if (cursor.moveToFirst()) {
                     total = cursor.getInt(0)
@@ -256,8 +272,8 @@ object PaperSignalJournal {
             val recent = mutableListOf<String>()
             db.rawQuery(
                 "SELECT pair, direction, strength, status, outcome, created_at, strategy_name " +
-                    "FROM $TABLE WHERE strategy_name IN (?,?) ORDER BY id DESC LIMIT 8",
-                arrayOf(ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME)
+                    "FROM $TABLE WHERE $TRACKED_STRATEGY_FILTER ORDER BY id DESC LIMIT 8",
+                trackedStrategyArgs()
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val pair = cursor.getString(0) ?: "غير محدد"
@@ -284,9 +300,9 @@ object PaperSignalJournal {
                     "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name IN (?,?) " +
+                    "FROM $TABLE WHERE status='RESOLVED' AND $TRACKED_STRATEGY_FILTER " +
                     "GROUP BY strategy_name ORDER BY strategy_name",
-                arrayOf(ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME)
+                trackedStrategyArgs()
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val name = cursor.getString(0) ?: "Adaptive Strategy"
@@ -310,9 +326,9 @@ object PaperSignalJournal {
                     "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name IN (?,?) " +
+                    "FROM $TABLE WHERE status='RESOLVED' AND $TRACKED_STRATEGY_FILTER " +
                     "GROUP BY pair ORDER BY pair",
-                arrayOf(ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME)
+                trackedStrategyArgs()
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val pair = cursor.getString(0) ?: "غير محدد"
@@ -333,9 +349,9 @@ object PaperSignalJournal {
             val performancePoints = mutableListOf<Float>()
             db.rawQuery(
                 "SELECT outcome FROM (SELECT id, outcome FROM $TABLE " +
-                    "WHERE status='RESOLVED' AND outcome IN ('WIN','LOSS') AND strategy_name IN (?,?) " +
+                    "WHERE status='RESOLVED' AND outcome IN ('WIN','LOSS') AND $TRACKED_STRATEGY_FILTER " +
                     "ORDER BY id DESC LIMIT 40) ORDER BY id ASC",
-                arrayOf(ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME)
+                trackedStrategyArgs()
             ).use { cursor ->
                 var cumulative = 0f
                 while (cursor.moveToNext()) {
