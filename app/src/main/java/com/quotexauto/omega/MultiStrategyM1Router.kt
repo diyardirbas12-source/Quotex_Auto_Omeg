@@ -25,7 +25,9 @@ object MultiStrategyM1Router {
         val score: Int,
         val name: String,
         val reason: String,
-        val decision: IndicatorDecision
+        val decision: IndicatorDecision,
+        val evidenceGroup: String = name,
+        val regime: String = "ALL"
     )
 
     fun waitDecision(
@@ -118,6 +120,16 @@ object MultiStrategyM1Router {
         }
 
         val analysisBars = if (formingCandle != null) closed + formingCandle else closed
+        val matrix = M1AdvancedStrategyMatrix.evaluate(analysisBars)
+        if (matrix.regime == M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY) {
+            return waitDecision(
+                "تم حجب الدخول مؤقتاً: التذبذب الحالي أعلى بكثير من خطه المرجعي؛ قد تكون حركة M1 غير مستقرة.",
+                count,
+                matrix.regime.label,
+                "نسبة ATR القصير/المرجعي=" + String.format(java.util.Locale.US, "%.2f", matrix.atrRatio) +
+                    "؛ لا تُفعّل استراتيجيات الاتجاه أو الارتداد أثناء الاندفاع غير الطبيعي."
+            )
+        }
         val candidates = mutableListOf<Candidate>()
 
         // Current adaptive router: Alligator, Bollinger/RSI/Stochastic,
@@ -127,11 +139,13 @@ object MultiStrategyM1Router {
             formingCandle = formingCandle,
             diagnosticBase = base
         )
-        addDecisionCandidate(candidates, adaptive, "Adaptive M1 · خمس عائلات", 82)
+        addDecisionCandidate(candidates, adaptive, "Adaptive M1 · خمس عائلات", 82,
+            "ADAPTIVE_BLEND", matrix.regime.key)
 
         // Preserve and actively evaluate the former dedicated Alligator engine.
         val legacyAlligator = M1AlligatorStrategy.evaluate(closed, base)
-        addDecisionCandidate(candidates, legacyAlligator, "Legacy M1 Alligator + AO", 82)
+        addDecisionCandidate(candidates, legacyAlligator, "Legacy M1 Alligator + AO", 82,
+            "TREND_INDICATOR", matrix.regime.key)
 
         // Preserve the multi-horizon engine. It already includes the independent
         // regime-adaptive price-action vote, AdvancedMarketAnalytics and structure.
@@ -164,7 +178,8 @@ object MultiStrategyM1Router {
                 volatilityRatio = multiHorizon.volatilityRatio,
                 modelPrediction = multiHorizon.modelPrediction
             )
-            addDecisionCandidate(candidates, decision, "M1 Multi-Horizon + PA", MIN_SCORE)
+            addDecisionCandidate(candidates, decision, "M1 Multi-Horizon + PA", MIN_SCORE,
+                "MARKET_STRUCTURE", matrix.regime.key)
         }
 
         // Added specialist families, all constrained to the M4 direction.
@@ -186,7 +201,57 @@ object MultiStrategyM1Router {
                 secondaryFeature = sign * 0.58,
                 marketRegime = m4.marketRegime
             )
-            addDecisionCandidate(candidates, decision, vote.name, MIN_SCORE)
+            addDecisionCandidate(
+                candidates, decision, vote.name, MIN_SCORE,
+                specialistEvidenceGroup(vote.name), matrix.regime.key
+            )
+        }
+
+        // Twenty additional strategies are evaluated only in the market regime
+        // they were designed for. They can challenge M4, but irrelevant regimes
+        // do not vote against the current setup.
+        matrix.votes.forEach { vote ->
+            val sign = if (vote.direction == "UP") 1.0 else -1.0
+            val decision = base.copy(
+                signal = vote.direction,
+                strengthScore = vote.score,
+                strategyName = vote.name,
+                reason = vote.reason,
+                directionBias = vote.direction,
+                trendFeature = sign * 0.70,
+                momentumFeature = sign * 0.68,
+                priceActionFeature = sign * 0.72,
+                secondaryFeature = sign * 0.60,
+                marketRegime = matrix.regime.label
+            )
+            addDecisionCandidate(
+                candidates, decision, vote.name, MIN_SCORE,
+                vote.evidenceGroup, matrix.regime.key
+            )
+        }
+
+        // Treat broad market analytics as one evidence family, not a universal
+        // veto. A single disagreement is recorded and penalized; it is not
+        // allowed to erase several independent, regime-appropriate confirmations.
+        if (marketContext.fusedDirection in setOf("UP", "DOWN") &&
+            marketContext.fusedStrength >= 0.68
+        ) {
+            val sign = if (marketContext.fusedDirection == "UP") 1.0 else -1.0
+            val contextScore = (74.0 + marketContext.fusedStrength * 22.0).roundToInt().coerceIn(76, 96)
+            val contextDecision = base.copy(
+                signal = marketContext.fusedDirection!!,
+                strengthScore = contextScore,
+                strategyName = "Advanced Market Analytics",
+                reason = marketContext.voteSummary,
+                directionBias = marketContext.fusedDirection!!,
+                trendFeature = sign * marketContext.fusedStrength,
+                momentumFeature = sign * marketContext.fusedStrength,
+                marketRegime = matrix.regime.label
+            )
+            addDecisionCandidate(
+                candidates, contextDecision, "Advanced Market Analytics", MIN_SCORE,
+                "MARKET_STRUCTURE", matrix.regime.key
+            )
         }
 
         // A separate market-structure veto prevents a strong-looking pattern
@@ -204,30 +269,34 @@ object MultiStrategyM1Router {
                     "؛ مرشح الاختراق الكاذب فعّال."
             )
         }
-        if (marketContext.fusedDirection != null &&
-            marketContext.fusedDirection != m4.signal &&
-            marketContext.fusedStrength >= 0.78
-        ) {
-            return waitDecision(
-                "تحليل الاتجاه/الزخم/الدعم والمقاومة يعارض اتجاه M4 بقوة؛ " +
-                    "تم حجب الإشارة حتى يزول التعارض.",
-                count,
-                m4.marketRegime,
-                "M4=" + m4.signal + " مقابل توافق التحليلات المستقلة=" +
-                    marketContext.fusedDirection
-            )
+        val regimeCandidates = candidates.filter { it.regime == matrix.regime.key }
+            .distinctBy { it.name }
+        val alignedRaw = regimeCandidates.filter { it.direction == m4.signal }
+        val opposingRaw = regimeCandidates.filter { it.direction != m4.signal }
+
+        // Collapse correlated strategies into independent evidence groups. For
+        // example, MACD and ROC cannot count as two separate confirmations.
+        val aligned = alignedRaw.groupBy { it.evidenceGroup }
+            .map { (_, group) -> group.maxBy { it.score } }
+            .sortedByDescending { it.score }
+        val opposingGroups = opposingRaw.filter { it.score >= MIN_SCORE }
+            .groupBy { it.evidenceGroup }
+            .mapValues { (_, group) -> group.maxBy { it.score } }
+        val opposingMean = opposingGroups.values.map { it.score }.average().let {
+            if (it.isFinite()) it else 0.0
         }
 
-        val aligned = candidates.filter { it.direction == m4.signal }
-            .distinctBy { it.name }
-        val opposing = candidates.filter { it.direction != m4.signal }
-            .distinctBy { it.name }
-        if (opposing.any { it.score >= MIN_SCORE }) {
+        // No individual indicator can veto a setup by itself. A conflict blocks
+        // only when at least two independent families, active in this same
+        // regime, strongly support the opposite direction.
+        if (opposingGroups.size >= 2 && opposingMean >= 85.0) {
             return waitDecision(
-                "أحد محركات M1 القوية يعارض اتجاه الأربع دقائق؛ لا يتم اختيار الإشارة بالأغلبية العمياء.",
+                "تم حجب الصفقة بسبب تعارض حقيقي: مجموعتان مستقلتان أو أكثر من استراتيجيات نظام السوق الحالي تؤيد الاتجاه المعاكس.",
                 count,
-                m4.marketRegime,
-                "المؤيد لـ M4=" + aligned.size + "؛ المعارض القوي=" + opposing.size
+                matrix.regime.label,
+                "M4=" + m4.signal + "؛ مجموعات التأييد=" + aligned.size +
+                    "؛ مجموعات المعارضة القوية=" + opposingGroups.size +
+                    "؛ متوسط المعارضة=" + opposingMean.roundToInt() + "/100."
             )
         }
         if (aligned.size < MIN_MATCHING_STRATEGIES) {
@@ -238,8 +307,9 @@ object MultiStrategyM1Router {
                 count,
                 m4.marketRegime,
                 "M4=" + m4.signal + " بدرجة " + m4.strengthScore +
-                    "؛ مرشحو M1 المؤيدون=" + aligned.size +
-                    "؛ العائلات المفحوصة=" + M1SpecialistStrategyLibrary.FAMILY_NAMES.joinToString(" | ")
+                    "؛ مجموعات الأدلة المستقلة المؤيدة=" + aligned.size +
+                    "؛ نظام السوق=" + matrix.regime.label +
+                    "؛ استراتيجيات M1 الجديدة=" + M1AdvancedStrategyMatrix.STRATEGY_COUNT
             )
         }
 
@@ -248,8 +318,12 @@ object MultiStrategyM1Router {
         val meanM1 = aligned.map { it.score }.average()
         val extraAgreement = ((aligned.size - MIN_MATCHING_STRATEGIES) * 1.5)
             .coerceIn(0.0, 4.0)
+        val conflictPenalty = when {
+            opposingGroups.size >= 1 -> (2 + opposingGroups.size * 2).coerceAtMost(7)
+            else -> 0
+        }
         val consensusScore = (
-            meanM1 * 0.72 + m4.strengthScore * 0.28 + extraAgreement
+            meanM1 * 0.72 + m4.strengthScore * 0.28 + extraAgreement - conflictPenalty
         ).roundToInt().coerceIn(0, 100)
 
         if (consensusScore < MIN_SCORE) {
@@ -272,16 +346,19 @@ object MultiStrategyM1Router {
             strengthScore = consensusScore,
             instantTrend = directionLabel + " — إشارة M1",
             overallTrend = m4.overallTrend,
-            marketRegime = m4.marketRegime,
+            marketRegime = matrix.regime.label + " • " + m4.marketRegime,
             strategyName = "Adaptive · M1 Router · " + selected.name,
             strategyConsensus = "M4=" + m4.signal + " (" + m4.strengthScore +
-                "/100) | تأكيد M1: " + names + " | عدد المؤيدين=" +
-                aligned.size + " | من دون معارضة قوية",
+                "/100) | نظام M1=" + matrix.regime.label +
+                " | تأكيد مستقل: " + names + " | مجموعات التأييد=" +
+                aligned.size + " | مجموعات المعارضة القوية=" + opposingGroups.size,
             reason = directionLabel + " — اختيرت «" + selected.name +
-                "» لأنها اجتازت شروط نظام السوق واتجاه M4. " +
-                "الاستراتيجيات المؤيدة: " + names +
-                ". الدرجة النهائية " + consensusScore +
-                "/100 هي توافق فني وليست احتمال ربح أو ضماناً.",
+                "» لأنها ملائمة لنظام السوق الحالي ومتوافقة مع M4. " +
+                "مجموعات الأدلة المستقلة المؤيدة: " + names +
+                ". عدد الاستراتيجيات الجديدة المفحوصة=" + M1AdvancedStrategyMatrix.STRATEGY_COUNT +
+                "؛ المعارضة غير المستقلة أو غير الكافية لا تلغي الإشارة، بل تخفض درجتها. " +
+                "الدرجة النهائية " + consensusScore +
+                "/100 توافق فني وليست احتمال ربح أو ضماناً.",
             falseBreakout = null,
             volatilityRatio = selected.decision.volatilityRatio,
             closedCandles = count
@@ -317,7 +394,9 @@ object MultiStrategyM1Router {
         output: MutableList<Candidate>,
         decision: IndicatorDecision,
         name: String,
-        minimum: Int
+        minimum: Int,
+        evidenceGroup: String = name,
+        regime: String = "ALL"
     ) {
         if (decision.signal !in setOf("UP", "DOWN") || decision.strengthScore < minimum) return
         output.add(
@@ -326,9 +405,19 @@ object MultiStrategyM1Router {
                 score = decision.strengthScore.coerceIn(0, 100),
                 name = name,
                 reason = decision.reason,
-                decision = decision
+                decision = decision,
+                evidenceGroup = evidenceGroup,
+                regime = regime
             )
         )
+    }
+
+    private fun specialistEvidenceGroup(name: String): String = when (name) {
+        "Keltner EMA Pullback", "Parabolic SAR", "Ichimoku Cloud" -> "SPECIALIST_TREND"
+        "Fibonacci Retracement" -> "SPECIALIST_STRUCTURE"
+        "Engulfing at S/R" -> "SPECIALIST_CANDLE"
+        "Inside-Bar Expansion" -> "SPECIALIST_BREAKOUT"
+        else -> "SPECIALIST_" + name
     }
 
     private fun valid(c: VisualCandle): Boolean =
