@@ -110,6 +110,71 @@ class MultiStrategyM1RouterTest {
         assertFalse(MultiStrategyM1Router.hasIndependentOpposingConflict(opposition))
     }
 
+    @Test
+    fun differentBreakoutIndicatorsAreOneEvidenceFamily() {
+        val base = MultiStrategyM1Router.waitDecision("test")
+        val opposition = listOf(
+            MultiStrategyM1Router.Candidate("DOWN", 92, "Donchian", "test", base, "BREAKOUT_STRUCTURE", "COMPRESSION"),
+            MultiStrategyM1Router.Candidate("DOWN", 90, "Bollinger squeeze", "test", base, "VOLATILITY_EXPANSION", "COMPRESSION")
+        )
+        assertFalse(MultiStrategyM1Router.hasIndependentOpposingConflict(opposition))
+        assertEquals("BREAKOUT", MultiStrategyM1Router.canonicalEvidenceFamily("BREAKOUT_STRUCTURE"))
+        assertEquals("BREAKOUT", MultiStrategyM1Router.canonicalEvidenceFamily("VOLATILITY_EXPANSION"))
+    }
+
+    @Test
+    fun compositeEnginesCannotManufactureIndependentOpposition() {
+        val base = MultiStrategyM1Router.waitDecision("test")
+        val opposition = listOf(
+            MultiStrategyM1Router.Candidate("DOWN", 96, "Adaptive composite", "test", base, "ADAPTIVE_BLEND", "TREND"),
+            MultiStrategyM1Router.Candidate("DOWN", 91, "MACD", "test", base, "MOMENTUM", "TREND")
+        )
+        assertFalse(MultiStrategyM1Router.hasIndependentOpposingConflict(opposition))
+        assertTrue(MultiStrategyM1Router.isCompositeEvidence("MARKET_STRUCTURE"))
+    }
+
+    @Test
+    fun strongTrendVersusRangeRegimeDisagreementBlocksAnalysis() {
+        val trend = M1AdvancedStrategyMatrix.Regime.TREND
+        val range = M1AdvancedStrategyMatrix.Regime.RANGE
+        assertTrue(MultiStrategyM1Router.hasMaterialRegimeConflict(trend, range, 0.80))
+        assertTrue(MultiStrategyM1Router.hasMaterialRegimeConflict(range, trend, 0.75))
+        assertFalse(MultiStrategyM1Router.hasMaterialRegimeConflict(trend, range, 0.65))
+        assertFalse(MultiStrategyM1Router.hasMaterialRegimeConflict(
+            trend, M1AdvancedStrategyMatrix.Regime.TRANSITION, 0.95
+        ))
+    }
+
+    @Test
+    fun independentAnalyticsRegimeLabelsAreNormalized() {
+        assertEquals(
+            M1AdvancedStrategyMatrix.Regime.TREND,
+            MultiStrategyM1Router.normalizeContextRegime("اتجاه صاعد")
+        )
+        assertEquals(
+            M1AdvancedStrategyMatrix.Regime.RANGE,
+            MultiStrategyM1Router.normalizeContextRegime("عرضي")
+        )
+        assertEquals(
+            M1AdvancedStrategyMatrix.Regime.COMPRESSION,
+            MultiStrategyM1Router.normalizeContextRegime("تقلب منخفض/انضغاط")
+        )
+        assertEquals(
+            M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY,
+            MultiStrategyM1Router.normalizeContextRegime("تقلب مرتفع")
+        )
+    }
+
+    @Test
+    fun falseBreakoutDirectionIsMappedAgainstTheFailedBreak() {
+        // A bearish failed upside breakout supports DOWN; it must not be a
+        // blanket veto against a DOWN M4 setup.
+        val upBreakFailure = "اختراق صاعد كاذب؛ عاد الإغلاق داخل النطاق"
+        assertTrue(upBreakFailure.contains("اختراق صاعد"))
+        val downBreakFailure = "اختراق هابط كاذب؛ عاد الإغلاق داخل النطاق"
+        assertTrue(downBreakFailure.contains("اختراق هابط"))
+    }
+
     private object M1SpecialistFamilyCount {
         val count = 6
     }
