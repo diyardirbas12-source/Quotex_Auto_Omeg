@@ -8,7 +8,7 @@ package com.quotexauto.omega
 class SignalConsensusGate(
     private val windowSize: Int = 3,
     private val requiredMatches: Int = 2,
-    private val minimumScore: Int = StrategyEngine.ENTRY_SCORE_FLOOR
+    private val minimumScore: Int = 0
 ) {
     private val history = mutableListOf<IndicatorDecision?>()
 
@@ -38,8 +38,8 @@ class SignalConsensusGate(
         val meanScore = matching.map { it.strengthScore }.average().toInt()
         val opposing = history.count { it != null && it.signal != direction }
         val confirmedScore = (meanScore - opposing * 3).coerceIn(
-            StrategyEngine.ENTRY_SCORE_FLOOR,
-            96
+            0,
+            100
         )
         val bestReason = matching.maxByOrNull { it.strengthScore }?.reason ?: return null
         return matching.last().copy(
@@ -76,8 +76,8 @@ class SignalConsensusGate(
         val meanScore = selected.map { it.strengthScore }.average().toInt()
         val samplePenalty = (requiredMatches - selected.size).coerceAtLeast(0) * 4
         val confirmedScore = (meanScore - samplePenalty - opposing * 3 - 6).coerceIn(
-            StrategyEngine.ENTRY_SCORE_FLOOR,
-            96
+            0,
+            100
         )
         val direction = selected.first().signal
         return selected.last().copy(
