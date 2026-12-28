@@ -1,49 +1,61 @@
-# Q-LENS 16.0.0 — Alligator Trend Continuation
+# Q-LENS 18.1.0 — Regime-Adaptive M1 Analysis
 
-Android visual-chart analyzer for the currently selected Quotex chart. It reads the screen through Android MediaProjection, extracts candle OHLC visually, and never places orders.
+Android visual-chart analyzer for the currently selected Quotex chart. It reads visible candle OHLC through Android MediaProjection and chart-image processing. It does not place orders and does not claim access to official broker OHLC or settlement data.
 
-## One entry strategy only
+## Twenty additional M1 strategies
 
-The only active entry strategy is **Alligator Trend Continuation**:
-- Bill Williams Alligator SMMA(13/8/5) alignment, slope and mouth width.
-- Awesome Oscillator (5/34) momentum confirmation.
-- RSI(14) confirmation and ATR regime screening.
-- A pullback toward the Alligator lines followed by a live M1 candle structure break.
-- Candle-body/close-location checks and an ATR extension cap to reject late chasing.
-- Minimum technical-confluence score remains 82/100. It is not a win probability.
+The new matrix contains 20 additional price-only strategies. It does not run every strategy as an unconditional vote. It first classifies the current market regime, then evaluates only the strategies suited to that regime.
 
-All other M1 entry-strategy routers are no longer called by the live signal service. The M4 calculation below is a direction-context veto only; it is not a second entry strategy.
+### Trend regime
+1. EMA Ribbon Pullback (EMA 9/21/34).
+2. MACD Zero-Line Continuation.
+3. DMI/ADX Directional Drive.
+4. ATR SuperTrend Continuation.
+5. ROC Acceleration Continuation.
 
-## M4 context filter and M1 signal
+### Compression / transition regime
+6. Donchian 20 Breakout.
+7. Bollinger Squeeze Breakout.
+8. Keltner Channel Expansion.
+9. ATR Expansion Breakout.
+10. NR7 Range Expansion.
 
-- Uses at least 50 completed M1 candles for the Alligator indicator history.
-- Uses the currently forming M1 candle separately as a live trigger and rejects invalid or out-of-order forming OHLC.
-- Aggregates visible completed M1 candles into UTC-aligned M4 context bars using the synchronized clock read from Quotex.
-- The M4 context must have a clear direction and meet its context threshold. It must agree with the Alligator M1 direction; disagreement blocks the signal.
-- The Alligator engine is the sole source of UP/DOWN entry candidates.
-- The signal gate opens its candidate window eight seconds before the next M1 candle and finalizes between five and four seconds before the new candle. If the deadline or clock sync is missed, the minute is skipped; the app never publishes a late signal.
+### Range regime
+11. Bollinger Band Re-entry.
+12. RSI-2 Mean Reversion.
+13. Williams %R Reversal.
+14. CCI ±100 Re-entry.
+15. Stochastic 14-3 Reversal.
+16. Rolling Pivot Rejection.
+17. Swing Pin-Bar Rejection.
+18. Three-Candle Star Reversal.
+19. Double Top/Bottom Neckline.
+20. Liquidity Sweep Reversal.
 
-## Outcome learning
+The previous Adaptive M1 engine, multi-horizon analytics, Alligator strategy and six specialist setups remain in the project. Trend-only engines such as Alligator, Parabolic SAR and Ichimoku are counted only in trend conditions. Breakout, range and reversal tools are selected only in regimes matching their assumptions. No volume-dependent strategy is represented as volume-confirmed because the visible chart feed does not supply reliable volume data.
 
-- Every locked Alligator signal is stored in the local paper journal for its target one-minute interval.
-- After the target interval matures and a new closed candle is observed, WIN/LOSS outcomes update the Alligator evidence weights.
-- Training is isolated by the active asset. Draws, pending signals, stale signals, unknown assets and records from other strategies are excluded.
-- Learned weights begin affecting the Alligator score only after at least 25 resolved WIN/LOSS examples for that asset; influence is bounded to ±5 score points.
-- This is online calibration of the Alligator evidence groups, not a guarantee of higher returns.
+## Conflict arbitration
 
-## Quotex clock and data limitations
+- M4 remains the higher-timeframe direction/context filter. At least 50 closed M1 candles are required, and M4 bars are aligned to the synchronized Quotex UTC minute.
+- Similar indicators are grouped into evidence families. MACD and ROC, for example, do not count as two independent confirmations when they share the same momentum evidence group.
+- A single opposing candidate cannot veto an otherwise supported setup. A conflict blocks entry only when at least two independent, regime-applicable evidence groups strongly support the opposite direction and their mean score is at least 85/100.
+- One strong opposing group applies a limited score penalty instead of automatically forcing SCAN. Strategies from irrelevant market regimes are not counted as conflicts.
+- Unusually high volatility is screened out rather than forcing a directional signal.
+- A final technical-confluence threshold of 82/100 is retained. The score is not a win probability.
 
-- The app reads the visible UTC clock from the Quotex screenshot using OCR. At least two recent consistent reads are required.
-- The app does not access official broker OHLC, order, payout, balance or settlement APIs.
-- Candle OHLC is extracted from screen pixels and chart-relative coordinates. Zoom, scaling, overlays, missed candles and chart movement can affect extraction.
-- Paper outcomes are inferred from chart-relative entry/exit values, not verified broker settlement records. A chart rescale between signal and outcome can distort the measured result.
-- Only the currently visible asset is analyzed. Switch the selected chart in Quotex to analyze another asset.
+## Timing, data and limitations
+
+- The synchronized visible Quotex UTC clock is used for minute-boundary alignment and the existing signal timing gate.
+- The app reads the visible screen using Android MediaProjection. Candle OHLC is inferred from pixels and may be affected by zoom, scaling, overlays, missed candles and chart layout changes.
+- The app does not connect to an official Quotex market-data, order, payout, balance or settlement API.
+- Paper outcomes inferred from chart values are not verified broker settlement records.
+- Strategy scores require forward testing on the same asset and chart configuration. No indicator or combination can guarantee the next one-minute candle.
 
 ## Build
 
-Version: `16.0.0` (versionCode 36)  
+Version: `18.1.0` (versionCode 39)  
 Package: `com.quotexauto.vision`
 
-GitHub Actions builds the debug APK and runs unit tests for every push.
+GitHub Actions builds the debug APK and runs unit tests for every push to this branch.
 
-Q-LENS is an analysis aid only. No strategy can guarantee the next one-minute candle. Validate behavior in a demo account before considering any real-money use.
+Validate the app on a demo account before considering any real-money use.
