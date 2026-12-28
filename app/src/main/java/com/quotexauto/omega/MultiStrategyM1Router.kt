@@ -128,7 +128,9 @@ object MultiStrategyM1Router {
 
         val analysisBars = closed + formingCandle
         val marketContext = AdvancedMarketAnalytics.evaluate(analysisBars)
-        val structure = MarketStructure.evaluate(analysisBars)
+        // Pivots, CHoCH and failed-break decisions are based on completed candles only.
+        val closedStructure = MarketStructure.evaluate(closed)
+        val falseBreakoutAssessment = M1SequenceStructureAnalyzer.falseBreakoutFilter(closed)
         val matrix = M1AdvancedStrategyMatrix.evaluate(analysisBars)
         if (matrix.regime == M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY) {
             return waitDecision(
@@ -169,13 +171,16 @@ object MultiStrategyM1Router {
                     (marketContext.fusedStrength * 100.0).roundToInt() + "/100."
             )
         }
-        if (hasStrongDirectionConflict(structure.direction, m4.signal, abs(structure.score), 0.68)) {
+        if (hasStrongDirectionConflict(
+                closedStructure.direction, m4.signal, abs(closedStructure.score), 0.68
+            )
+        ) {
             return waitDecision(
-                "تم حجب الإشارة: بنية القمم والقيعان والسيولة تعارض اتجاه M4.",
+                "تم حجب الإشارة: بنية القمم والقيعان المؤكدة على شموع M1 المغلقة تعارض اتجاه M4.",
                 count,
                 matrix.regime.label,
-                "M4=" + m4.signal + "؛ اتجاه البنية=" + structure.direction +
-                    "؛ قوة البنية=" + (abs(structure.score) * 100.0).roundToInt() + "/100."
+                "M4=" + m4.signal + "؛ اتجاه البنية المغلقة=" + closedStructure.direction +
+                    "؛ قوة البنية=" + (abs(closedStructure.score) * 100.0).roundToInt() + "/100."
             )
         }
 
@@ -201,6 +206,90 @@ object MultiStrategyM1Router {
         }
 
         val candidates = mutableListOf<Candidate>()
+
+        // A continuation setup is eligible only in a classified trend regime.
+        val trendContinuationVote = if (matrix.regime == M1AdvancedStrategyMatrix.Regime.TREND) {
+            M1SequenceStructureAnalyzer.trendContinuation(closed, formingCandle, m4.signal)
+        } else null
+        trendContinuationVote?.let { vote ->
+            val sign = if (vote.direction == "UP") 1.0 else -1.0
+            val decision = base.copy(
+                signal = vote.direction, strengthScore = vote.score,
+                strategyName = vote.name, reason = vote.reason,
+                directionBias = vote.direction, trendFeature = sign * 0.78,
+                momentumFeature = sign * 0.64, priceActionFeature = sign * 0.72,
+                secondaryFeature = sign * 0.52, marketRegime = matrix.regime.label
+            )
+            addDecisionCandidate(candidates, decision, vote.name, MIN_SCORE,
+                "TREND_STRUCTURE", matrix.regime.key)
+        }
+
+        // Candle-sequence confirmation is used in directional/transitional
+        // conditions, not in the middle of a range or during abnormal volatility.
+        val sequenceVote = if (matrix.regime in setOf(
+                M1AdvancedStrategyMatrix.Regime.TREND,
+                M1AdvancedStrategyMatrix.Regime.TRANSITION,
+                M1AdvancedStrategyMatrix.Regime.COMPRESSION
+            )
+        ) M1SequenceStructureAnalyzer.candleSequence(closed, formingCandle, m4.signal) else null
+        sequenceVote?.let { vote ->
+            val sign = if (vote.direction == "UP") 1.0 else -1.0
+            val decision = base.copy(
+                signal = vote.direction, strengthScore = vote.score,
+                strategyName = vote.name, reason = vote.reason,
+                directionBias = vote.direction, trendFeature = sign * 0.62,
+                momentumFeature = sign * 0.58, priceActionFeature = sign * 0.82,
+                secondaryFeature = sign * 0.48, marketRegime = matrix.regime.label
+            )
+            addDecisionCandidate(candidates, decision, vote.name, MIN_SCORE,
+                "CANDLE_SEQUENCE", matrix.regime.key)
+        }
+
+        // CHoCH is a structure-shift candidate computed from closed M1 bars.
+        // If it points against M4, it remains an opposing vote and can block entry.
+        val chochVote = if (matrix.regime !in setOf(
+                M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY,
+                M1AdvancedStrategyMatrix.Regime.INSUFFICIENT
+            )
+        ) M1SequenceStructureAnalyzer.changeOfCharacter(closed) else null
+        chochVote?.let { vote ->
+            val sign = if (vote.direction == "UP") 1.0 else -1.0
+            val decision = base.copy(
+                signal = vote.direction, strengthScore = vote.score,
+                strategyName = vote.name, reason = vote.reason,
+                directionBias = vote.direction, trendFeature = sign * 0.58,
+                momentumFeature = sign * 0.60, priceActionFeature = sign * 0.84,
+                secondaryFeature = sign * 0.42, marketRegime = matrix.regime.label
+            )
+            addDecisionCandidate(candidates, decision, vote.name, MIN_SCORE,
+                "STRUCTURE_SHIFT", matrix.regime.key)
+        }
+
+        // A failed-break reversal is a RANGE/TRANSITION tool. It shares the
+        // existing price-level reversal evidence family to prevent double-counting
+        // with liquidity sweeps and swing-rejection strategies.
+        val falseBreakoutDirection = falseBreakoutAssessment?.direction
+        if (falseBreakoutAssessment != null &&
+            falseBreakoutAssessment.score >= MIN_SCORE &&
+            falseBreakoutAssessment.direction == m4.signal &&
+            matrix.regime in setOf(
+                M1AdvancedStrategyMatrix.Regime.RANGE,
+                M1AdvancedStrategyMatrix.Regime.TRANSITION
+            )
+        ) {
+            val vote = falseBreakoutAssessment
+            val sign = if (vote.direction == "UP") 1.0 else -1.0
+            val decision = base.copy(
+                signal = vote.direction, strengthScore = vote.score,
+                strategyName = "False Breakout Filter", reason = vote.reason,
+                directionBias = vote.direction, trendFeature = sign * 0.50,
+                momentumFeature = sign * 0.55, priceActionFeature = sign * 0.86,
+                secondaryFeature = sign * 0.42, marketRegime = matrix.regime.label,
+                falseBreakout = vote.label
+            )
+            addDecisionCandidate(candidates, decision, "False Breakout Filter", MIN_SCORE,
+                "LEVEL_REVERSAL", matrix.regime.key)
+        }
 
         // Current adaptive router: Alligator, Bollinger/RSI/Stochastic,
         // Donchian/ATR, squeeze breakout and EMA/MACD momentum.
@@ -348,18 +437,21 @@ object MultiStrategyM1Router {
             )
         }
 
-        // A failed upside break is bearish evidence; a failed downside break
-        // is bullish evidence. Only block when that evidence directly opposes M4.
-        val falseBreakout = marketContext.falseBreakout ?: structure.falseBreakout
-        val falseBreakoutDirection = falseBreakoutDirection(falseBreakout)
-        if (falseBreakoutDirection != null && falseBreakoutDirection != m4.signal) {
+        // Only a completed M1 candle can confirm a failed breakout. The still-forming
+        // candle is deliberately excluded from this reversal veto.
+        val falseBreakout = falseBreakoutAssessment
+        if (falseBreakout != null &&
+            falseBreakout.score >= 78 &&
+            falseBreakout.direction != m4.signal
+        ) {
             return waitDecision(
-                "تم حجب الإشارة لأن الاختراق الكاذب المكتشف يعاكس اتجاه الأربع دقائق: " + falseBreakout,
+                "تم حجب الإشارة: فلتر الاختراق الكاذب على شمعة M1 مغلقة يعارض اتجاه M4: " +
+                    falseBreakout.label,
                 count,
                 m4.marketRegime,
-                "M4=" + m4.signal + "؛ اتجاه أثر الاختراق الكاذب=" +
-                    (falseBreakoutDirection ?: "غير محسوم") +
-                    "؛ مرشحو M1=" + candidates.size
+                "M4=" + m4.signal + "؛ اتجاه الاختراق الفاشل=" +
+                    falseBreakout.direction + "؛ قوة الدليل=" + falseBreakout.score +
+                    "/100؛ لا تُحتسب الشمعة الجارية كتأكيد."
             )
         }
         val regimeCandidates = candidates.filter { it.regime == matrix.regime.key }
@@ -444,9 +536,13 @@ object MultiStrategyM1Router {
             marketRegime = matrix.regime.label + " • " + m4.marketRegime,
             strategyName = "Adaptive · M1 Router · " + selected.name,
             strategyConsensus = "M4=" + m4.signal + " (" + m4.strengthScore +
-                "/100) | نظام M1=" + matrix.regime.label +
+                "/100؛ " + m4.marketRegime + ") | نظام M1=" + matrix.regime.label +
                 " | تأكيد مستقل: " + names + " | مجموعات التأييد=" +
                 aligned.size + " | مجموعات المعارضة القوية=" + opposingGroups.size +
+                " | Trend Continuation=" + (trendContinuationVote?.score?.toString() ?: "—") +
+                " | Candle Sequence=" + (sequenceVote?.score?.toString() ?: "—") +
+                " | CHoCH=" + (chochVote?.direction ?: "—") +
+                " | False Breakout=" + (falseBreakout?.direction ?: "—") +
                 " | شمعة التأكيد=" + triggerAssessment.pattern +
                 " (" + triggerAssessment.score + "/100)",
             reason = directionLabel + " — اختيرت «" + selected.name +
@@ -458,7 +554,7 @@ object MultiStrategyM1Router {
                 "؛ تعارض أي عائلة مستقلة قوية يوقف الإشارة. " +
                 "الدرجة النهائية " + consensusScore +
                 "/100 توافق فني وليست احتمال ربح أو ضماناً.",
-            falseBreakout = null,
+            falseBreakout = falseBreakout?.label,
             volatilityRatio = selected.decision.volatilityRatio,
             closedCandles = count
         )
@@ -500,6 +596,9 @@ object MultiStrategyM1Router {
             "MOMENTUM", "TREND_MOMENTUM", "MACD", "ROC", "ROC_ACCELERATION" -> "MOMENTUM"
             "BREAKOUT_STRUCTURE", "VOLATILITY_EXPANSION", "RANGE_COMPRESSION",
             "BREAKOUT", "DONCHIAN_BREAKOUT", "KELTNER_EXPANSION", "ATR_EXPANSION", "NR7" -> "BREAKOUT"
+            "CANDLE_SEQUENCE", "SEQUENCE_PRICE_ACTION" -> "CANDLE_SEQUENCE"
+            "STRUCTURE_SHIFT", "CHOCH", "CHANGE_OF_CHARACTER" -> "STRUCTURE_SHIFT"
+            "FALSE_BREAKOUT", "FAILED_BREAKOUT", "LEVEL_REVERSAL" -> "LEVEL_REVERSAL"
             "OSCILLATOR_EXTREME", "MEAN_REVERSION", "OSCILLATOR", "RSI",
             "STOCHASTIC", "CCI", "WILLIAMS" -> "MEAN_REVERSION"
             "PRICE_LEVEL_REVERSAL", "LIQUIDITY_STRUCTURE", "SWING_STRUCTURE",
