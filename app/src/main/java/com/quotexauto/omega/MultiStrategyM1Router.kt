@@ -268,7 +268,6 @@ object MultiStrategyM1Router {
         // A failed-break reversal is a RANGE/TRANSITION tool. It shares the
         // existing price-level reversal evidence family to prevent double-counting
         // with liquidity sweeps and swing-rejection strategies.
-        val falseBreakoutDirection = falseBreakoutAssessment?.direction
         if (falseBreakoutAssessment != null &&
             falseBreakoutAssessment.score >= MIN_SCORE &&
             falseBreakoutAssessment.direction == m4.signal &&
@@ -413,9 +412,8 @@ object MultiStrategyM1Router {
             )
         }
 
-        // Treat broad market analytics as one evidence family, not a universal
-        // veto. A single disagreement is recorded and penalized; it is not
-        // allowed to erase several independent, regime-appropriate confirmations.
+        // Broad market analytics remain a composite diagnostic, not a separate
+        // independent vote. Conflicting independent families are arbitrated below.
         if ((marketContext.fusedDirection == "UP" || marketContext.fusedDirection == "DOWN") &&
             marketContext.fusedStrength >= 0.68
         ) {
@@ -598,7 +596,7 @@ object MultiStrategyM1Router {
             "BREAKOUT", "DONCHIAN_BREAKOUT", "KELTNER_EXPANSION", "ATR_EXPANSION", "NR7" -> "BREAKOUT"
             "CANDLE_SEQUENCE", "SEQUENCE_PRICE_ACTION" -> "CANDLE_SEQUENCE"
             "STRUCTURE_SHIFT", "CHOCH", "CHANGE_OF_CHARACTER" -> "STRUCTURE_SHIFT"
-            "FALSE_BREAKOUT", "FAILED_BREAKOUT", "LEVEL_REVERSAL" -> "LEVEL_REVERSAL"
+            "FALSE_BREAKOUT", "FAILED_BREAKOUT" -> "LEVEL_REVERSAL"
             "OSCILLATOR_EXTREME", "MEAN_REVERSION", "OSCILLATOR", "RSI",
             "STOCHASTIC", "CCI", "WILLIAMS" -> "MEAN_REVERSION"
             "PRICE_LEVEL_REVERSAL", "LIQUIDITY_STRUCTURE", "SWING_STRUCTURE",
