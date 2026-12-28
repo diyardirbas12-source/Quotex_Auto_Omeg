@@ -8,9 +8,9 @@ package com.quotexauto.omega
  * router choice from being presented as one stable recommendation.
  */
 class SignalConsensusGate(
-    private val windowSize: Int = 7,
-    private val requiredMatches: Int = 5,
-    private val minimumScore: Int = 82
+    private val windowSize: Int = 3,
+    private val requiredMatches: Int = 2,
+    private val minimumScore: Int = 0
 ) {
     private val history = mutableListOf<IndicatorDecision?>()
 
