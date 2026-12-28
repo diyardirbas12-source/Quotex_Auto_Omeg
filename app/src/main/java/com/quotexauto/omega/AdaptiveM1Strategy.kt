@@ -71,6 +71,7 @@ object AdaptiveM1Strategy {
 
     fun evaluate(
         visibleClosedCandles: List<VisualCandle>,
+        formingCandle: VisualCandle? = null,
         diagnosticBase: IndicatorDecision = waitDecision("جارٍ تحليل السوق")
     ): IndicatorDecision {
         val count = visibleClosedCandles.size
@@ -83,15 +84,27 @@ object AdaptiveM1Strategy {
             )
         }
 
-        val candles = visibleClosedCandles.takeLast(REQUIRED_CANDLES)
-        if (candles.any { !valid(it) } || candles.zipWithNext().any { it.first.x >= it.second.x }) {
+        val closedHistory = visibleClosedCandles.takeLast(REQUIRED_CANDLES)
+        if (closedHistory.any { !valid(it) } ||
+            closedHistory.zipWithNext().any { it.first.x >= it.second.x }
+        ) {
             return waitDecision(
                 "فشل التحقق من OHLC أو ترتيب الشموع؛ لا يصدر المحرك إشارة من بيانات مشوهة.",
                 count,
                 "بيانات مرفوضة"
             )
         }
-
+        if (formingCandle != null && (!valid(formingCandle) || formingCandle.x <= closedHistory.last().x)) {
+            return waitDecision(
+                "الشمعة الحالية غير صالحة أو ترتيبها غير متصل؛ أوقفت إشارة الدقيقة التالية حتى تصحيح قراءة الرسم.",
+                count,
+                "قراءة الشمعة الحالية مرفوضة"
+            )
+        }
+        // Keep 50 completed candles as the historical sample and append the
+        // live candle only as a provisional trigger/context bar. The service
+        // still needs 50 closed candles before this engine can run.
+        val candles = if (formingCandle != null) closedHistory + formingCandle else closedHistory
         val closes = candles.map { it.close }
         val highs = candles.map { it.high }
         val lows = candles.map { it.low }

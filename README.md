@@ -17,8 +17,9 @@ Only the strategy appropriate to the classified regime is evaluated for an entry
 ## Four-minute context and one-minute signal
 
 - The full market classification uses the last **50 closed M1 bars**.
-- The **last four closed M1 bars** are treated as the four-minute confirmation window. Each strategy has its own direction/reversal/breakout checks against this short context.
-- A candidate is not an entry signal until the same direction is confirmed by repeated screen reads and locked by the timing gate.
+- The **last four M1 bars** form the four-minute confirmation window: the three most recent closed candles plus the currently forming candle when the chart detector can read it. Each strategy has its own direction/reversal/breakout checks against this short context.
+- The model requires 50 valid closed M1 bars for its historical indicators; the currently forming bar is used separately as a live trigger, not counted among those 50 closed bars.
+- A candidate is not an entry signal until the same direction is confirmed by repeated screen reads and locked by the timing gate. An invalid or out-of-order forming bar blocks entry.
 - The one-minute entry is targeted for the **next M1 candle**. The timing gate opens its candidate window 12 seconds before the minute boundary and locks at approximately 10 seconds before it.
 - This is not a separate four-minute chart feed; the four-minute context is the latest four closed one-minute bars taken from the visible M1 chart.
 

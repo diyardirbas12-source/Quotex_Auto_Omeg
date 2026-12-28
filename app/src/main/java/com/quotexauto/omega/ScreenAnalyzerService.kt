@@ -361,13 +361,25 @@ class ScreenAnalyzerService : Service() {
                 }
                 val now = quotexClock.now(deviceNow) ?: deviceNow
                 val quotexClockReady = quotexClock.isSynchronized(deviceNow)
+                if (!quotexClockReady &&
+                    (latchedDecision?.signal == "UP" || latchedDecision?.signal == "DOWN")
+                ) {
+                    // A previously locked call/put must not survive expiry of the
+                    // visible Quotex clock sync and reappear as a late entry.
+                    minuteLatch.reset()
+                    latchedDecision = AdaptiveM1Strategy.waitDecision(
+                        "انتهت صلاحية مزامنة ساعة Quotex؛ أُلغيت الإشارة السابقة حتى تعود قراءتا UTC متوافقتين.",
+                        visionResult.closedCandles.size
+                    )
+                }
                 val activePair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
                 val activeTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
                 val singleStrategyDecision = if (activeTimeframe == "M1") {
                     AdaptiveM1Strategy.evaluate(
-                        visionResult.closedCandles,
-                        baseDecision.copy(closedCandles = visionResult.closedCandles.size)
+                        visibleClosedCandles = visionResult.closedCandles,
+                        formingCandle = visionResult.allCandles.lastOrNull(),
+                        diagnosticBase = baseDecision.copy(closedCandles = visionResult.closedCandles.size)
                     )
                 } else {
                     AdaptiveM1Strategy.waitDecision(
@@ -496,23 +508,25 @@ class ScreenAnalyzerService : Service() {
 
                 // Journal a new paper signal only once at the lock event, never on
                 // every changing internal frame.
-                PaperSignalJournal.onAnalysis(
-                    applicationContext,
-                    stableDecision,
-                    rawAnalysis.closedCloses,
-                    now,
-                    recordNewSignal = publishSignalNow &&
-                        (stableDecision.signal == "UP" || stableDecision.signal == "DOWN"),
-                    targetIntervalId = if (publishSignalNow) nextIntervalId else intervalId,
-                    entryValue = rawAnalysis.allCandles.lastOrNull()?.close,
-                    expiresAt = if (publishSignalNow) {
-                        (nextIntervalId + 1L) * 60_000L
-                    } else {
-                        now + 60_000L
-                    },
-                    displayNow = wallNow,
-                    closedCandles = rawAnalysis.closedCandles
-                )
+                if (quotexClockReady) {
+                    PaperSignalJournal.onAnalysis(
+                        applicationContext,
+                        stableDecision,
+                        rawAnalysis.closedCloses,
+                        now,
+                        recordNewSignal = publishSignalNow &&
+                            (stableDecision.signal == "UP" || stableDecision.signal == "DOWN"),
+                        targetIntervalId = if (publishSignalNow) nextIntervalId else intervalId,
+                        entryValue = rawAnalysis.allCandles.lastOrNull()?.close,
+                        expiresAt = if (publishSignalNow) {
+                            (nextIntervalId + 1L) * 60_000L
+                        } else {
+                            now + 60_000L
+                        },
+                        displayNow = wallNow,
+                        closedCandles = rawAnalysis.closedCandles
+                    )
+                }
 
                 val signalTargetInterval = when {
                     minuteLatch.isLockedFor(intervalId) -> intervalId

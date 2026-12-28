@@ -32,6 +32,22 @@ class AdaptiveM1StrategyTest {
     }
 
     @Test
+    fun rejectsInvalidCurrentFormingCandleEvenWithFiftyClosedBars() {
+        val invalid = VisualCandle(50, 50.0, 49.0, 49.0, 50.0, true)
+        val result = AdaptiveM1Strategy.evaluate(risingBars(50), formingCandle = invalid)
+        assertEquals("SCAN", result.signal)
+        assertTrue(result.reason.contains("الشمعة الحالية"))
+    }
+
+    @Test
+    fun countsFiftyClosedBarsAndAcceptsASeparateLiveMinuteBar() {
+        val forming = risingBars(51).last()
+        val result = AdaptiveM1Strategy.evaluate(risingBars(50), formingCandle = forming)
+        assertEquals(50, result.closedCandles)
+        assertEquals("اتجاه صاعد قوي", result.marketRegime)
+    }
+
+    @Test
     fun sidewaysMarketDoesNotProduceDirectionalSignal() {
         val bars = (0 until 50).map { index ->
             VisualCandle(index, 50.0, 50.08, 49.92, 50.0, false)
