@@ -63,9 +63,13 @@ object TwoStrategySelector {
         if (m4 == null || m4.signal !in setOf("UP","DOWN") ||
             m4.strengthScore < FourMinuteTrendEntryEngine.MIN_CONTEXT_SCORE)
             return wait("سياق M4 غير حاسم؛ لا دخول.")
-        val valid = listOf(a,b).filter { it.signal in setOf("UP","DOWN") && it.strengthScore >= 82 }
-        if (valid.any { it.signal != m4.signal }) return wait("تعارض الاستراتيجيات أو اتجاه M4؛ حجب الإشارة.")
-        val selected = valid.maxByOrNull { it.strengthScore } ?: return wait("لا إعداد مؤهل في Alligator أو Donchian.")
+        // Evaluate each strategy independently against the M4 context. A conflicting
+        // strategy is excluded; it must not veto a separate, fully-qualified aligned setup.
+        val aligned = listOf(a,b).filter {
+            it.signal == m4.signal && it.strengthScore >= 82
+        }
+        val selected = aligned.maxByOrNull { it.strengthScore }
+            ?: return wait("لا توجد استراتيجية مؤهلة ومتوافقة مع اتجاه M4.")
         return selected.copy(overallTrend=m4.overallTrend, marketRegime=m4.marketRegime,
             strategyConsensus="اختيار " + selected.strategyName + " وفق توافق M4؛ لا تعارض قوي. " + selected.strategyConsensus)
     }
