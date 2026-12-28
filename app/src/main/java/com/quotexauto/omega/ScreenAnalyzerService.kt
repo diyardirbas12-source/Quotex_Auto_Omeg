@@ -392,7 +392,7 @@ class ScreenAnalyzerService : Service() {
                     FiveMinuteTrendEntryEngine.evaluate(
                         minuteHistory,
                         visionResult.allCandles.lastOrNull(),
-                        baseDecision
+                        baseDecision.copy(closedCandles = minuteHistory.size)
                     )
                 } else {
                     IndicatorEngine.waitDecision(
