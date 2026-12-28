@@ -114,11 +114,10 @@ object PaperSignalJournal {
     ) {
         if (closedCloses.size < 2) return
         val selectedPair = activePair(context.applicationContext)
-        val mlFeatureJson = PairMlFeatureExtractor.extract(closedCandles)?.encode().orEmpty()
+        val mlFeatureJson = ""
         val latestValue = closedCloses.last()
         val key = candleKey(closedCloses)
         val helper = JournalDb(context.applicationContext)
-        val resolved = mutableListOf<Pair<PendingRecord, String>>()
         val db = helper.writableDatabase
         db.beginTransaction()
         try {
@@ -163,7 +162,6 @@ object PaperSignalJournal {
                         put("resolved_at", displayNow)
                     }
                     db.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
-                    resolved.add(record to outcome)
                 }
             }
 
@@ -197,174 +195,8 @@ object PaperSignalJournal {
             helper.close()
         }
 
-        // Train after committing the outcome, so a failed database transaction
-        // cannot update model weights without a matching recorded label.
-        resolved.forEach { (record, outcome) ->
-            // Legacy rows from 2.x have no stored feature vector; do not count
-            // those zero-feature records as training examples.
-            val featureMagnitude = abs(record.trend) + abs(record.momentum) +
-                abs(record.priceAction) + abs(record.secondary)
-            if (featureMagnitude > 0.02) {
-                OnlineStrategyTrainer.recordOutcome(
-                    context.applicationContext,
-                    record.trend,
-                    record.momentum,
-                    record.priceAction,
-                    record.secondary,
-                    outcome,
-                    record.direction,
-                    record.pair
-                )
-            }
-            if (record.mlFeatures.isNotBlank() && outcome != "DRAW") {
-                PairLearningRepository.recordMaturedOutcome(
-                    context.applicationContext,
-                    record.pair,
-                    record.mlFeatures,
-                    if (latestValue > record.entry) 1 else -1,
-                    record.mlProbabilityUp,
-                    now
-                )
-            }
-        }
     }
 
-    @Synchronized
-    fun readSummary(context: Context): PaperJournalSummary {
-        val helper = JournalDb(context.applicationContext)
-        val db = helper.readableDatabase
-        try {
-            var total = 0
-            var resolved = 0
-            var wins = 0
-            var losses = 0
-            var draws = 0
-            var pending = 0
-            db.rawQuery(
-                "SELECT COUNT(*), " +
-                    "SUM(CASE WHEN status='RESOLVED' THEN 1 ELSE 0 END), " +
-                    "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
-                    "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
-                    "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END), " +
-                    "SUM(CASE WHEN status='PENDING' THEN 1 ELSE 0 END) FROM $TABLE WHERE strategy_name=?",
-                arrayOf(ACTIVE_STRATEGY_NAME)
-            ).use {
-                if (it.moveToFirst()) {
-                    total = it.getInt(0)
-                    resolved = it.getInt(1)
-                    wins = it.getInt(2)
-                    losses = it.getInt(3)
-                    draws = it.getInt(4)
-                    pending = it.getInt(5)
-                }
-            }
-
-            val recent = mutableListOf<String>()
-            db.rawQuery(
-                "SELECT pair, direction, strength, status, outcome, created_at, strategy_name " +
-                    "FROM $TABLE WHERE strategy_name=? ORDER BY id DESC LIMIT 8",
-                arrayOf(ACTIVE_STRATEGY_NAME)
-            ).use {
-                while (it.moveToNext()) {
-                    val pair = it.getString(0) ?: "غير محدد"
-                    val direction = it.getString(1)
-                    val strength = it.getInt(2)
-                    val status = it.getString(3)
-                    val outcome = it.getString(4) ?: "قيد الانتظار"
-                    val time = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-                        .format(java.util.Date(it.getLong(5)))
-                    val strategy = it.getString(6) ?: "غير محددة"
-                    val label = when {
-                        status == "PENDING" -> "معلّقة"
-                        outcome == "WIN" -> "نجاح"
-                        outcome == "LOSS" -> "خسارة"
-                        else -> "تعادل"
-                    }
-                    recent.add("$time · $pair · $direction · $strategy · قوة $strength/100 · $label")
-                }
-            }
-
-            val strategyRows = mutableListOf<String>()
-            db.rawQuery(
-                "SELECT strategy_name, COUNT(*), " +
-                    "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
-                    "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
-                    "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name=? GROUP BY strategy_name ORDER BY strategy_name",
-                arrayOf(ACTIVE_STRATEGY_NAME)
-            ).use {
-                while (it.moveToNext()) {
-                    val name = it.getString(0) ?: "غير محددة"
-                    val count = it.getInt(1)
-                    val strategyWins = it.getInt(2)
-                    val strategyLosses = it.getInt(3)
-                    val strategyDraws = it.getInt(4)
-                    val decisive = strategyWins + strategyLosses
-                    val rate = if (decisive > 0) String.format(Locale.US, "%.1f%%", strategyWins * 100.0 / decisive) else "—"
-                    strategyRows.add("$name: $count محكومة · نجاح $strategyWins · خسارة $strategyLosses · تعادل $strategyDraws · $rate")
-                }
-            }
-
-            val pairRows = mutableListOf<String>()
-            db.rawQuery(
-                "SELECT pair, COUNT(*), " +
-                    "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
-                    "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
-                    "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name=? GROUP BY pair ORDER BY pair",
-                arrayOf(ACTIVE_STRATEGY_NAME)
-            ).use {
-                while (it.moveToNext()) {
-                    val pair = it.getString(0) ?: "غير محدد"
-                    val count = it.getInt(1)
-                    val pairWins = it.getInt(2)
-                    val pairLosses = it.getInt(3)
-                    val pairDraws = it.getInt(4)
-                    val pairDecisive = pairWins + pairLosses
-                    val rate = if (pairDecisive > 0) String.format(Locale.US, "%.1f%%", pairWins * 100.0 / pairDecisive) else "—"
-                    pairRows.add("$pair: $count محكومة · نجاح $pairWins · إشارات خاطئة $pairLosses · تعادل $pairDraws · $rate")
-                }
-            }
-
-            val performancePoints = mutableListOf<Float>()
-            db.rawQuery(
-                "SELECT outcome FROM (SELECT id, outcome FROM $TABLE " +
-                    "WHERE status='RESOLVED' AND outcome IN ('WIN','LOSS') AND strategy_name=? " +
-                    "ORDER BY id DESC LIMIT 40) ORDER BY id ASC",
-                arrayOf(ACTIVE_STRATEGY_NAME)
-            ).use {
-                var cumulative = 0f
-                while (it.moveToNext()) {
-                    cumulative += if (it.getString(0) == "WIN") 1f else -1f
-                    performancePoints.add(cumulative)
-                }
-            }
-
-            val decisive = wins + losses
-            val trainer = OnlineStrategyTrainer.read(
-                context.applicationContext,
-                activePair(context.applicationContext)
-            )
-            return PaperJournalSummary(
-                total = total,
-                resolved = resolved,
-                wins = wins,
-                losses = losses,
-                draws = draws,
-                pending = pending,
-                winRatePercent = if (decisive > 0) wins * 100.0 / decisive else null,
-                recentRows = recent,
-                strategyRows = strategyRows,
-                pairRows = pairRows,
-                performancePoints = performancePoints,
-                activePair = activePair(context.applicationContext),
-                trainedExamples = trainer.trainedExamples,
-                adaptiveWeightsActive = trainer.isAdaptive
-            )
-        } finally {
-            helper.close()
-        }
-    }
 
     private fun candleKey(closes: List<Double>): String {
         val suffix = closes.takeLast(4).joinToString(",") {
