@@ -132,6 +132,22 @@ object MultiStrategyM1Router {
                     "؛ لا تُفعّل استراتيجيات الاتجاه أو الارتداد أثناء الاندفاع غير الطبيعي."
             )
         }
+
+        // Two independent classifiers inspect the same price series. If one sees
+        // a mature trend while the other sees a range (or vice versa), directional
+        // candidates are not mixed until the disagreement resolves.
+        val contextRegime = normalizeContextRegime(marketContext.regime)
+        if (hasMaterialRegimeConflict(matrix.regime, contextRegime, marketContext.fusedStrength)) {
+            return waitDecision(
+                "تم تعليق الإشارة: تصنيف حالة السوق غير متفق بين محرك M1 الأساسي والتحليل المستقل.",
+                count,
+                matrix.regime.label,
+                "تصنيف المصفوفة=" + matrix.regime.label +
+                    "؛ تصنيف التحليل المستقل=" + marketContext.regime +
+                    "؛ قوة اختلاف التصنيف=" + (marketContext.fusedStrength * 100.0).roundToInt() +
+                    "/100. يلزم استقرار التصنيف قبل اختيار الاستراتيجية."
+            )
+        }
         val candidates = mutableListOf<Candidate>()
 
         // Current adaptive router: Alligator, Bollinger/RSI/Stochastic,
@@ -259,17 +275,22 @@ object MultiStrategyM1Router {
             )
         }
 
-        // A separate market-structure veto prevents a strong-looking pattern
-        // from being used during an explicitly detected false breakout.
+        // A failed upside break is bearish evidence; a failed downside break
+        // is bullish evidence. Only block when that evidence directly opposes M4.
         val falseBreakout = marketContext.falseBreakout ?: structure.falseBreakout
-        if (falseBreakout != null) {
+        val falseBreakoutDirection = when {
+            falseBreakout?.contains("اختراق صاعد") == true -> "DOWN"
+            falseBreakout?.contains("اختراق هابط") == true -> "UP"
+            else -> null
+        }
+        if (falseBreakout != null && falseBreakoutDirection != m4.signal) {
             return waitDecision(
-                "تم حجب الإشارة: " + falseBreakout +
-                    ". يلزم أن يهدأ الاختراق الكاذب ويظهر إعداد جديد.",
+                "تم حجب الإشارة لأن الاختراق الكاذب المكتشف يعاكس اتجاه الأربع دقائق: " + falseBreakout,
                 count,
                 m4.marketRegime,
-                "M4 اتجاه " + m4.signal + "؛ مرشحو M1 " + candidates.size +
-                    "؛ مرشح الاختراق الكاذب فعّال."
+                "M4=" + m4.signal + "؛ اتجاه أثر الاختراق الكاذب=" +
+                    (falseBreakoutDirection ?: "غير محسوم") +
+                    "؛ مرشحو M1=" + candidates.size
             )
         }
         val regimeCandidates = candidates.filter { it.regime == matrix.regime.key }
@@ -277,13 +298,15 @@ object MultiStrategyM1Router {
         val alignedRaw = regimeCandidates.filter { it.direction == m4.signal }
         val opposingRaw = regimeCandidates.filter { it.direction != m4.signal }
 
-        // Collapse correlated strategies into independent evidence groups. For
-        // example, MACD and ROC cannot count as two separate confirmations.
-        val aligned = alignedRaw.groupBy { it.evidenceGroup }
+        // Keep composite engines for ranking/diagnostics, but never let a
+        // composite count as an independent confirmation of its own components.
+        val aligned = alignedRaw.filterNot { isCompositeEvidence(it.evidenceGroup) }
+            .groupBy { canonicalEvidenceFamily(it.evidenceGroup) }
             .map { (_, group) -> group.maxBy { it.score } }
             .sortedByDescending { it.score }
-        val opposingGroups = opposingRaw.filter { it.score >= MIN_SCORE }
-            .groupBy { it.evidenceGroup }
+        val opposingGroups = opposingRaw
+            .filter { it.score >= MIN_SCORE && !isCompositeEvidence(it.evidenceGroup) }
+            .groupBy { canonicalEvidenceFamily(it.evidenceGroup) }
             .mapValues { (_, group) -> group.maxBy { it.score } }
         val opposingMean = opposingGroups.values.map { it.score }.average().let {
             if (it.isFinite()) it else 0.0
@@ -393,9 +416,58 @@ object MultiStrategyM1Router {
         }
     }
 
+    /**
+     * Collapse strategy labels which are driven by substantially the same
+     * underlying evidence. This prevents several MACD/ROC/band variants from
+     * manufacturing a false multi-strategy consensus.
+     */
+    internal fun canonicalEvidenceFamily(evidenceGroup: String): String =
+        when (evidenceGroup.trim().uppercase()) {
+            "ADAPTIVE_BLEND", "MARKET_STRUCTURE", "COMPOSITE" -> "COMPOSITE"
+            "MOMENTUM", "TREND_MOMENTUM", "MACD", "ROC", "ROC_ACCELERATION" -> "MOMENTUM"
+            "BREAKOUT_STRUCTURE", "VOLATILITY_EXPANSION", "RANGE_COMPRESSION",
+            "BREAKOUT", "DONCHIAN_BREAKOUT", "KELTNER_EXPANSION", "ATR_EXPANSION", "NR7" -> "BREAKOUT"
+            "OSCILLATOR_EXTREME", "MEAN_REVERSION", "OSCILLATOR", "RSI",
+            "STOCHASTIC", "CCI", "WILLIAMS" -> "MEAN_REVERSION"
+            "PRICE_LEVEL_REVERSAL", "LIQUIDITY_STRUCTURE", "SWING_STRUCTURE",
+            "FIBONACCI", "SUPPORT_RESISTANCE", "LEVEL_REVERSAL" -> "LEVEL_REVERSAL"
+            "CANDLE_REVERSAL", "ENGULFING" -> "CANDLE_REVERSAL"
+            "TREND_STRUCTURE", "EMA_STRUCTURE", "ALLIGATOR" -> "TREND_STRUCTURE"
+            "TREND_STRENGTH", "DMI", "ADX" -> "TREND_STRENGTH"
+            "TREND_VOLATILITY", "SUPERTREND", "SAR" -> "TREND_VOLATILITY"
+            else -> evidenceGroup.trim().uppercase()
+        }
+
+    internal fun isCompositeEvidence(evidenceGroup: String): Boolean =
+        canonicalEvidenceFamily(evidenceGroup) == "COMPOSITE"
+
+    internal fun normalizeContextRegime(label: String): M1AdvancedStrategyMatrix.Regime? =
+        when {
+            label.contains("تقلب مرتفع") -> M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY
+            label.contains("انضغاط") || label.contains("تقلب منخفض") ->
+                M1AdvancedStrategyMatrix.Regime.COMPRESSION
+            label.contains("اتجاه") -> M1AdvancedStrategyMatrix.Regime.TREND
+            label.contains("عرضي") -> M1AdvancedStrategyMatrix.Regime.RANGE
+            label.contains("انتقالي") -> M1AdvancedStrategyMatrix.Regime.TRANSITION
+            else -> null
+        }
+
+    internal fun hasMaterialRegimeConflict(
+        matrixRegime: M1AdvancedStrategyMatrix.Regime,
+        contextRegime: M1AdvancedStrategyMatrix.Regime?,
+        contextStrength: Double
+    ): Boolean {
+        if (contextRegime == null || !contextStrength.isFinite() || contextStrength < 0.72) return false
+        return (matrixRegime == M1AdvancedStrategyMatrix.Regime.TREND &&
+            contextRegime == M1AdvancedStrategyMatrix.Regime.RANGE) ||
+            (matrixRegime == M1AdvancedStrategyMatrix.Regime.RANGE &&
+                contextRegime == M1AdvancedStrategyMatrix.Regime.TREND)
+    }
+
     internal fun hasIndependentOpposingConflict(candidates: List<Candidate>): Boolean {
-        val independent = candidates.filter { it.score >= MIN_SCORE }
-            .groupBy { it.evidenceGroup }
+        val independent = candidates
+            .filter { it.score >= MIN_SCORE && !isCompositeEvidence(it.evidenceGroup) }
+            .groupBy { canonicalEvidenceFamily(it.evidenceGroup) }
             .map { (_, group) -> group.maxBy { it.score }.score }
         return independent.size >= 2 && independent.average() >= 85.0
     }
