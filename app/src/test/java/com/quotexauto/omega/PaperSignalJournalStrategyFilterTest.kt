@@ -13,6 +13,14 @@ class PaperSignalJournalStrategyFilterTest {
     }
 
     @Test
+    fun newlyIntegratedRouterStrategiesAreIncludedInOutcomeTracking() {
+        assertTrue(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router · M1 Trend Continuation"))
+        assertTrue(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router · Candle Sequence Analysis"))
+        assertTrue(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router · False Breakout Filter"))
+        assertTrue(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router · Change of Character (CHoCH)"))
+    }
+
+    @Test
     fun rejectsNonSignalAndUnrelatedStrategiesFromOutcomeTracking() {
         assertFalse(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router"))
         assertFalse(PaperSignalJournal.isTrackedStrategy("Random diagnostic"))
