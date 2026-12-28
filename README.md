@@ -1,10 +1,10 @@
-# Q-LENS 18.1.0 — Regime-Adaptive M1 Analysis
+# Q-LENS 18.2.0 — M4 Context + Regime-Adaptive M1 Analysis
 
 Android visual-chart analyzer for the currently selected Quotex chart. It reads visible candle OHLC through Android MediaProjection and chart-image processing. It does not place orders and does not claim access to official broker OHLC or settlement data.
 
-## Twenty additional M1 strategies
+## M1 strategy system
 
-The new matrix contains 20 additional price-only strategies. It does not run every strategy as an unconditional vote. It first classifies the current market regime, then evaluates only the strategies suited to that regime.
+The 20-strategy matrix classifies the M1 market regime before evaluating candidates. It does not run every strategy as an unconditional vote.
 
 ### Trend regime
 1. EMA Ribbon Pullback (EMA 9/21/34).
@@ -32,30 +32,42 @@ The new matrix contains 20 additional price-only strategies. It does not run eve
 19. Double Top/Bottom Neckline.
 20. Liquidity Sweep Reversal.
 
-The previous Adaptive M1 engine, multi-horizon analytics, Alligator strategy and six specialist setups remain in the project. Trend-only engines such as Alligator, Parabolic SAR and Ichimoku are counted only in trend conditions. Breakout, range and reversal tools are selected only in regimes matching their assumptions. No volume-dependent strategy is represented as volume-confirmed because the visible chart feed does not supply reliable volume data.
+The previous Adaptive M1 engine, multi-horizon analytics, Alligator strategy and six specialist setups remain active where their assumptions fit. The following price-action specialists are now integrated into the same router:
 
-## Conflict arbitration
+- **M1 Trend Continuation:** EMA9/21/34 alignment, EMA21 slope, a recent pullback toward EMA21, and a non-extended M1 continuation trigger. It is eligible only in the M1 trend regime and shares the existing trend-structure evidence family.
+- **Candle Sequence Analysis:** reads four completed M1 candles for directional progress and higher-lows/lower-highs, then requires the forming M1 candle to break the sequence boundary with a strong close. It is used in trend, transition and compression conditions, not in the middle of a range.
+- **False Breakout Filter:** confirms a failed break of the prior 20 completed M1 candles, with a close back inside the range and a rejection wick. It uses completed candles only; the active candle cannot prematurely trigger the filter. Its evidence is merged with the price-level/liquidity-reversal family so the same sweep is not counted twice.
+- **Change of Character (CHoCH):** detects a break against the preceding swing structure using confirmed pivots and completed M1 bars. A strong opposing CHoCH is retained as opposing evidence and blocks an entry rather than being ignored.
 
-- M4 remains the higher-timeframe direction/context filter. At least 50 closed M1 candles are required, and M4 bars are aligned to the synchronized Quotex UTC minute.
-- Similar indicators are normalized into shared evidence families: MACD/ROC, oscillator reversals, breakout/volatility-expansion variants, and swing/level patterns cannot multiply-count the same market evidence.
-- Composite engines (Adaptive M1 and Multi-Horizon/Market Structure) remain visible for diagnostics and ranking, but cannot be counted as independent confirmation of their own component indicators.
-- A single opposing strategy family cannot veto a setup. A conflict blocks entry only when at least two genuinely distinct, regime-applicable families strongly support the opposite direction and their mean score is at least 85/100.
-- The router checks that M1 regime classification agrees with independent market-context classification. A strong trend-versus-range disagreement blocks the setup until the regime stabilizes.
-- Failed breakouts are interpreted directionally: a failed upside break is bearish evidence, while a failed downside break is bullish evidence. They block only when they oppose M4, rather than acting as an unconditional veto.
-- One opposing independent family applies a limited score penalty. Strategies from irrelevant market regimes are not counted as conflicts; unusually high volatility is screened out.
-- A final technical-confluence threshold of 82/100 is retained. The score is not a win probability.
+No volume-dependent strategy is represented as volume-confirmed because the visible chart feed does not supply reliable volume data.
+
+## M4 context engine
+
+- The app still requires at least 50 completed M1 candles, mapped to synchronized Quotex UTC minute boundaries.
+- M4 bars are built only from four consecutive, correctly aligned M1 candles. At least eight completed M4 bars are required for context classification.
+- The M4 context classifies **trend, range, compression, transition and high volatility** using EMA spread/slope, path efficiency, recent M4 structure and relative ATR expansion/contraction.
+- High-volatility M4 conditions are blocked. A directional M4 bias must also receive confirmation from recent completed M1 candles or a strong live M1 trigger.
+- M4 is a context gate, not a stand-alone entry strategy. The final M1 trigger must still pass candle-quality, regime-fit and strategy-confluence checks.
+
+## Conflict arbitration and result journal
+
+- Only strategies applicable to the currently classified M1 regime are admitted to the candidate pool.
+- Similar indicators share canonical evidence families. Trend Continuation is grouped with existing trend-structure engines; failed breakouts share the price-level/liquidity family; composites cannot count as independent confirmation of their own components.
+- At least two independent M1 evidence families must support the M4 direction. Any strong, regime-applicable independent family supporting the opposite direction blocks the setup.
+- A strong disagreement between independent market-regime classifiers, M4 direction/context and completed-candle structure blocks the signal until the evidence aligns.
+- The score threshold remains 82/100. It is a technical-confluence score, not a probability of winning.
+- The local paper journal records the selected router strategy and resolves the next-minute outcome from subsequent visible chart values. It can compare observed chart outcomes by strategy, but it is **not** an official Quotex settlement record and does not independently prove profitability.
 
 ## Timing, data and limitations
 
-- The synchronized visible Quotex UTC clock is used for minute-boundary alignment and the existing signal timing gate.
-- The app reads the visible screen using Android MediaProjection. Candle OHLC is inferred from pixels and may be affected by zoom, scaling, overlays, missed candles and chart layout changes.
+- The synchronized visible Quotex UTC clock is used for M4 alignment and the existing M1 signal-timing gate.
+- OHLC is inferred from screen pixels and may be affected by zoom, scaling, overlays, missed candles and chart layout changes.
 - The app does not connect to an official Quotex market-data, order, payout, balance or settlement API.
-- Paper outcomes inferred from chart values are not verified broker settlement records.
 - Strategy scores require forward testing on the same asset and chart configuration. No indicator or combination can guarantee the next one-minute candle.
 
 ## Build
 
-Version: `18.1.0` (versionCode 39)  
+Version: `18.2.0` (versionCode 40)  
 Package: `com.quotexauto.vision`
 
 GitHub Actions builds the debug APK and runs unit tests for every push to this branch.
