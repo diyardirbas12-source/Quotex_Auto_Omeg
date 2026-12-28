@@ -68,11 +68,6 @@ class ScreenAnalyzerService : Service() {
     private val captureLatencySamples = mutableListOf<Long>()
     private var lastCaptureLatencyMs = 0L
     private var maxCaptureLatencyMs = 0L
-    private var lastBacktestSignature = ""
-    private var cachedBacktest = HistoricalBacktestResult()
-    private var cachedPairModelPair = ""
-    private var cachedPairModel: PairModelSnapshot? = null
-    private var lastPairModelRefreshAt = 0L
     private var lastArchivedScreenMinuteKey = ""
     private var m1HistoryPair = ""
     private val screenM1History = mutableListOf<ScreenM1Candle>()
@@ -95,7 +90,6 @@ class ScreenAnalyzerService : Service() {
     private var overlayExpanded = false
     private var overlayParams: WindowManager.LayoutParams? = null
 
-    // Analyse completed H1 candles; time the next M1 entry using the visible Quotex UTC clock.
     private val signalTimingGate = CandleCloseSignalGate()
     private val consensusGate = SignalConsensusGate(
         windowSize = 3,
@@ -104,7 +98,6 @@ class ScreenAnalyzerService : Service() {
     )
     private val minuteClock = MonotonicMinuteClock()
     private val quotexClock = QuotexClockSynchronizer()
-    private val marketRegimeTracker = MarketRegimeTracker()
     private var activeIntervalId = Long.MIN_VALUE
     private val minuteLatch = MinuteSignalLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
@@ -212,7 +205,7 @@ class ScreenAnalyzerService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("Q-Lens: تحليل شاشة Quotex يعمل")
-            .setContentText("التقاط محلي للشاشة وحساب RSI وEMA وMACD. لا ينفذ صفقات.")
+            .setContentText("استراتيجية واحدة: M5 EMA20/50 وM1 دعم/مقاومة وزخم. لا ينفذ صفقات.")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -272,7 +265,6 @@ class ScreenAnalyzerService : Service() {
         signalTimingGate.reset()
         consensusGate.reset()
         ChartVisionAnalyzer.resetTracking()
-        marketRegimeTracker.reset()
         activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
         minuteLatch.reset()
         captureLatencySamples.clear()
@@ -294,8 +286,6 @@ class ScreenAnalyzerService : Service() {
         analyzedFrameNumber = 0L
         lastVisualFingerprint = null
         unchangedVisualFrames = 0
-        lastBacktestSignature = ""
-        cachedBacktest = HistoricalBacktestResult()
         lastArchivedScreenMinuteKey = ""
         screenM1History.clear()
         m1HistoryPair = ""
@@ -421,8 +411,6 @@ class ScreenAnalyzerService : Service() {
                     }
                 }
 
-                // One strategy only: H1 trend. Time the next M1 entry from the
-                // UTC clock read directly from the Quotex screenshot.
                 val inSignalWindow = signalTimingGate.isInPublishWindow(now)
                 val liveCandidate = if (inSignalWindow) {
                     rawAnalysis.preCloseDecision ?: rawAnalysis.decision
@@ -543,7 +531,7 @@ class ScreenAnalyzerService : Service() {
                         "يفحص اتجاه M5 وارتداد M1؛ يثبت الإشارة قبل الدخول بعشر ثوانٍ."
                     signalTimingGate.isDeadlineMissed(now) &&
                         !minuteLatch.isLockedFor(intervalId + 1L) ->
-                        "لم تتكوّن إشارة ساعة مناسبة؛ يستمر التحليل للدقيقة التالية."
+                        "لم تتكوّن إشارة M5/M1 مناسبة؛ يستمر التحليل للدقيقة التالية."
                     stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
                         "إشارة الدقيقة " + entryClockText + " UTC؛ مدة الصفقة دقيقة واحدة."
                     else ->
@@ -1121,8 +1109,6 @@ class ScreenAnalyzerService : Service() {
         lastVisualFingerprint = null
         unchangedVisualFrames = 0
         latchedDecision = null
-        cachedPairModel = null
-        cachedPairModelPair = ""
         lastPairModelRefreshAt = 0L
         metadataRecognizer?.close()
         metadataRecognizer = null
