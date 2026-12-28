@@ -124,7 +124,7 @@ class MultiStrategyM1RouterTest {
     }
 
     @Test
-    fun correlatedOpposingStrategiesCountAsOneEvidenceGroup() {
+    fun correlatedOpposingStrategiesRemainOneStrongVetoFamily() {
         val base = MultiStrategyM1Router.waitDecision("test")
         val opposition = listOf(
             MultiStrategyM1Router.Candidate("DOWN", 91, "MACD", "test", base, "MOMENTUM", "TREND"),
@@ -134,25 +134,25 @@ class MultiStrategyM1RouterTest {
     }
 
     @Test
-    fun differentBreakoutIndicatorsAreOneEvidenceFamily() {
+    fun correlatedBreakoutIndicatorsFormOneStrongVetoFamily() {
         val base = MultiStrategyM1Router.waitDecision("test")
         val opposition = listOf(
             MultiStrategyM1Router.Candidate("DOWN", 92, "Donchian", "test", base, "BREAKOUT_STRUCTURE", "COMPRESSION"),
             MultiStrategyM1Router.Candidate("DOWN", 90, "Bollinger squeeze", "test", base, "VOLATILITY_EXPANSION", "COMPRESSION")
         )
-        assertFalse(MultiStrategyM1Router.hasIndependentOpposingConflict(opposition))
+        assertTrue(MultiStrategyM1Router.hasIndependentOpposingConflict(opposition))
         assertEquals("BREAKOUT", MultiStrategyM1Router.canonicalEvidenceFamily("BREAKOUT_STRUCTURE"))
         assertEquals("BREAKOUT", MultiStrategyM1Router.canonicalEvidenceFamily("VOLATILITY_EXPANSION"))
     }
 
     @Test
-    fun compositeEnginesCannotManufactureIndependentOpposition() {
+    fun compositeVotesAreIgnoredButIndependentOppositionStillBlocks() {
         val base = MultiStrategyM1Router.waitDecision("test")
         val opposition = listOf(
             MultiStrategyM1Router.Candidate("DOWN", 96, "Adaptive composite", "test", base, "ADAPTIVE_BLEND", "TREND"),
             MultiStrategyM1Router.Candidate("DOWN", 91, "MACD", "test", base, "MOMENTUM", "TREND")
         )
-        assertFalse(MultiStrategyM1Router.hasIndependentOpposingConflict(opposition))
+        assertTrue(MultiStrategyM1Router.hasIndependentOpposingConflict(opposition))
         assertTrue(MultiStrategyM1Router.isCompositeEvidence("MARKET_STRUCTURE"))
     }
 
