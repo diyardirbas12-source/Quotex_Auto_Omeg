@@ -155,7 +155,7 @@ internal object M1SequenceStructureAnalyzer {
         }
         val reversedBody = if (failedUp) last.close < last.open else last.close > last.open
         val score = (74.0 + penetration.coerceIn(0.0, 1.2) * 8.0 +
-            wick.coerceIn(0.0, 1.0) * 18.0 + if (reversedBody) 5.0 else 0.0)
+            wick.coerceIn(0.0, 1.0) * 18.0 + (if (reversedBody) 5.0 else 0.0))
             .roundToInt().coerceIn(74, 96)
         val label = if (failedUp) {
             "اختراق صاعد كاذب؛ إغلاق الشمعة المغلقة عاد أسفل قمة النطاق"
