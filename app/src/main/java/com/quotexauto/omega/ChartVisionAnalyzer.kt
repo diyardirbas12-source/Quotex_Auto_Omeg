@@ -528,7 +528,7 @@ object IndicatorEngine {
             strengthScore = 0,
             instantTrend = localTrend + " (M1)",
             overallTrend = "بانتظار EMA20/50 (M5)",
-            strategyName = FiveMinuteTrendEntryEngine.let { "M5 EMA20/50 + M1 S/R Rejection" },
+            strategyName = "M5 EMA20/50 + M1 S/R Rejection",
             strategyConsensus = "محرك القرار الوحيد: FiveMinuteTrendEntryEngine",
             marketRegime = "بانتظار تحليل M5/M1"
         )
