@@ -98,7 +98,7 @@ internal object M1AdvancedStrategyMatrix {
                 superTrendContinuation(history, trigger)?.let(votes::add)             // 4
                 rocAcceleration(history, trigger, atr)?.let(votes::add)               // 5
             }
-            Regime.COMPRESSION, Regime.TRANSITION -> {
+            Regime.COMPRESSION -> {
                 donchianBreakout(history, trigger, atr)?.let(votes::add)              // 6
                 bollingerSqueezeBreakout(history, trigger, atr)?.let(votes::add)     // 7
                 keltnerExpansionBreakout(history, trigger, atr)?.let(votes::add)     // 8
@@ -118,6 +118,11 @@ internal object M1AdvancedStrategyMatrix {
                 liquiditySweepReversal(history, trigger, atr)?.let(votes::add)       // 20
             }
             Regime.TRANSITION -> {
+                donchianBreakout(history, trigger, atr)?.let(votes::add)
+                bollingerSqueezeBreakout(history, trigger, atr)?.let(votes::add)
+                keltnerExpansionBreakout(history, trigger, atr)?.let(votes::add)
+                atrExpansionBreakout(history, trigger, atr)?.let(votes::add)
+                narrowRangeSevenBreakout(history, trigger, atr)?.let(votes::add)
                 rollingPivotRejection(history, trigger, atr)?.let(votes::add)
                 swingPinbarRejection(history, trigger, atr)?.let(votes::add)
                 threeCandleReversal(history, trigger)?.let(votes::add)
@@ -281,7 +286,7 @@ internal object M1AdvancedStrategyMatrix {
         if (!up && !down) return null
         val direction = if (up) "UP" else "DOWN"
         return vote(direction, "NR7 Range Expansion", "RANGE_COMPRESSION",
-            "شمعة ضيقة ضمن أدنى مدى لسبع شموع أعقبها كسر مؤكد لنطاقها.", quality((seven.averageOf { it.high - it.low } / (narrow.high - narrow.low).coerceAtLeast(1e-9)), bodyRatio(c), directionalClose(c, direction)))
+            "شمعة ضيقة ضمن أدنى مدى لسبع شموع أعقبها كسر مؤكد لنطاقها.", quality((seven.map { it.high - it.low }.average() / (narrow.high - narrow.low).coerceAtLeast(1e-9)), bodyRatio(c), directionalClose(c, direction)))
     }
 
     private fun bollingerReentry(bars: List<VisualCandle>, c: VisualCandle, atr: Double): Vote? {
@@ -480,17 +485,38 @@ internal object M1AdvancedStrategyMatrix {
 
     private fun superTrend(bars: List<VisualCandle>): SuperTrend? {
         if (bars.size < 15) return null
-        val atrValue = atr(bars, 10)
-        if (atrValue <= 0.0) return null
-        val mid = (bars.last().high + bars.last().low) / 2.0
-        val upper = mid + 2.0 * atrValue
-        val lower = mid - 2.0 * atrValue
-        val close = bars.last().close
-        val priorClose = bars[bars.lastIndex - 1].close
-        val priorMid = (bars[bars.lastIndex - 1].high + bars[bars.lastIndex - 1].low) / 2.0
-        val direction = if (close >= mid && priorClose >= priorMid) "UP" else
-            if (close <= mid && priorClose <= priorMid) "DOWN" else return null
-        return SuperTrend(if (direction == "UP") lower else upper, direction)
+        val finalUpper = MutableList(bars.size) { 0.0 }
+        val finalLower = MutableList(bars.size) { 0.0 }
+        var direction = if (bars[1].close >= (bars[1].high + bars[1].low) / 2.0) "UP" else "DOWN"
+
+        for (i in 1 until bars.size) {
+            val atrValue = atr(bars.take(i + 1), 10)
+            if (atrValue <= 0.0) return null
+            val midpoint = (bars[i].high + bars[i].low) / 2.0
+            val basicUpper = midpoint + 2.0 * atrValue
+            val basicLower = midpoint - 2.0 * atrValue
+
+            if (i == 1) {
+                finalUpper[i] = basicUpper
+                finalLower[i] = basicLower
+            } else {
+                val previousClose = bars[i - 1].close
+                finalUpper[i] = if (basicUpper < finalUpper[i - 1] || previousClose > finalUpper[i - 1]) {
+                    basicUpper
+                } else finalUpper[i - 1]
+                finalLower[i] = if (basicLower > finalLower[i - 1] || previousClose < finalLower[i - 1]) {
+                    basicLower
+                } else finalLower[i - 1]
+
+                direction = if (direction == "UP") {
+                    if (bars[i].close < finalLower[i]) "DOWN" else "UP"
+                } else {
+                    if (bars[i].close > finalUpper[i]) "UP" else "DOWN"
+                }
+            }
+        }
+        val line = if (direction == "UP") finalLower.last() else finalUpper.last()
+        return SuperTrend(line, direction)
     }
 
     private fun bollinger(values: List<Double>, period: Int): Bands? {
