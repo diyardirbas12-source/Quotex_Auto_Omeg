@@ -121,12 +121,7 @@ object ChartVisionAnalyzer {
      * serialized capture worker to reduce garbage collection and memory spikes.
      */
     @Synchronized
-    fun analyze(
-        bitmap: Bitmap,
-        weights: StrategyWeights = StrategyWeights.DEFAULT,
-        pairKey: String = "GLOBAL",
-        pairModel: PairModelSnapshot? = null
-    ): VisionAnalysis {
+    fun analyze(bitmap: Bitmap): VisionAnalysis {
         val width = bitmap.width
         val height = bitmap.height
         val scanLeft = (width * 0.015f).toInt().coerceAtLeast(0)
@@ -336,9 +331,9 @@ object ChartVisionAnalyzer {
         val tracked = tracking.candles
         val closed = if (tracked.size > 1) tracked.dropLast(1) else emptyList()
         val closeValues = closed.map { it.close }
-        val decision = IndicatorEngine.evaluate(closeValues, closed, weights, pairModel)
+        val decision = IndicatorEngine.evaluate(closeValues, closed)
         val preCloseDecision = if (tracked.size >= StrategyEngine.MIN_CANDLES) {
-            IndicatorEngine.evaluate(tracked.map { it.close }, tracked, weights, pairModel)
+            IndicatorEngine.evaluate(tracked.map { it.close }, tracked)
         } else {
             decision
         }
@@ -483,8 +478,6 @@ object IndicatorEngine {
     fun evaluate(
         closes: List<Double>,
         candles: List<VisualCandle> = emptyList(),
-        weights: StrategyWeights = StrategyWeights.DEFAULT,
-        pairModel: PairModelSnapshot? = null
     ): IndicatorDecision {
         val safeCloses = closes.filter { it.isFinite() }
         if (safeCloses.size < 2 || candles.size != safeCloses.size) {
