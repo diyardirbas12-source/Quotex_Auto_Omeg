@@ -16,14 +16,14 @@ class IndicatorEngineTest {
         assertNotNull(result.macdLine)
         assertNotNull(result.macdSignal)
         assertNotNull(result.macdHistogram)
-        assertTrue(result.reason.contains("غير مكتملة"))
+        assertTrue(result.reason.contains("تشخيصية فقط"))
     }
 
     @Test
     fun generalTrendNeedsFiftyClosedCandles() {
         val closes = (0 until 45).map { 40.0 + it * 0.5 }
         val result = IndicatorEngine.evaluate(closes)
-        assertEquals("بيانات 50 شمعة مطلوبة", result.overallTrend)
+        assertEquals("بانتظار EMA20/50 (M5)", result.overallTrend)
         assertEquals("SCAN", result.signal)
     }
 
