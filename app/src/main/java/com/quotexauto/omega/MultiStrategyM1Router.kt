@@ -381,12 +381,11 @@ object MultiStrategyM1Router {
             if (it.isFinite()) it else 0.0
         }
 
-        // No individual indicator can veto a setup by itself. A conflict blocks
-        // only when at least two independent families, active in this same
-        // regime, strongly support the opposite direction.
+        // A strong opposing family in this same regime is enough to block.
+        // Correlated variants are collapsed into one family before this decision.
         if (hasIndependentOpposingConflict(opposingRaw)) {
             return waitDecision(
-                "تم حجب الصفقة بسبب تعارض حقيقي: مجموعتان مستقلتان أو أكثر من استراتيجيات نظام السوق الحالي تؤيد الاتجاه المعاكس.",
+                "تم حجب الصفقة بسبب تعارض حقيقي: عائلة أدلة مستقلة قوية في نظام السوق الحالي تؤيد الاتجاه المعاكس.",
                 count,
                 matrix.regime.label,
                 "M4=" + m4.signal + "؛ مجموعات التأييد=" + aligned.size +
