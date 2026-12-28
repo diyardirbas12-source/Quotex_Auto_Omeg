@@ -1,8 +1,8 @@
 package com.quotexauto.omega
 
 /**
- * Opens the candidate window eight seconds before the next M1 candle and locks
- * the signal approximately five seconds before that candle begins.
+ * Opens a longer candidate window for repeated strategy agreement, then locks
+ * inside the narrow 4.5-5 second window before the next M1 candle begins.
  */
 class CandleCloseSignalGate(
     private val intervalMillis: Long = 60_000L,
