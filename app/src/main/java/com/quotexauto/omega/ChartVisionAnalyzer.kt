@@ -332,7 +332,7 @@ object ChartVisionAnalyzer {
         val closed = if (tracked.size > 1) tracked.dropLast(1) else emptyList()
         val closeValues = closed.map { it.close }
         val decision = IndicatorEngine.evaluate(closeValues, closed)
-        val preCloseDecision = if (tracked.size >= StrategyEngine.MIN_CANDLES) {
+        val preCloseDecision = if (tracked.size >= 2) {
             IndicatorEngine.evaluate(tracked.map { it.close }, tracked)
         } else {
             decision
