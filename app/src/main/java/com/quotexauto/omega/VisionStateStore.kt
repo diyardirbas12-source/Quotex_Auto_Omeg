@@ -96,7 +96,7 @@ object VisionStateStore {
             .putInt("closed", decision.closedCandles)
             .putString("signal", decision.signal)
             .putString("rsi", decision.rsi?.let { String.format(Locale.US, "%.1f", it) } ?: "—")
-            .putString("ema", "EMA9/21: " + decision.emaTrend)
+            .putString("ema", "EMA20/50 (M5): " + decision.emaTrend)
             .putString("macd", "MACD: " + decision.macdTrend)
             .putString("reason", decision.reason)
             .putString("macdLine", number(decision.macdLine))
