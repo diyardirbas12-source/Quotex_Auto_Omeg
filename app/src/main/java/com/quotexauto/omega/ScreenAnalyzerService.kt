@@ -511,7 +511,9 @@ class ScreenAnalyzerService : Service() {
 
                     if (signalTimingGate.isFinalizationTime(now)) {
                         val finalCandidate = confirmedCandidate?.takeIf {
-                            candidateQualified && it.signal == liveCandidate.signal
+                            candidateQualified &&
+                                it.signal == liveCandidate.signal &&
+                                it.strategyName == liveCandidate.strategyName
                         }
                         if (finalCandidate != null &&
                             finalCandidate.strengthScore >= M1AlligatorStrategy.MIN_SCORE) {
@@ -1055,7 +1057,8 @@ class ScreenAnalyzerService : Service() {
         detailsText?.text =
             "نظام السوق: " + decision.marketRegime + " • الاستراتيجية: " + decision.strategyName +
                 " • شموع M1: " + decision.closedCandles +
-                "\nالأصل: " + pair + " • " + entryLabel
+                "\nالأصل: " + pair + " • " + entryLabel +
+                "\nالتحكيم: " + decision.strategyConsensus.take(190)
 
         reasonText?.text = when {
             !clockSynced ->
@@ -1067,7 +1070,7 @@ class ScreenAnalyzerService : Service() {
             hasSignal ->
                 "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."
             else ->
-                "الموجّه لم يجد فرصة صالحة في نظام السوق الحالي. لا تدخل الآن."
+                decision.reason + " لا تدخل الآن؛ تُحجب الإشارة عند تعارض الاستراتيجيات."
         } + " • العدّ: " + secondsToEntry + " ث"
 
         showOverlay()
