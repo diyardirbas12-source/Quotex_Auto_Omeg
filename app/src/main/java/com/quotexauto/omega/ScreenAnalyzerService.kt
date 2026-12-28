@@ -91,7 +91,7 @@ class ScreenAnalyzerService : Service() {
     private val consensusGate = SignalConsensusGate(
         windowSize = 7,
         requiredMatches = 5,
-        minimumScore = M1AlligatorStrategy.MIN_SCORE
+        minimumScore = MultiStrategyM1Router.MIN_SCORE
     )
     private val minuteClock = MonotonicMinuteClock()
     private val quotexClock = QuotexClockSynchronizer()
@@ -270,7 +270,7 @@ class ScreenAnalyzerService : Service() {
         missedOpportunityMinutes = 0
         lastQualificationReason = "تحكيم M1 متعدد الاستراتيجيات؛ لا تُعتمد الإشارة عند وجود تعارض قوي، والتثبيت قبل الدخول بنحو خمس ثوانٍ."
         quotexClock.reset()
-        latchedDecision = M1AlligatorStrategy.waitDecision(
+        latchedDecision = MultiStrategyM1Router.waitDecision(
             "اختر إطار M1؛ يحلل الموجّه اتجاه M4 ثم ينتقي استراتيجيات M1 المؤيدة.",
             0
         )
@@ -345,7 +345,7 @@ class ScreenAnalyzerService : Service() {
                 maybeDetectScreenMetadata(bitmap, deviceNow)
                 val detectedVision = ChartVisionAnalyzer.analyze(bitmap)
                 val visionResult = if (unchangedVisualFrames >= 7) {
-                    val frozen = M1AlligatorStrategy.waitDecision(
+                    val frozen = MultiStrategyM1Router.waitDecision(
                         "تكررت بصمة صورة الشاشة دون أي تغير لعدة إطارات؛ أوقفت التحليل لمنع استخدام رسم متجمّد أو صورة قديمة.",
                         detectedVision.closedCandles.size
                     )
@@ -368,7 +368,7 @@ class ScreenAnalyzerService : Service() {
                     // A previously locked call/put must not survive expiry of the
                     // visible Quotex clock sync and reappear as a late entry.
                     minuteLatch.reset()
-                    latchedDecision = M1AlligatorStrategy.waitDecision(
+                    latchedDecision = MultiStrategyM1Router.waitDecision(
                         "انتهت صلاحية مزامنة ساعة Quotex؛ أُلغيت الإشارة السابقة حتى تعود قراءتا UTC متوافقتين.",
                         visionResult.closedCandles.size
                     )
@@ -376,79 +376,42 @@ class ScreenAnalyzerService : Service() {
                 val activePair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
                 val activeTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
-                val alligatorDecision = if (activeTimeframe == "M1" && syncedQuotexNow != null) {
-                    val mappedHistory = mapClosedBarsToQuotexMinutes(visionResult.closedCandles, syncedQuotexNow)
-                    val liveFormingCandle = visionResult.allCandles.lastOrNull()
-                    val m4Context = mappedHistory?.let { history ->
-                        FourMinuteTrendEntryEngine.evaluate(
-                            history = history,
-                            formingCandle = liveFormingCandle,
-                            diagnosticBase = baseDecision.copy(closedCandles = visionResult.closedCandles.size)
+                val selectedDecision = when {
+                    activeTimeframe != "M1" -> MultiStrategyM1Router.waitDecision(
+                        "اختر إطار M1 في Quotex؛ موجّه الاستراتيجيات المتعدد يعمل على شموع الدقيقة.",
+                        visionResult.closedCandles.size
+                    )
+                    !quotexClockReady || syncedQuotexNow == null -> MultiStrategyM1Router.waitDecision(
+                        "بانتظار مزامنة ساعة Quotex UTC قبل محاذاة M1 مع سياق M4.",
+                        visionResult.closedCandles.size
+                    )
+                    visionResult.diagnostics.visualFreezeFrames >= 7 -> MultiStrategyM1Router.waitDecision(
+                        "الرسم متجمّد؛ تم إيقاف جميع مرشحي الاستراتيجيات لمنع الإشارة من إطار قديم.",
+                        visionResult.closedCandles.size
+                    )
+                    else -> {
+                        val liveFormingCandle = visionResult.allCandles.lastOrNull()
+                        val learnedWeights = OnlineStrategyTrainer.weightsForPrediction(
+                            this@ScreenAnalyzerService, activePair
                         )
-                    }
-                    val learnedWeights = OnlineStrategyTrainer.weightsForPrediction(this@ScreenAnalyzerService, activePair)
-                    val alligator = if (liveFormingCandle != null) {
-                        M1AlligatorStrategy.evaluate(
+                        val donchianWeights = OnlineStrategyTrainer.weightsForPrediction(
+                            this@ScreenAnalyzerService, activePair + "|Donchian"
+                        )
+                        MultiStrategyM1Router.evaluate(
                             visibleClosedCandles = visionResult.closedCandles,
-                            diagnosticBase = baseDecision.copy(closedCandles = visionResult.closedCandles.size),
+                            formingCandle = liveFormingCandle,
+                            quotexNowMillis = syncedQuotexNow,
+                            diagnosticBase = baseDecision.copy(
+                                closedCandles = visionResult.closedCandles.size
+                            ),
                             learnedWeights = learnedWeights,
-                            formingCandle = liveFormingCandle
-                        )
-                    } else {
-                        M1AlligatorStrategy.waitDecision(
-                            "لا توجد شمعة M1 جارية قابلة للقراءة؛ لا أصدر إشارة مبكرة اعتماداً على شمعة قديمة.",
-                            visionResult.closedCandles.size
+                            donchianWeights = donchianWeights
                         )
                     }
-                    val breakout = DonchianContinuation.evaluate(
-                        visionResult.closedCandles, liveFormingCandle, baseDecision,
-                        OnlineStrategyTrainer.weightsForPrediction(this@ScreenAnalyzerService, activePair + "|Donchian")
-                    )
-                    val adaptiveCandidate = AdaptiveM1Strategy.evaluate(
-                        visibleClosedCandles = visionResult.closedCandles,
-                        formingCandle = liveFormingCandle,
-                        diagnosticBase = baseDecision.copy(closedCandles = visionResult.closedCandles.size)
-                    )
-                    val chosen = TwoStrategySelector.select(
-                        a = alligator,
-                        b = breakout,
-                        m4 = m4Context,
-                        additionalCandidates = listOf(adaptiveCandidate)
-                    )
-                    when {
-                        mappedHistory == null || m4Context == null ->
-                            M1AlligatorStrategy.waitDecision(
-                                "تعذّرت محاذاة بيانات M1 مع ساعة Quotex UTC؛ لا يمكن اعتماد سياق الأربع دقائق.",
-                                visionResult.closedCandles.size
-                            )
-                        m4Context.signal !in setOf("UP", "DOWN") ||
-                            m4Context.strengthScore < FourMinuteTrendEntryEngine.MIN_CONTEXT_SCORE ->
-                            M1AlligatorStrategy.waitDecision(
-                                "سياق الأربع دقائق غير حاسم؛ تم تعليق إشارة Alligator حتى يتضح الاتجاه.",
-                                visionResult.closedCandles.size
-                            ).copy(
-                                overallTrend = m4Context.overallTrend,
-                                marketRegime = m4Context.marketRegime,
-                                strategyConsensus = "Alligator فقط؛ مرشح M4 غير مستوفٍ: " +
-                                    m4Context.signal + " " + m4Context.strengthScore + "/100."
-                            )
-                        else -> chosen
-
-                    }
-                } else if (activeTimeframe == "M1") {
-                    M1AlligatorStrategy.waitDecision(
-                        "بانتظار مزامنة ساعة Quotex UTC قبل تحليل Alligator.",
-                        visionResult.closedCandles.size
-                    )
-                } else {
-                    M1AlligatorStrategy.waitDecision(
-                        "اختر إطار M1 في Quotex؛ Alligator يستهدف إشارة مدتها دقيقة واحدة.",
-                        visionResult.closedCandles.size
-                    )
                 }
                 val rawAnalysis = visionResult.copy(
-                    decision = alligatorDecision,
-                    preCloseDecision = alligatorDecision
+                    decision = selectedDecision,
+                    preCloseDecision = selectedDecision
                 )
                 val diagnostics = rawAnalysis.diagnostics.copy(
                     frameNumber = frameNumber,
@@ -466,7 +429,7 @@ class ScreenAnalyzerService : Service() {
                         latchedDecision = preparedForThisMinute
                     } else {
                         missedOpportunityMinutes += 1
-                        latchedDecision = M1AlligatorStrategy.waitDecision(
+                        latchedDecision = MultiStrategyM1Router.waitDecision(
                             "لم تظهر فرصة قوية في النافذة السابقة؛ تم تجاوز هذه الدقيقة. يستمر البحث دون إصدار إشارة ضعيفة.",
                             0
                         )
@@ -481,7 +444,7 @@ class ScreenAnalyzerService : Service() {
                 val hasDirection = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
                 val nextIntervalId = intervalId + 1L
                 val historyReady = activeTimeframe == "M1" &&
-                    visionResult.closedCandles.size >= M1AlligatorStrategy.REQUIRED_CANDLES
+                    visionResult.closedCandles.size >= MultiStrategyM1Router.REQUIRED_CANDLES
                 val visualReady =
                     diagnostics.visualFreezeFrames < 7 &&
                         diagnostics.acceptedCandles >= 4 &&
@@ -490,7 +453,7 @@ class ScreenAnalyzerService : Service() {
                 val candidateQualified =
                     quotexClockReady &&
                         hasDirection &&
-                        liveCandidate.strengthScore >= M1AlligatorStrategy.MIN_SCORE &&
+                        liveCandidate.strengthScore >= MultiStrategyM1Router.MIN_SCORE &&
                         historyReady &&
                         visualReady
 
@@ -501,7 +464,7 @@ class ScreenAnalyzerService : Service() {
                         reason = when {
                             activeTimeframe != "M1" -> "اختر إطار M1؛ موجّه الاستراتيجيات يعمل على شموع الدقيقة مباشرة."
                             !quotexClockReady -> "بانتظار مزامنة توقيت UTC الظاهر في Quotex."
-                            !historyReady -> "يلزم ظهور 50 شمعة M1 مغلقة في الرسم؛ وسّع الرسم للخلف إن لزم."
+                            !historyReady -> "يلزم ظهور 50 شمعة M1 مغلقة وقراءة شمعة جارية؛ وسّع الرسم للخلف إن لزم."
                             !visualReady -> "جودة قراءة الشموع غير كافية؛ أعد ضبط الرسم."
                             else -> "لم تجتمع شروط الاستراتيجية المناسبة لنظام السوق بعد."
                         }
@@ -516,7 +479,7 @@ class ScreenAnalyzerService : Service() {
                                 it.strategyName == liveCandidate.strategyName
                         }
                         if (finalCandidate != null &&
-                            finalCandidate.strengthScore >= M1AlligatorStrategy.MIN_SCORE) {
+                            finalCandidate.strengthScore >= MultiStrategyM1Router.MIN_SCORE) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
                                     " الإشارة تثبت قبل موعد الدخول بخمس ثوانٍ بتوقيت UTC المقروء من Quotex."
@@ -537,7 +500,7 @@ class ScreenAnalyzerService : Service() {
                     consensusGate.reset()
                 }
 
-                val stableDecision = latchedDecision ?: M1AlligatorStrategy.waitDecision(
+                val stableDecision = latchedDecision ?: MultiStrategyM1Router.waitDecision(
                     "بانتظار اكتمال قراءات كافية لتثبيت أول إشارة.",
                     0
                 )
@@ -547,7 +510,7 @@ class ScreenAnalyzerService : Service() {
                 val hasLiveCandidate =
                     rawAnalysis.decision.signal == "UP" || rawAnalysis.decision.signal == "DOWN"
                 val displayDecision = when {
-                    !quotexClockReady -> M1AlligatorStrategy.waitDecision(
+                    !quotexClockReady -> MultiStrategyM1Router.waitDecision(
                         "ساعة Quotex UTC غير متزامنة؛ لا أعرض إشارة دخول قبل قراءتين حديثتين ومتوافقتين من الشاشة.",
                         rawAnalysis.closedCandles.size
                     ).copy(
@@ -605,8 +568,8 @@ class ScreenAnalyzerService : Service() {
                         "اختر إطار M1 في Quotex؛ التحليل يعتمد 50 شمعة M1 مغلقة."
                     !quotexClockReady ->
                         "بانتظار قراءتين متطابقتين لساعة UTC في Quotex."
-                    visionResult.closedCandles.size < M1AlligatorStrategy.REQUIRED_CANDLES ->
-                        "شموع M1 المغلقة: " + visionResult.closedCandles.size + "/" + M1AlligatorStrategy.REQUIRED_CANDLES +
+                    visionResult.closedCandles.size < MultiStrategyM1Router.REQUIRED_CANDLES ->
+                        "شموع M1 المغلقة: " + visionResult.closedCandles.size + "/" + MultiStrategyM1Router.REQUIRED_CANDLES +
                             "؛ وسّع الرسم لإظهار 50 شمعة على الأقل."
                     publishSignalNow ->
                         "إشارة " + (if (stableDecision.signal == "UP") "صعود" else "هبوط") +
@@ -814,7 +777,7 @@ class ScreenAnalyzerService : Service() {
         minuteLatch.reset()
         missedOpportunityMinutes = 0
         lastQualificationReason = "أُعيد بدء الانتقاء بسبب تغيير الزوج أو إطار الرسم."
-        latchedDecision = M1AlligatorStrategy.waitDecision(
+        latchedDecision = MultiStrategyM1Router.waitDecision(
             reason + "؛ تم إلغاء الإشارة السابقة حتى لا تنتقل بين أزواج أو أطر مختلفة.",
             0
         )
@@ -1065,7 +1028,7 @@ class ScreenAnalyzerService : Service() {
                 "بانتظار قراءتين متطابقتين لساعة UTC؛ لا تدخل الآن."
             MarketScreenMetadataStore.timeframe(this) != "M1" ->
                 "اختر إطار M1 في Quotex؛ المحرك يقرأ آخر 50 شمعة مغلقة مباشرة."
-            decision.closedCandles < M1AlligatorStrategy.REQUIRED_CANDLES ->
+            decision.closedCandles < MultiStrategyM1Router.REQUIRED_CANDLES ->
                 "يلزم ظهور 50 شمعة M1 مغلقة؛ وسّع الرسم للخلف."
             hasSignal ->
                 "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."

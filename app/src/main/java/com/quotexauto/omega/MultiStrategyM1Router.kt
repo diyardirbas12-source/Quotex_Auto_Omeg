@@ -55,7 +55,9 @@ object MultiStrategyM1Router {
         visibleClosedCandles: List<VisualCandle>,
         formingCandle: VisualCandle?,
         quotexNowMillis: Long,
-        diagnosticBase: IndicatorDecision
+        diagnosticBase: IndicatorDecision,
+        learnedWeights: StrategyWeights = StrategyWeights.DEFAULT,
+        donchianWeights: StrategyWeights = StrategyWeights.DEFAULT
     ): IndicatorDecision {
         val count = visibleClosedCandles.size
         if (count < REQUIRED_CANDLES) {
@@ -77,9 +79,14 @@ object MultiStrategyM1Router {
                 "بيانات M1 مرفوضة"
             )
         }
-        if (formingCandle != null &&
-            (!valid(formingCandle) || formingCandle.x <= closed.last().x)
-        ) {
+        if (formingCandle == null) {
+            return waitDecision(
+                "لم تُكتشف شمعة M1 الجارية؛ لن أستخدم آخر شمعة مغلقة كبديل لإشارة مبكرة.",
+                count,
+                "شمعة الدخول الجارية غير متاحة"
+            )
+        }
+        if (!valid(formingCandle) || formingCandle.x <= closed.last().x) {
             return waitDecision(
                 "الشمعة الجارية غير صالحة أو تسبق آخر شمعة مغلقة؛ تم إيقاف فحص الدخول.",
                 count,
@@ -157,15 +164,36 @@ object MultiStrategyM1Router {
             formingCandle = formingCandle,
             diagnosticBase = base
         )
-        addDecisionCandidate(candidates, adaptive, "Adaptive M1 · خمس عائلات", 82,
+        addDecisionCandidate(candidates, adaptive, "Adaptive M1 · خمس عائلات", MIN_SCORE,
             "ADAPTIVE_BLEND", matrix.regime.key)
 
         // Alligator is a continuation engine: do not count it in range,
         // compression or transition regimes where its assumptions do not fit.
         if (matrix.regime == M1AdvancedStrategyMatrix.Regime.TREND) {
-            val legacyAlligator = M1AlligatorStrategy.evaluate(closed, base)
-            addDecisionCandidate(candidates, legacyAlligator, "Legacy M1 Alligator + AO", 82,
-                "TREND_STRUCTURE", matrix.regime.key)
+            val legacyAlligator = M1AlligatorStrategy.evaluate(
+                visibleClosedCandles = closed,
+                diagnosticBase = base,
+                learnedWeights = learnedWeights,
+                formingCandle = formingCandle
+            )
+            addDecisionCandidate(
+                candidates, legacyAlligator, "Legacy M1 Alligator + AO", MIN_SCORE,
+                "TREND_STRUCTURE", matrix.regime.key
+            )
+        }
+
+        // Preserve the live-path Donchian engine and its learned weights inside
+        // the complete regime-aware router. It shares the BREAKOUT evidence
+        // family with related channel/expansion methods, so it cannot inflate
+        // independent confirmation by repeating the same underlying evidence.
+        if (matrix.regime != M1AdvancedStrategyMatrix.Regime.RANGE) {
+            val donchian = DonchianContinuation.evaluate(
+                closed, formingCandle, base, donchianWeights
+            )
+            addDecisionCandidate(
+                candidates, donchian, DonchianContinuation.NAME, MIN_SCORE,
+                "BREAKOUT_STRUCTURE", matrix.regime.key
+            )
         }
 
         // Preserve the multi-horizon engine. It already includes the independent
@@ -278,12 +306,8 @@ object MultiStrategyM1Router {
         // A failed upside break is bearish evidence; a failed downside break
         // is bullish evidence. Only block when that evidence directly opposes M4.
         val falseBreakout = marketContext.falseBreakout ?: structure.falseBreakout
-        val falseBreakoutDirection = when {
-            falseBreakout?.contains("اختراق صاعد") == true -> "DOWN"
-            falseBreakout?.contains("اختراق هابط") == true -> "UP"
-            else -> null
-        }
-        if (falseBreakout != null && falseBreakoutDirection != m4.signal) {
+        val falseBreakoutDirection = falseBreakoutDirection(falseBreakout)
+        if (falseBreakoutDirection != null && falseBreakoutDirection != m4.signal) {
             return waitDecision(
                 "تم حجب الإشارة لأن الاختراق الكاذب المكتشف يعاكس اتجاه الأربع دقائق: " + falseBreakout,
                 count,
@@ -440,6 +464,13 @@ object MultiStrategyM1Router {
 
     internal fun isCompositeEvidence(evidenceGroup: String): Boolean =
         canonicalEvidenceFamily(evidenceGroup) == "COMPOSITE"
+
+    internal fun falseBreakoutDirection(label: String?): String? = when {
+        label.isNullOrBlank() -> null
+        label.contains("اختراق صاعد") -> "DOWN"
+        label.contains("اختراق هابط") -> "UP"
+        else -> null
+    }
 
     internal fun normalizeContextRegime(label: String): M1AdvancedStrategyMatrix.Regime? =
         when {

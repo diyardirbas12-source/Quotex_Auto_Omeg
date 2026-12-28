@@ -19,6 +19,28 @@ class MultiStrategyM1RouterTest {
     }
 
     @Test
+    fun refusesToUseAClosedCandleAsTheLiveEntryTrigger() {
+        val result = MultiStrategyM1Router.evaluate(
+            risingBars(60), null, 1_800_000_000_000L,
+            MultiStrategyM1Router.waitDecision("test")
+        )
+        assertEquals("SCAN", result.signal)
+        assertTrue(result.reason.contains("الشمعة") && result.reason.contains("الجارية"))
+    }
+
+    @Test
+    fun rejectsInvalidOrOutOfOrderFormingCandle() {
+        val closed = risingBars(60)
+        val invalid = VisualCandle(60, 58.0, 57.0, 56.0, 56.5, false)
+        val result = MultiStrategyM1Router.evaluate(
+            closed, invalid, 1_800_000_000_000L,
+            MultiStrategyM1Router.waitDecision("test")
+        )
+        assertEquals("SCAN", result.signal)
+        assertTrue(result.reason.contains("غير صالحة"))
+    }
+
+    @Test
     fun mapsVisibleClosedCandlesToQuotexUtcMinuteBoundaries() {
         val now = 1_800_000_000_000L + 37_000L
         val mapped = MultiStrategyM1Router.mapClosedBarsToQuotexMinutes(
@@ -47,8 +69,9 @@ class MultiStrategyM1RouterTest {
         val flat = (0 until 60).map { index ->
             VisualCandle(index, 50.0, 50.08, 49.92, 50.0, false)
         }
+        val forming = VisualCandle(60, 50.0, 50.08, 49.92, 50.0, false)
         val result = MultiStrategyM1Router.evaluate(
-            flat, null, 1_800_000_000_000L,
+            flat, forming, 1_800_000_000_000L,
             MultiStrategyM1Router.waitDecision("test")
         )
         assertEquals("SCAN", result.signal)
@@ -163,6 +186,13 @@ class MultiStrategyM1RouterTest {
             M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY,
             MultiStrategyM1Router.normalizeContextRegime("تقلب مرتفع")
         )
+    }
+
+    @Test
+    fun unknownFalseBreakoutLabelDoesNotCreateAnArtificialDirectionalVeto() {
+        assertTrue(MultiStrategyM1Router.falseBreakoutDirection("ملاحظة غير مصنفة") == null)
+        assertEquals("DOWN", MultiStrategyM1Router.falseBreakoutDirection("اختراق صاعد كاذب"))
+        assertEquals("UP", MultiStrategyM1Router.falseBreakoutDirection("اختراق هابط كاذب"))
     }
 
     @Test
