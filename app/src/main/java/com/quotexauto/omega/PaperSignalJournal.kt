@@ -50,6 +50,7 @@ object PaperSignalJournal {
     private const val DB_VERSION = 5
     private const val TABLE = "paper_signals"
     private const val SETTINGS = "q_lens_journal_settings"
+    private const val ACTIVE_STRATEGY_NAME = "M5 EMA20/50 + M1 S/R Rejection"
 
     fun activePair(context: Context): String = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
         .getString("active_pair", "غير محدد") ?: "غير محدد"
@@ -245,8 +246,8 @@ object PaperSignalJournal {
                     "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END), " +
-                    "SUM(CASE WHEN status='PENDING' THEN 1 ELSE 0 END) FROM $TABLE",
-                null
+                    "SUM(CASE WHEN status='PENDING' THEN 1 ELSE 0 END) FROM $TABLE WHERE strategy_name=?",
+                arrayOf(ACTIVE_STRATEGY_NAME)
             ).use {
                 if (it.moveToFirst()) {
                     total = it.getInt(0)
@@ -261,8 +262,8 @@ object PaperSignalJournal {
             val recent = mutableListOf<String>()
             db.rawQuery(
                 "SELECT pair, direction, strength, status, outcome, created_at, strategy_name " +
-                    "FROM $TABLE ORDER BY id DESC LIMIT 8",
-                null
+                    "FROM $TABLE WHERE strategy_name=? ORDER BY id DESC LIMIT 8",
+                arrayOf(ACTIVE_STRATEGY_NAME)
             ).use {
                 while (it.moveToNext()) {
                     val pair = it.getString(0) ?: "غير محدد"
@@ -289,8 +290,8 @@ object PaperSignalJournal {
                     "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE status='RESOLVED' GROUP BY strategy_name ORDER BY strategy_name",
-                null
+                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name=? GROUP BY strategy_name ORDER BY strategy_name",
+                arrayOf(ACTIVE_STRATEGY_NAME)
             ).use {
                 while (it.moveToNext()) {
                     val name = it.getString(0) ?: "غير محددة"
@@ -310,8 +311,8 @@ object PaperSignalJournal {
                     "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE status='RESOLVED' GROUP BY pair ORDER BY pair",
-                null
+                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name=? GROUP BY pair ORDER BY pair",
+                arrayOf(ACTIVE_STRATEGY_NAME)
             ).use {
                 while (it.moveToNext()) {
                     val pair = it.getString(0) ?: "غير محدد"
@@ -328,9 +329,9 @@ object PaperSignalJournal {
             val performancePoints = mutableListOf<Float>()
             db.rawQuery(
                 "SELECT outcome FROM (SELECT id, outcome FROM $TABLE " +
-                    "WHERE status='RESOLVED' AND outcome IN ('WIN','LOSS') " +
+                    "WHERE status='RESOLVED' AND outcome IN ('WIN','LOSS') AND strategy_name=? " +
                     "ORDER BY id DESC LIMIT 40) ORDER BY id ASC",
-                null
+                arrayOf(ACTIVE_STRATEGY_NAME)
             ).use {
                 var cumulative = 0f
                 while (it.moveToNext()) {
