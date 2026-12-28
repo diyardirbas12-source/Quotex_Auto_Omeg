@@ -10,8 +10,8 @@ android {
         applicationId = "com.quotexauto.vision"
         minSdk = 26
         targetSdk = 35
-        versionCode = 37
-        versionName = "17.0.0"
+        versionCode = 38
+        versionName = "18.0.0"
     }
     buildFeatures { compose = true }
     compileOptions {
