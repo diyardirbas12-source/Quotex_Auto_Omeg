@@ -57,7 +57,7 @@ class SignalConsensusGate(
             strengthScore = confirmedScore,
             reason = best.reason +
                 " • ثبات الاتجاه والاستراتيجية: $direction / $strategy في " +
-                "${matching.size}/$windowSize قراءات؛ متوسط التوافق ${meanScore}/100" +
+                "${matching.size}/$windowSize قراءات؛ متوسط القوة ${meanScore}/100" +
                 if (opposing > 0 || strategySwitches > 0) {
                     "؛ قراءات متعارضة/متبدلة: ${opposing + strategySwitches}."
                 } else "."
