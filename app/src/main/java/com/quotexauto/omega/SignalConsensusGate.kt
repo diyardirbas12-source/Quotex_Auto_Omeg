@@ -69,7 +69,7 @@ class SignalConsensusGate(
      * number of observations for the same direction and same strategy.
      */
     @Synchronized
-    fun bestAvailable(minimumMatches: Int = requiredMatches): IndicatorDecision? {
+    fun bestAvailable(minimumMatches: Int = 1): IndicatorDecision? {
         require(minimumMatches in 1..windowSize)
         val valid = history.filterNotNull()
         if (valid.isEmpty()) return null
@@ -107,7 +107,7 @@ class SignalConsensusGate(
         return selected.maxByOrNull { it.strengthScore }?.copy(
             strengthScore = confirmedScore,
             reason = selected.last().reason +
-                " • تثبيت الموعد: نفس الاستراتيجية $strategy أعطت $direction في " +
+                " • تثبيت الموعد: أغلبية $direction للاستراتيجية $strategy في " +
                 "${selected.size}/$windowSize قراءات؛ متوسطها $meanScore/100."
         )
     }
