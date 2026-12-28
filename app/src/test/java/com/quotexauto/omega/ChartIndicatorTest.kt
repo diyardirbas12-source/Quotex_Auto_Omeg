@@ -39,8 +39,11 @@ class ChartIndicatorTest {
             -500.0 + index * 0.7 + kotlin.math.sin(index.toDouble() * 0.8) * 5.0
         }
         val result = IndicatorEngine.evaluate(closes)
+        assertEquals("SCAN", result.signal)
         assertEquals(50, result.closedCandles)
         assertNotNull(result.rsi)
         assertTrue(result.rsi!! in 0.0..100.0)
+        assertNotNull(result.macdLine)
+        assertTrue(result.reason.contains("تشخيصية فقط"))
     }
 }
