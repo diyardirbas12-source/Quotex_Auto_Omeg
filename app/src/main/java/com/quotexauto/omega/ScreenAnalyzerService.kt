@@ -537,9 +537,10 @@ class ScreenAnalyzerService : Service() {
                 val displayDecision = when {
                     !quotexClockReady -> M1AlligatorStrategy.waitDecision(
                         "ساعة Quotex UTC غير متزامنة؛ لا أعرض إشارة دخول قبل قراءتين حديثتين ومتوافقتين من الشاشة.",
-                        rawAnalysis.closedCandles.size,
-                        rawAnalysis.decision.marketRegime,
-                        rawAnalysis.decision.strategyConsensus
+                        rawAnalysis.closedCandles.size
+                    ).copy(
+                        marketRegime = rawAnalysis.decision.marketRegime,
+                        strategyConsensus = rawAnalysis.decision.strategyConsensus
                     )
                     hasLockedSignal -> stableDecision
                     hasLiveCandidate -> rawAnalysis.decision.copy(
