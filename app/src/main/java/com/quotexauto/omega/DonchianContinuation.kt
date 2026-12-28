@@ -58,19 +58,85 @@ object DonchianContinuation {
 }
 
 object TwoStrategySelector {
-    fun select(a: IndicatorDecision, b: IndicatorDecision, m4: IndicatorDecision?): IndicatorDecision {
-        fun wait(reason: String) = M1AlligatorStrategy.waitDecision(reason, maxOf(a.closedCandles,b.closedCandles))
-        if (m4 == null || m4.signal !in setOf("UP","DOWN") ||
-            m4.strengthScore < FourMinuteTrendEntryEngine.MIN_CONTEXT_SCORE)
-            return wait("سياق M4 غير حاسم؛ لا دخول.")
-        // Evaluate each strategy independently against the M4 context. A conflicting
-        // strategy is excluded; it must not veto a separate, fully-qualified aligned setup.
-        val aligned = listOf(a,b).filter {
-            it.signal == m4.signal && it.strengthScore >= 82
+    private const val MIN_STRATEGY_SCORE = M1AlligatorStrategy.MIN_SCORE
+
+    /**
+     * Conservative arbitration:
+     * - M4 must provide a directional context.
+     * - Every strong M1 candidate is considered; a strong opposite candidate vetoes entry.
+     * - Only candidates agreeing with M4 can be selected.
+     * - Weak/SCAN candidates neither vote nor create a forced direction.
+     */
+    fun select(
+        a: IndicatorDecision,
+        b: IndicatorDecision,
+        m4: IndicatorDecision?,
+        additionalCandidates: List<IndicatorDecision> = emptyList()
+    ): IndicatorDecision {
+        val candidates = listOf(a, b) + additionalCandidates
+        val candleCount = candidates.maxOfOrNull { it.closedCandles } ?: 0
+
+        fun wait(reason: String, details: String): IndicatorDecision =
+            M1AlligatorStrategy.waitDecision(reason, candleCount).copy(
+                overallTrend = m4?.overallTrend ?: "اتجاه M4 غير متاح",
+                marketRegime = m4?.marketRegime ?: "سياق M4 غير متاح",
+                strategyConsensus = details
+            )
+
+        if (m4 == null || m4.signal !in setOf("UP", "DOWN") ||
+            m4.strengthScore < FourMinuteTrendEntryEngine.MIN_CONTEXT_SCORE
+        ) {
+            return wait(
+                "سياق الأربع دقائق غير حاسم؛ تم تعليق جميع إشارات M1.",
+                "M4 لم يجتز حد السياق؛ لا يسمح لأي استراتيجية منفردة بفرض اتجاه."
+            )
         }
-        val selected = aligned.maxByOrNull { it.strengthScore }
-            ?: return wait("لا توجد استراتيجية مؤهلة ومتوافقة مع اتجاه M4.")
-        return selected.copy(overallTrend=m4.overallTrend, marketRegime=m4.marketRegime,
-            strategyConsensus="اختيار " + selected.strategyName + " وفق توافق M4؛ لا تعارض قوي. " + selected.strategyConsensus)
+
+        val strong = candidates.filter {
+            it.signal in setOf("UP", "DOWN") &&
+                it.strengthScore >= MIN_STRATEGY_SCORE
+        }
+        if (strong.isEmpty()) {
+            return wait(
+                "لا توجد استراتيجية M1 اجتازت حد التوافق الفني.",
+                "لا مرشحين أقوياء؛ الاستراتيجيات غير المكتملة لا تصوّت."
+            )
+        }
+
+        val strongDirections = strong.map { it.signal }.distinct()
+        val candidateSummary = strong.joinToString(" | ") {
+            (it.strategyName.ifBlank { "استراتيجية غير مسماة" }) +
+                " " + it.signal + " " + it.strengthScore + "/100"
+        }
+
+        if (strongDirections.size > 1) {
+            return wait(
+                "تعارض مباشر بين استراتيجيات M1 قوية؛ أُلغيت إشارة هذه الدقيقة بدلاً من اختيار صاحبة الدرجة الأعلى.",
+                "حظر تعارض: " + candidateSummary + " | سياق M4=" + m4.signal
+            )
+        }
+
+        val direction = strongDirections.single()
+        if (direction != m4.signal) {
+            return wait(
+                "إشارات M1 القوية لا تتفق مع اتجاه M4؛ تم حجب الدخول.",
+                "مرشحو M1: " + candidateSummary + " | اتجاه M4=" + m4.signal
+            )
+        }
+
+        val selected = strong.maxByOrNull { it.strengthScore }
+            ?: return wait("لم يتم اختيار مرشح صالح.", "لا توجد نتيجة تحكيم.")
+        val supportingNames = strong.map { it.strategyName }.distinct().joinToString(" + ")
+
+        return selected.copy(
+            overallTrend = m4.overallTrend,
+            marketRegime = m4.marketRegime,
+            strategyConsensus =
+                "تحكيم صارم: كل المرشحين الأقوياء متفقون مع M4 ولا يوجد مرشح قوي معاكس. " +
+                "المختارة: " + selected.strategyName +
+                " | المؤيدون: " + supportingNames +
+                " | " + candidateSummary +
+                " | M4=" + m4.signal + " " + m4.strengthScore + "/100."
+        )
     }
 }
