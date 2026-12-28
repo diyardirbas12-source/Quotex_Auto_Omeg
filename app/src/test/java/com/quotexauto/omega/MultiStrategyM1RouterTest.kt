@@ -71,6 +71,44 @@ class MultiStrategyM1RouterTest {
         assertEquals(66, MultiStrategyM1Router.MIN_M4_CONTEXT_SCORE)
     }
 
+    @Test
+    fun twentyAdditionalStrategiesAreRegisteredAndMarketRegimeIsDetected() {
+        assertEquals(20, M1AdvancedStrategyMatrix.STRATEGY_COUNT)
+        assertEquals(
+            M1AdvancedStrategyMatrix.Regime.TREND,
+            M1AdvancedStrategyMatrix.evaluate(risingBars(60)).regime
+        )
+    }
+
+    @Test
+    fun oneOpposingStrategyCannotVetoIndependentSupport() {
+        val base = MultiStrategyM1Router.waitDecision("test")
+        val loneOpposition = listOf(
+            MultiStrategyM1Router.Candidate("DOWN", 96, "RSI reversal", "test", base, "OSCILLATOR", "RANGE")
+        )
+        assertFalse(MultiStrategyM1Router.hasIndependentOpposingConflict(loneOpposition))
+    }
+
+    @Test
+    fun twoIndependentStrongOpposingGroupsBlockTheSetup() {
+        val base = MultiStrategyM1Router.waitDecision("test")
+        val opposition = listOf(
+            MultiStrategyM1Router.Candidate("DOWN", 90, "MACD", "test", base, "MOMENTUM", "TREND"),
+            MultiStrategyM1Router.Candidate("DOWN", 86, "DMI", "test", base, "TREND_STRENGTH", "TREND")
+        )
+        assertTrue(MultiStrategyM1Router.hasIndependentOpposingConflict(opposition))
+    }
+
+    @Test
+    fun correlatedOpposingStrategiesCountAsOneEvidenceGroup() {
+        val base = MultiStrategyM1Router.waitDecision("test")
+        val opposition = listOf(
+            MultiStrategyM1Router.Candidate("DOWN", 91, "MACD", "test", base, "MOMENTUM", "TREND"),
+            MultiStrategyM1Router.Candidate("DOWN", 89, "ROC", "test", base, "MOMENTUM", "TREND")
+        )
+        assertFalse(MultiStrategyM1Router.hasIndependentOpposingConflict(opposition))
+    }
+
     private object M1SpecialistFamilyCount {
         val count = 6
     }
