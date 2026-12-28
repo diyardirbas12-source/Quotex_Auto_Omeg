@@ -410,7 +410,7 @@ class ScreenAnalyzerService : Service() {
                         diagnosticBase = baseDecision.copy(closedCandles = visionResult.closedCandles.size)
                     )
                     val chosen = TwoStrategySelector.select(
-                        alligator = alligator,
+                        a = alligator,
                         b = breakout,
                         m4 = m4Context,
                         additionalCandidates = listOf(adaptiveCandidate)
