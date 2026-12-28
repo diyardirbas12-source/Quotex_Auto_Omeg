@@ -144,10 +144,13 @@ object MultiStrategyM1Router {
         addDecisionCandidate(candidates, adaptive, "Adaptive M1 · خمس عائلات", 82,
             "ADAPTIVE_BLEND", matrix.regime.key)
 
-        // Preserve and actively evaluate the former dedicated Alligator engine.
-        val legacyAlligator = M1AlligatorStrategy.evaluate(closed, base)
-        addDecisionCandidate(candidates, legacyAlligator, "Legacy M1 Alligator + AO", 82,
-            "TREND_INDICATOR", matrix.regime.key)
+        // Alligator is a continuation engine: do not count it in range,
+        // compression or transition regimes where its assumptions do not fit.
+        if (matrix.regime == M1AdvancedStrategyMatrix.Regime.TREND) {
+            val legacyAlligator = M1AlligatorStrategy.evaluate(closed, base)
+            addDecisionCandidate(candidates, legacyAlligator, "Legacy M1 Alligator + AO", 82,
+                "TREND_STRUCTURE", matrix.regime.key)
+        }
 
         // Preserve the multi-horizon engine. It already includes the independent
         // regime-adaptive price-action vote, AdvancedMarketAnalytics and structure.
@@ -189,7 +192,7 @@ object MultiStrategyM1Router {
             closed = closed,
             forming = formingCandle,
             requiredDirection = m4.signal
-        ).forEach { vote ->
+        ).filter { specialistApplicable(it.name, matrix.regime) }.forEach { vote ->
             val sign = if (vote.direction == "UP") 1.0 else -1.0
             val decision = base.copy(
                 signal = vote.direction,
@@ -419,11 +422,30 @@ object MultiStrategyM1Router {
         )
     }
 
+    private fun specialistApplicable(
+        name: String,
+        regime: M1AdvancedStrategyMatrix.Regime
+    ): Boolean = when (name) {
+        "Keltner EMA Pullback", "Parabolic SAR", "Ichimoku Cloud" ->
+            regime == M1AdvancedStrategyMatrix.Regime.TREND
+        "Fibonacci Retracement" ->
+            regime == M1AdvancedStrategyMatrix.Regime.TREND ||
+                regime == M1AdvancedStrategyMatrix.Regime.TRANSITION
+        "Engulfing at S/R" ->
+            regime == M1AdvancedStrategyMatrix.Regime.RANGE ||
+                regime == M1AdvancedStrategyMatrix.Regime.TRANSITION
+        "Inside-Bar Expansion" ->
+            regime == M1AdvancedStrategyMatrix.Regime.COMPRESSION ||
+                regime == M1AdvancedStrategyMatrix.Regime.TRANSITION
+        else -> false
+    }
+
     private fun specialistEvidenceGroup(name: String): String = when (name) {
-        "Keltner EMA Pullback", "Parabolic SAR", "Ichimoku Cloud" -> "SPECIALIST_TREND"
-        "Fibonacci Retracement" -> "SPECIALIST_STRUCTURE"
-        "Engulfing at S/R" -> "SPECIALIST_CANDLE"
-        "Inside-Bar Expansion" -> "SPECIALIST_BREAKOUT"
+        "Keltner EMA Pullback", "Ichimoku Cloud" -> "TREND_STRUCTURE"
+        "Parabolic SAR" -> "TREND_VOLATILITY"
+        "Fibonacci Retracement" -> "SWING_STRUCTURE"
+        "Engulfing at S/R" -> "CANDLE_REVERSAL"
+        "Inside-Bar Expansion" -> "RANGE_COMPRESSION"
         else -> "SPECIALIST_" + name
     }
 
