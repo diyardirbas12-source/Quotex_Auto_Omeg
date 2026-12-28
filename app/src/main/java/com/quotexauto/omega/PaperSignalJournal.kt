@@ -125,8 +125,8 @@ object PaperSignalJournal {
                 "SELECT id, direction, entry_value, entry_key, expires_at, " +
                     "trend_feature, momentum_feature, price_feature, secondary_feature, " +
                     "pair, ml_features, ml_probability_up FROM $TABLE " +
-                    "WHERE status='PENDING' AND pair=?",
-                arrayOf(selectedPair)
+                    "WHERE status='PENDING' AND pair=? AND strategy_name=?",
+                arrayOf(selectedPair, ACTIVE_STRATEGY_NAME)
             )
             val records = mutableListOf<PendingRecord>()
             pending.use {
