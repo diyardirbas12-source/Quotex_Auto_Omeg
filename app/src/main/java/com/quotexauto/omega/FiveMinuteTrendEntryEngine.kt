@@ -262,9 +262,9 @@ object FiveMinuteTrendEntryEngine {
         }
 
         val rsiConfirmed = rsi != null && if (direction == "UP") {
-            rsi in 50.0..76.0
+            rsi > 50.0 && rsi <= 76.0
         } else {
-            rsi in 24.0..50.0
+            rsi >= 24.0 && rsi < 50.0
         }
         if (!rsiConfirmed) {
             return scan(
@@ -308,10 +308,11 @@ object FiveMinuteTrendEntryEngine {
         }
 
         val srQuality = (selectedLevel.touches / 4.0).coerceIn(0.0, 1.0)
+        val rejectionWick = if (direction == "UP") lowerWickRatio else upperWickRatio
         val candleQuality = (
-            0.35 * closePositionQuality(direction, closePosition) +
-                0.35 * (if (direction == "UP") lowerWickRatio else upperWickRatio).coerceIn(0.0, 1.0) +
-                0.30 * bodyRatio.coerceIn(0.0, 1.0)
+            0.40 * closePositionQuality(direction, closePosition) +
+                0.35 * (rejectionWick / 0.55).coerceIn(0.35, 1.0) +
+                0.25 * (bodyRatio / 0.35).coerceIn(0.35, 1.0)
             ).coerceIn(0.0, 1.0)
         val momentumQuality = if (direction == "UP") {
             ((rsi!! - 50.0) / 20.0).coerceIn(0.0, 1.0)
@@ -420,7 +421,7 @@ object FiveMinuteTrendEntryEngine {
             }
         }
         return clusters.filter { it.size >= 2 }
-            .maxByOrNull { group -> group.size * 10.0 - abs(group.average() - (if (useHigh) bars.last().close else bars.last().close)) }
+            .maxByOrNull { group -> group.size * 10.0 - abs(group.average() - bars.last().close) }
             ?.let { LevelCluster(it.average(), it.size) }
     }
 
