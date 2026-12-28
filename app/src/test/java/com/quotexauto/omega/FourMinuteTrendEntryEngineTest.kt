@@ -57,6 +57,60 @@ class FourMinuteTrendEntryEngineTest {
     }
 
     @Test
+    fun completedM4BarsClassifyPersistentDirectionalMovementAsTrend() {
+        val history = (0 until 48).map { index ->
+            val close = 100.0 + index * 0.18
+            ScreenM1Candle(index * 60_000L, close - 0.08, close + 0.12, close - 0.18, close)
+        }
+        val context = FourMinuteTrendEntryEngine.analyzeContext(
+            FourMinuteTrendEntryEngine.aggregateFourMinute(history)
+        )
+        assertEquals(FourMinuteTrendEntryEngine.Regime.TREND, context!!.regime)
+        assertEquals("UP", context.direction)
+        assertTrue(context.efficiency >= 0.38)
+    }
+
+    @Test
+    fun completedM4BarsClassifyFlatMovementAsRange() {
+        val history = (0 until 48).map { index ->
+            val close = 100.0 + if (index % 2 == 0) 0.01 else -0.01
+            ScreenM1Candle(index * 60_000L, close, 100.10, 99.90, close)
+        }
+        val context = FourMinuteTrendEntryEngine.analyzeContext(
+            FourMinuteTrendEntryEngine.aggregateFourMinute(history)
+        )
+        assertEquals(FourMinuteTrendEntryEngine.Regime.RANGE, context!!.regime)
+        assertEquals(null, context.direction)
+    }
+
+    @Test
+    fun recentVolatilityContractionIsClassifiedAsCompression() {
+        val history = (0 until 48).map { index ->
+            val close = 100.0
+            val halfRange = if (index < 36) 0.35 else 0.025
+            ScreenM1Candle(index * 60_000L, close, close + halfRange, close - halfRange, close)
+        }
+        val context = FourMinuteTrendEntryEngine.analyzeContext(
+            FourMinuteTrendEntryEngine.aggregateFourMinute(history)
+        )
+        assertEquals(FourMinuteTrendEntryEngine.Regime.COMPRESSION, context!!.regime)
+    }
+
+    @Test
+    fun abnormalRecentM4RangeIsClassifiedAsHighVolatility() {
+        val history = (0 until 48).map { index ->
+            val close = 100.0
+            val halfRange = if (index >= 44) 2.0 else 0.10
+            ScreenM1Candle(index * 60_000L, close, close + halfRange, close - halfRange, close)
+        }
+        val context = FourMinuteTrendEntryEngine.analyzeContext(
+            FourMinuteTrendEntryEngine.aggregateFourMinute(history)
+        )
+        assertEquals(FourMinuteTrendEntryEngine.Regime.HIGH_VOLATILITY, context!!.regime)
+        assertEquals(null, context.direction)
+    }
+
+    @Test
     fun reportsRealCompletedM4CountForShortVisibleHistory() {
         val history = (0 until 20).map { index ->
             val close = 100.0 + index * 0.1
