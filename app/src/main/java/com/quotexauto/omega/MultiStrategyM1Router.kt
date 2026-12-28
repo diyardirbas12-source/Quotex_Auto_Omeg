@@ -120,6 +120,8 @@ object MultiStrategyM1Router {
         }
 
         val analysisBars = if (formingCandle != null) closed + formingCandle else closed
+        val marketContext = AdvancedMarketAnalytics.evaluate(analysisBars)
+        val structure = MarketStructure.evaluate(analysisBars)
         val matrix = M1AdvancedStrategyMatrix.evaluate(analysisBars)
         if (matrix.regime == M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY) {
             return waitDecision(
