@@ -265,7 +265,7 @@ internal object M1AdvancedStrategyMatrix {
         val down = c.close < band.lower && c.close < c.open && closePosition(c) <= 0.30 && bodyRatio(c) >= 0.30
         if (!up && !down) return null
         val direction = if (up) "UP" else "DOWN"
-        return vote(direction, "Bollinger Squeeze Breakout", "VOLATILITY_COMPRESSION",
+        return vote(direction, "Bollinger Squeeze Breakout", "VOLATILITY_EXPANSION",
             "انضغاط عرض بولنجر في التاريخ ثم إغلاق حالي خارج الحد المقابل.", quality((recentWidth / squeeze).coerceAtMost(2.0) - 1.0, bodyRatio(c), directionalClose(c, direction)))
     }
 
@@ -279,7 +279,7 @@ internal object M1AdvancedStrategyMatrix {
         val down = prior >= lower && c.close < lower && c.close < c.open && closePosition(c) <= 0.32
         if (!up && !down) return null
         val direction = if (up) "UP" else "DOWN"
-        return vote(direction, "Keltner Channel Expansion", "VOLATILITY_BREAKOUT",
+        return vote(direction, "Keltner Channel Expansion", "VOLATILITY_EXPANSION",
             "انتقال السعر من داخل قناة Keltner إلى خارجها مع توسع شمعة الاختراق.", quality(abs(c.close - mid) / atr / 1.5, bodyRatio(c), directionalClose(c, direction)))
     }
 
@@ -307,7 +307,7 @@ internal object M1AdvancedStrategyMatrix {
         val down = c.close < narrow.low - atr * 0.03 && c.close < c.open && closePosition(c) <= 0.35
         if (!up && !down) return null
         val direction = if (up) "UP" else "DOWN"
-        return vote(direction, "NR7 Range Expansion", "RANGE_COMPRESSION",
+        return vote(direction, "NR7 Range Expansion", "BREAKOUT_STRUCTURE",
             "شمعة ضيقة ضمن أدنى مدى لسبع شموع أعقبها كسر مؤكد لنطاقها.", quality((seven.map { it.high - it.low }.average() / (narrow.high - narrow.low).coerceAtLeast(1e-9)), bodyRatio(c), directionalClose(c, direction)))
     }
 
