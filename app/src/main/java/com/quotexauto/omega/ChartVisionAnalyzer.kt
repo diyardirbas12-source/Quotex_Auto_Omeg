@@ -480,7 +480,7 @@ object IndicatorEngine {
         candles: List<VisualCandle> = emptyList(),
     ): IndicatorDecision {
         val safeCloses = closes.filter { it.isFinite() }
-        if (safeCloses.size < 2 || candles.size != safeCloses.size) {
+        if (safeCloses.size < 2) {
             return waitDecision(
                 "بيانات الشموع غير مكتملة؛ لا يصدر محرك المؤشرات التشخيصي إشارة تداول.",
                 safeCloses.size
