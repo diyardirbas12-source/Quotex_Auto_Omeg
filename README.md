@@ -37,10 +37,12 @@ The previous Adaptive M1 engine, multi-horizon analytics, Alligator strategy and
 ## Conflict arbitration
 
 - M4 remains the higher-timeframe direction/context filter. At least 50 closed M1 candles are required, and M4 bars are aligned to the synchronized Quotex UTC minute.
-- Similar indicators are grouped into evidence families. MACD and ROC, for example, do not count as two independent confirmations when they share the same momentum evidence group.
-- A single opposing candidate cannot veto an otherwise supported setup. A conflict blocks entry only when at least two independent, regime-applicable evidence groups strongly support the opposite direction and their mean score is at least 85/100.
-- One strong opposing group applies a limited score penalty instead of automatically forcing SCAN. Strategies from irrelevant market regimes are not counted as conflicts.
-- Unusually high volatility is screened out rather than forcing a directional signal.
+- Similar indicators are normalized into shared evidence families: MACD/ROC, oscillator reversals, breakout/volatility-expansion variants, and swing/level patterns cannot multiply-count the same market evidence.
+- Composite engines (Adaptive M1 and Multi-Horizon/Market Structure) remain visible for diagnostics and ranking, but cannot be counted as independent confirmation of their own component indicators.
+- A single opposing strategy family cannot veto a setup. A conflict blocks entry only when at least two genuinely distinct, regime-applicable families strongly support the opposite direction and their mean score is at least 85/100.
+- The router checks that M1 regime classification agrees with independent market-context classification. A strong trend-versus-range disagreement blocks the setup until the regime stabilizes.
+- Failed breakouts are interpreted directionally: a failed upside break is bearish evidence, while a failed downside break is bullish evidence. They block only when they oppose M4, rather than acting as an unconditional veto.
+- One opposing independent family applies a limited score penalty. Strategies from irrelevant market regimes are not counted as conflicts; unusually high volatility is screened out.
 - A final technical-confluence threshold of 82/100 is retained. The score is not a win probability.
 
 ## Timing, data and limitations
