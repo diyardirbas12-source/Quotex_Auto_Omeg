@@ -50,7 +50,7 @@ object PaperSignalJournal {
     private const val DB_VERSION = 5
     private const val TABLE = "paper_signals"
     private const val SETTINGS = "q_lens_journal_settings"
-    private const val ACTIVE_STRATEGY_NAME = "M1 Alligator + AO Confluence (50 candles)"
+    private const val ACTIVE_STRATEGY_PATTERN = "Adaptive · %"
 
     fun activePair(context: Context): String = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
         .getString("active_pair", "غير محدد") ?: "غير محدد"
@@ -125,8 +125,8 @@ object PaperSignalJournal {
                 "SELECT id, direction, entry_value, entry_key, expires_at, " +
                     "trend_feature, momentum_feature, price_feature, secondary_feature, " +
                     "pair, ml_features, ml_probability_up FROM $TABLE " +
-                    "WHERE status='PENDING' AND pair=? AND strategy_name=?",
-                arrayOf(selectedPair, ACTIVE_STRATEGY_NAME)
+                    "WHERE status='PENDING' AND pair=? AND strategy_name LIKE ?",
+                arrayOf(selectedPair, ACTIVE_STRATEGY_PATTERN)
             )
             val records = mutableListOf<PendingRecord>()
             pending.use {
@@ -218,8 +218,8 @@ object PaperSignalJournal {
                     "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN status='PENDING' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE strategy_name=?",
-                arrayOf(ACTIVE_STRATEGY_NAME)
+                    "FROM $TABLE WHERE strategy_name LIKE ?",
+                arrayOf(ACTIVE_STRATEGY_PATTERN)
             ).use { cursor ->
                 if (cursor.moveToFirst()) {
                     total = cursor.getInt(0)
@@ -234,8 +234,8 @@ object PaperSignalJournal {
             val recent = mutableListOf<String>()
             db.rawQuery(
                 "SELECT pair, direction, strength, status, outcome, created_at, strategy_name " +
-                    "FROM $TABLE WHERE strategy_name=? ORDER BY id DESC LIMIT 8",
-                arrayOf(ACTIVE_STRATEGY_NAME)
+                    "FROM $TABLE WHERE strategy_name LIKE ? ORDER BY id DESC LIMIT 8",
+                arrayOf(ACTIVE_STRATEGY_PATTERN)
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val pair = cursor.getString(0) ?: "غير محدد"
@@ -245,7 +245,7 @@ object PaperSignalJournal {
                     val outcome = cursor.getString(4) ?: "قيد الانتظار"
                     val time = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault())
                         .format(java.util.Date(cursor.getLong(5)))
-                    val strategy = cursor.getString(6) ?: ACTIVE_STRATEGY_NAME
+                    val strategy = cursor.getString(6) ?: "Adaptive Strategy"
                     val label = when {
                         status == "PENDING" -> "معلّقة"
                         outcome == "WIN" -> "نجاح"
@@ -262,12 +262,12 @@ object PaperSignalJournal {
                     "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name=? " +
+                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name LIKE ? " +
                     "GROUP BY strategy_name ORDER BY strategy_name",
-                arrayOf(ACTIVE_STRATEGY_NAME)
+                arrayOf(ACTIVE_STRATEGY_PATTERN)
             ).use { cursor ->
                 while (cursor.moveToNext()) {
-                    val name = cursor.getString(0) ?: ACTIVE_STRATEGY_NAME
+                    val name = cursor.getString(0) ?: "Adaptive Strategy"
                     val count = cursor.getInt(1)
                     val strategyWins = cursor.getInt(2)
                     val strategyLosses = cursor.getInt(3)
@@ -288,9 +288,9 @@ object PaperSignalJournal {
                     "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name=? " +
+                    "FROM $TABLE WHERE status='RESOLVED' AND strategy_name LIKE ? " +
                     "GROUP BY pair ORDER BY pair",
-                arrayOf(ACTIVE_STRATEGY_NAME)
+                arrayOf(ACTIVE_STRATEGY_PATTERN)
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val pair = cursor.getString(0) ?: "غير محدد"
@@ -311,9 +311,9 @@ object PaperSignalJournal {
             val performancePoints = mutableListOf<Float>()
             db.rawQuery(
                 "SELECT outcome FROM (SELECT id, outcome FROM $TABLE " +
-                    "WHERE status='RESOLVED' AND outcome IN ('WIN','LOSS') AND strategy_name=? " +
+                    "WHERE status='RESOLVED' AND outcome IN ('WIN','LOSS') AND strategy_name LIKE ? " +
                     "ORDER BY id DESC LIMIT 40) ORDER BY id ASC",
-                arrayOf(ACTIVE_STRATEGY_NAME)
+                arrayOf(ACTIVE_STRATEGY_PATTERN)
             ).use { cursor ->
                 var cumulative = 0f
                 while (cursor.moveToNext()) {

@@ -91,7 +91,7 @@ class ScreenAnalyzerService : Service() {
     private val consensusGate = SignalConsensusGate(
         windowSize = 3,
         requiredMatches = 2,
-        minimumScore = M1AlligatorStrategy.MIN_SCORE
+        minimumScore = AdaptiveM1Strategy.MIN_SCORE
     )
     private val minuteClock = MonotonicMinuteClock()
     private val quotexClock = QuotexClockSynchronizer()
@@ -202,7 +202,7 @@ class ScreenAnalyzerService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("Q-Lens: تحليل شاشة Quotex يعمل")
-            .setContentText("استراتيجية واحدة: Alligator M1 + AO + RSI + ATR على 50 شمعة. لا ينفذ صفقات.")
+            .setContentText("موجّه تكيفي يختار الاستراتيجية الملائمة من 50 شمعة M1 وسياق آخر 4 دقائق. لا ينفذ صفقات.")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -268,10 +268,10 @@ class ScreenAnalyzerService : Service() {
         lastCaptureLatencyMs = 0L
         maxCaptureLatencyMs = 0L
         missedOpportunityMinutes = 0
-        lastQualificationReason = "يقرأ 50 شمعة M1 ثم ينتظر تأكيد Alligator والزخم والاختراق."
+        lastQualificationReason = "يصنّف السوق عبر 50 شمعة M1 ويختار استراتيجية من خمس عائلات؛ آخر 4 دقائق لتأكيد الإعداد."
         quotexClock.reset()
-        latchedDecision = M1AlligatorStrategy.waitDecision(
-            "اختر إطار M1؛ يقرأ المحرك 50 شمعة M1 مغلقة من الرسم.",
+        latchedDecision = AdaptiveM1Strategy.waitDecision(
+            "اختر إطار M1؛ يقرأ الموجّه 50 شمعة مغلقة ويؤكد بآخر أربع شموع.",
             0
         )
         lastFrameAt = 0L
@@ -345,7 +345,7 @@ class ScreenAnalyzerService : Service() {
                 maybeDetectScreenMetadata(bitmap, deviceNow)
                 val detectedVision = ChartVisionAnalyzer.analyze(bitmap)
                 val visionResult = if (unchangedVisualFrames >= 7) {
-                    val frozen = M1AlligatorStrategy.waitDecision(
+                    val frozen = AdaptiveM1Strategy.waitDecision(
                         "تكررت بصمة صورة الشاشة دون أي تغير لعدة إطارات؛ أوقفت التحليل لمنع استخدام رسم متجمّد أو صورة قديمة.",
                         detectedVision.closedCandles.size
                     )
@@ -365,12 +365,12 @@ class ScreenAnalyzerService : Service() {
                 val activeTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
                 val singleStrategyDecision = if (activeTimeframe == "M1") {
-                    M1AlligatorStrategy.evaluate(
+                    AdaptiveM1Strategy.evaluate(
                         visionResult.closedCandles,
                         baseDecision.copy(closedCandles = visionResult.closedCandles.size)
                     )
                 } else {
-                    M1AlligatorStrategy.waitDecision(
+                    AdaptiveM1Strategy.waitDecision(
                         "اختر إطار M1 في Quotex؛ المحرك يقرأ 50 شمعة M1 مغلقة مباشرة من الرسم.",
                         visionResult.closedCandles.size
                     )
@@ -395,7 +395,7 @@ class ScreenAnalyzerService : Service() {
                         latchedDecision = preparedForThisMinute
                     } else {
                         missedOpportunityMinutes += 1
-                        latchedDecision = M1AlligatorStrategy.waitDecision(
+                        latchedDecision = AdaptiveM1Strategy.waitDecision(
                             "لم تظهر فرصة قوية في النافذة السابقة؛ تم تجاوز هذه الدقيقة. يستمر البحث دون إصدار إشارة ضعيفة.",
                             0
                         )
@@ -410,7 +410,7 @@ class ScreenAnalyzerService : Service() {
                 val hasDirection = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
                 val nextIntervalId = intervalId + 1L
                 val historyReady = activeTimeframe == "M1" &&
-                    visionResult.closedCandles.size >= M1AlligatorStrategy.REQUIRED_CANDLES
+                    visionResult.closedCandles.size >= AdaptiveM1Strategy.REQUIRED_CANDLES
                 val visualReady =
                     diagnostics.visualFreezeFrames < 7 &&
                         diagnostics.acceptedCandles >= 4 &&
@@ -419,7 +419,7 @@ class ScreenAnalyzerService : Service() {
                 val candidateQualified =
                     quotexClockReady &&
                         hasDirection &&
-                        liveCandidate.strengthScore >= M1AlligatorStrategy.MIN_SCORE &&
+                        liveCandidate.strengthScore >= AdaptiveM1Strategy.MIN_SCORE &&
                         historyReady &&
                         visualReady
 
@@ -428,11 +428,11 @@ class ScreenAnalyzerService : Service() {
                         signal = "SCAN",
                         strengthScore = 0,
                         reason = when {
-                            activeTimeframe != "M1" -> "اختر إطار M1؛ الاستراتيجية تعمل على شموع الدقيقة مباشرة."
+                            activeTimeframe != "M1" -> "اختر إطار M1؛ موجّه الاستراتيجيات يعمل على شموع الدقيقة مباشرة."
                             !quotexClockReady -> "بانتظار مزامنة توقيت UTC الظاهر في Quotex."
                             !historyReady -> "يلزم ظهور 50 شمعة M1 مغلقة في الرسم؛ وسّع الرسم للخلف إن لزم."
                             !visualReady -> "جودة قراءة الشموع غير كافية؛ أعد ضبط الرسم."
-                            else -> "لم تجتمع شروط استراتيجية Alligator M1 بعد."
+                            else -> "لم تجتمع شروط الاستراتيجية المناسبة لنظام السوق بعد."
                         }
                     )
                     lastQualificationReason = consensusInput.reason
@@ -443,7 +443,7 @@ class ScreenAnalyzerService : Service() {
                             candidateQualified && it.signal == liveCandidate.signal
                         }
                         if (finalCandidate != null &&
-                            finalCandidate.strengthScore >= M1AlligatorStrategy.MIN_SCORE) {
+                            finalCandidate.strengthScore >= AdaptiveM1Strategy.MIN_SCORE) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
                                     " الإشارة تثبت قبل موعد الدخول بعشر ثوانٍ بتوقيت UTC المقروء من Quotex."
@@ -456,7 +456,7 @@ class ScreenAnalyzerService : Service() {
                             }
                         } else {
                             lastQualificationReason =
-                                "لم تكتمل شروط Alligator M1 أو لم تتزامن ساعة Quotex عند موعد التثبيت؛ لن نصدر إشارة متأخرة."
+                                "لم تكتمل شروط الاستراتيجية المنتقاة أو لم تتزامن ساعة Quotex؛ لن نصدر إشارة متأخرة."
                         }
                     }
                 } else if (signalTimingGate.isDeadlineMissed(now) &&
@@ -464,7 +464,7 @@ class ScreenAnalyzerService : Service() {
                     consensusGate.reset()
                 }
 
-                val stableDecision = latchedDecision ?: M1AlligatorStrategy.waitDecision(
+                val stableDecision = latchedDecision ?: AdaptiveM1Strategy.waitDecision(
                     "بانتظار اكتمال قراءات كافية لتثبيت أول إشارة.",
                     0
                 )
@@ -474,6 +474,12 @@ class ScreenAnalyzerService : Service() {
                 val hasLiveCandidate =
                     rawAnalysis.decision.signal == "UP" || rawAnalysis.decision.signal == "DOWN"
                 val displayDecision = when {
+                    !quotexClockReady -> AdaptiveM1Strategy.waitDecision(
+                        "ساعة Quotex UTC غير متزامنة؛ لا أعرض إشارة دخول قبل قراءتين حديثتين ومتوافقتين من الشاشة.",
+                        rawAnalysis.closedCandles.size,
+                        rawAnalysis.decision.marketRegime,
+                        rawAnalysis.decision.strategyConsensus
+                    )
                     hasLockedSignal -> stableDecision
                     hasLiveCandidate -> rawAnalysis.decision.copy(
                         signal = "SCAN",
@@ -523,23 +529,23 @@ class ScreenAnalyzerService : Service() {
                         "اختر إطار M1 في Quotex؛ التحليل يعتمد 50 شمعة M1 مغلقة."
                     !quotexClockReady ->
                         "بانتظار قراءتين متطابقتين لساعة UTC في Quotex."
-                    visionResult.closedCandles.size < M1AlligatorStrategy.REQUIRED_CANDLES ->
-                        "شموع M1 المغلقة: " + visionResult.closedCandles.size + "/" + M1AlligatorStrategy.REQUIRED_CANDLES +
+                    visionResult.closedCandles.size < AdaptiveM1Strategy.REQUIRED_CANDLES ->
+                        "شموع M1 المغلقة: " + visionResult.closedCandles.size + "/" + AdaptiveM1Strategy.REQUIRED_CANDLES +
                             "؛ وسّع الرسم لإظهار 50 شمعة على الأقل."
                     publishSignalNow ->
                         "إشارة " + (if (stableDecision.signal == "UP") "صعود" else "هبوط") +
                             "؛ دخول " + entryClockText + " UTC، انتهاء " + expiryClockText + "."
                     inSignalWindow ->
-                        "يفحص Alligator وAO وRSI وبنية السعر؛ يثبت الإشارة قبل الدخول بعشر ثوانٍ."
+                        "ينفذ الاستراتيجية المختارة بعد تصنيف النظام؛ يثبت الإشارة قبل الدقيقة التالية بعشر ثوانٍ."
                     hasLiveCandidate && !hasLockedSignal ->
                         "مرشح فني قوي مكتمل الشروط؛ بانتظار نافذة تثبيت الدخول. لا تدخل قبل ظهور الإشارة المقفلة."
                     signalTimingGate.isDeadlineMissed(now) &&
                         !minuteLatch.isLockedFor(intervalId + 1L) ->
-                        "لم تتكوّن إشارة Alligator M1 قوية؛ يستمر التحليل للدقيقة التالية."
+                        "لم تتكوّن إشارة قوية من الاستراتيجية المناسبة؛ يستمر التحليل للدقيقة التالية."
                     stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
                         "إشارة الدقيقة " + entryClockText + " UTC؛ مدة الصفقة دقيقة واحدة."
                     else ->
-                        "تحليل مستمر لاستراتيجية Alligator M1 الوحيدة؛ لا تدخل قبل ظهور إشارة."
+                        "تحليل تكيفي متعدد الاستراتيجيات؛ لا تدخل قبل ظهور إشارة مقفلة."
                 }
                 VisionStateStore.write(
                     this@ScreenAnalyzerService,
@@ -554,7 +560,7 @@ class ScreenAnalyzerService : Service() {
                         "ساعة UTC مقروءة من شاشة Quotex؛ فرق التقدير عن Android: " +
                             (quotexClock.offsetMillis(deviceNow) ?: 0L) + " ms."
                     } else {
-                        "لا توجد مزامنة OCR مستقرة لساعة Quotex UTC؛ لن يصدر التطبيق إشارة دخول غير متزامنة."
+                        "ساعة UTC المقروءة من شاشة Quotex غير متزامنة؛ تم تعليق إشارات الدخول."
                     },
                     CaptureLatencyStats(
                         lastMs = lastCaptureLatencyMs,
@@ -732,7 +738,7 @@ class ScreenAnalyzerService : Service() {
         minuteLatch.reset()
         missedOpportunityMinutes = 0
         lastQualificationReason = "أُعيد بدء الانتقاء بسبب تغيير الزوج أو إطار الرسم."
-        latchedDecision = M1AlligatorStrategy.waitDecision(
+        latchedDecision = AdaptiveM1Strategy.waitDecision(
             reason + "؛ تم إلغاء الإشارة السابقة حتى لا تنتقل بين أزواج أو أطر مختلفة.",
             0
         )
@@ -973,20 +979,21 @@ class ScreenAnalyzerService : Service() {
         val secondsToEntry = ((untilBoundaryMillis + 999L) / 1_000L).coerceAtLeast(0L)
 
         detailsText?.text =
-            "اتجاه Alligator: " + decision.overallTrend + " • سجل M1: " + decision.closedCandles +
-                "\nالزوج: " + pair + " • " + entryLabel
+            "نظام السوق: " + decision.marketRegime + " • الاستراتيجية: " + decision.strategyName +
+                " • شموع M1: " + decision.closedCandles +
+                "\nالأصل: " + pair + " • " + entryLabel
 
         reasonText?.text = when {
             !clockSynced ->
                 "بانتظار قراءتين متطابقتين لساعة UTC؛ لا تدخل الآن."
             MarketScreenMetadataStore.timeframe(this) != "M1" ->
                 "اختر إطار M1 في Quotex؛ المحرك يقرأ آخر 50 شمعة مغلقة مباشرة."
-            decision.closedCandles < M1AlligatorStrategy.REQUIRED_CANDLES ->
+            decision.closedCandles < AdaptiveM1Strategy.REQUIRED_CANDLES ->
                 "يلزم ظهور 50 شمعة M1 مغلقة؛ وسّع الرسم للخلف."
             hasSignal ->
                 "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."
             else ->
-                "لا توجد إشارة مكتملة من استراتيجية Alligator M1 الوحيدة. لا تدخل الآن."
+                "الموجّه لم يجد فرصة صالحة في نظام السوق الحالي. لا تدخل الآن."
         } + " • العدّ: " + secondsToEntry + " ث"
 
         showOverlay()

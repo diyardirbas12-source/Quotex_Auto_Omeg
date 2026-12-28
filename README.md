@@ -1,47 +1,51 @@
-# Q-LENS 13.0.0 — M1 Alligator Strategy
+# Q-LENS 14.0.0 — Adaptive Multi-Strategy M1
 
-Android visual-chart analyzer for Quotex. The application reads only the chart selected by the user through Android MediaProjection. It does not connect to official broker OHLC, order, payout, settlement, balance, or private APIs and never places trades.
+Android visual-chart analyzer for Quotex. The application reads only the chart currently selected by the user through Android MediaProjection. It does not connect to official broker OHLC/order/payout/settlement/balance APIs and never places trades.
 
-## The only active strategy
+## Adaptive strategy router
 
-**50 closed M1 candles → Alligator trend → Awesome Oscillator momentum → RSI and ATR filters → pullback and two-candle structure breakout.**
+The app reads the last **50 closed M1 candles** and classifies the active market regime. It then selects one strategy family matched to that regime instead of combining every indicator into a single signal:
 
-1. **Alligator:** median-price SMMA lines (Jaw 13, Teeth 8, Lips 5). A directional setup requires the lines to be correctly ordered, a sufficiently open Alligator mouth, and no meaningful contraction in the supporting lines.
-2. **Momentum:** Awesome Oscillator (5,34) must be on the correct side of zero and retain directional momentum.
-3. **RSI:** RSI(14) must support the direction while avoiding an extreme reading.
-4. **Price structure:** price must pull back toward the Alligator lips/teeth, then a completed M1 candle must close beyond the prior two-candle range with a directional body.
-5. **Volatility and extension:** ATR(14) must be within a reasonable range relative to the 50-candle baseline, and price must not be excessively extended from the Alligator.
+1. **Alligator trend continuation:** Alligator SMMA(13/8/5), Awesome Oscillator, DMI/ADX, pullback to the Alligator lines, and a short structure break.
+2. **Bollinger range reversal:** Bollinger Bands, RSI(14), Stochastic(14), and a rejection candle after a band touch. This route is considered only when ADX indicates a weak/ranging market.
+3. **Donchian + ATR breakout:** close beyond the prior 10-candle channel, ATR expansion, DMI, MACD, and candle-body confirmation.
+4. **Bollinger squeeze breakout:** prior band-width compression followed by ATR expansion and a confirmed channel breakout.
+5. **EMA/MACD momentum:** EMA(9/21/34) alignment, MACD acceleration, RSI, and agreement from the four-minute microstructure window.
 
-The minimum technical-confluence score is **82/100**. This score measures rule alignment only; it is not a probability of success or a guarantee.
+Only the strategy appropriate to the classified regime is evaluated for an entry. When the regime is ambiguous, or the selected strategy does not meet the minimum **82/100 technical-confluence threshold**, the app keeps scanning. The score is a rule-alignment score, not a probability of success.
 
-## Chart and data requirements
+## Four-minute context and one-minute signal
 
-- Keep the currently selected Quotex chart on **M1**.
-- Q-LENS reads the **last 50 closed M1 candles directly from the visible chart**. It does not aggregate M5 candles or wait to accumulate 250 new minutes.
-- If fewer than 50 closed candles are visible, zoom the chart out until at least 50 are shown. If the screen detector still cannot read 50 valid bars, the app holds the signal.
-- The same strategy is asset-agnostic: it analyzes whichever chart is currently open, without a hard-coded pair. The app cannot analyze several different charts simultaneously from one screenshot; switch the active instrument in Quotex to analyze another one.
-- Generic separated symbols such as EUR/USD, XAU/USD, BTC/USDT, and US100/USD can be identified for journaling. If the screen shows multiple symbols at once, the OCR may mark the asset as ambiguous; keep the active chart title visible and collapse a watchlist if necessary.
+- The full market classification uses the last **50 closed M1 bars**.
+- The **last four closed M1 bars** are treated as the four-minute confirmation window. Each strategy has its own direction/reversal/breakout checks against this short context.
+- A candidate is not an entry signal until the same direction is confirmed by repeated screen reads and locked by the timing gate.
+- The one-minute entry is targeted for the **next M1 candle**. The timing gate opens its candidate window 12 seconds before the minute boundary and locks at approximately 10 seconds before it.
+- This is not a separate four-minute chart feed; the four-minute context is the latest four closed one-minute bars taken from the visible M1 chart.
 
-## Entry timing
+## Quotex clock discipline
 
-- The app uses OCR to synchronize to the UTC clock visible in Quotex.
-- The candidate window opens near the end of the current M1 candle.
-- A qualifying signal is locked approximately **10 seconds before** the next M1 candle starts.
-- The displayed entry is the start of the next M1 candle; the paper expiry display is one minute later.
-- OCR clock synchronization is not an official broker clock API. Verify the timestamp and behavior in a demo account.
+- The app reads the visible UTC clock text from the Quotex screenshot using OCR.
+- At least two recent, consistent OCR reads are required; the synchronization expires when the visible clock is no longer refreshed.
+- The minute boundary, signal countdown, intended entry time, and one-minute expiry display use the synchronized Quotex-visible UTC time offset.
+- When the clock is not synchronized, entry signals are hidden and publication is blocked. Android time is never treated as a substitute for a synchronized Quotex clock.
+- This is visual clock synchronization, not a broker server API. Keep the UTC clock visible on the captured Quotex screen.
 
-## Visual-data limits
+## Assets and data limits
 
-- Extracted candle OHLC values are chart-relative visual coordinates, not official Quotex prices.
-- Browser zoom, chart scaling, scrolling, overlays, candle colors, and missing visual detections can affect the data.
-- The 50 candles are read from a single screenshot frame, which avoids combining candles from different autoscaling ranges. The chart must display enough historical bars at readable resolution.
-- The score is a technical filter, not an expected win rate. No accuracy or profit is guaranteed.
+- Strategy logic is asset-agnostic: it analyzes whichever instrument is currently shown on the chart.
+- It cannot analyze multiple different charts simultaneously from one screenshot. Change the active instrument in Quotex to analyze another asset.
+- Candle OHLC is extracted from screen pixels and normalized to the chart's visible vertical range. It is not official broker OHLC. Chart scaling, scrolling, colors, overlays, zoom, and low resolution can affect candle extraction.
+- A clean chart with at least 50 readable closed candles is required.
+
+## Paper tracking
+
+The local paper journal records the actual strategy selected for each signal and separates adaptive-strategy results from the previous single-strategy version. Paper outcomes use chart-relative values and are not proof of expected profitability.
 
 ## Build
 
-GitHub Actions builds the Android debug APK and runs local unit tests for each push. The APK is uploaded as a workflow artifact.
+Version: `14.0.0` (versionCode 34)  
+Package: `com.quotexauto.vision`
 
-Package: `com.quotexauto.vision`  
-Version: `13.0.0` (versionCode 33)
+GitHub Actions builds the debug APK and runs unit tests for each push.
 
-Q-LENS is an analysis aid only. Use a demo account for validation; binary options carry a high risk of loss.
+Q-LENS is an analysis aid only. No strategy can guarantee the next one-minute candle. Validate behavior in a demo account before considering any real-money use.

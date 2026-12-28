@@ -96,8 +96,8 @@ object VisionStateStore {
             .putInt("closed", decision.closedCandles)
             .putString("signal", decision.signal)
             .putString("rsi", decision.rsi?.let { String.format(Locale.US, "%.1f", it) } ?: "—")
-            .putString("ema", "Alligator M1: " + decision.emaTrend)
-            .putString("macd", "Awesome Oscillator: " + decision.macdTrend)
+            .putString("ema", "Regime: " + decision.emaTrend)
+            .putString("macd", "Momentum: " + decision.macdTrend)
             .putString("reason", decision.reason)
             .putString("macdLine", number(decision.macdLine))
             .putString("macdSignal", number(decision.macdSignal))
@@ -242,7 +242,7 @@ object VisionStateStore {
             false,
             status,
             0,
-            IndicatorEngine.waitDecision("ابدأ مشاركة شاشة Quotex", 0)
+            AdaptiveM1Strategy.waitDecision("ابدأ مشاركة شاشة Quotex", 0)
         )
     }
 }
