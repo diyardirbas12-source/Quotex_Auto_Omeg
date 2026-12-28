@@ -271,7 +271,7 @@ class ScreenAnalyzerService : Service() {
         lastQualificationReason = "يقرأ 50 شمعة M1 ثم ينتظر تأكيد Alligator والزخم والاختراق."
         quotexClock.reset()
         latchedDecision = M1AlligatorStrategy.waitDecision(
-            "اختر إطار M1؛ سيُبنى اتجاه M5 داخليًا من شموع الدقيقة المحفوظة.",
+            "اختر إطار M1؛ يقرأ المحرك 50 شمعة M1 مغلقة من الرسم.",
             0
         )
         lastFrameAt = 0L
@@ -428,11 +428,11 @@ class ScreenAnalyzerService : Service() {
                         signal = "SCAN",
                         strengthScore = 0,
                         reason = when {
-                            activeTimeframe != "M1" -> "اختر إطار M1؛ اتجاه M5 يُحسب داخليًا."
+                            activeTimeframe != "M1" -> "اختر إطار M1؛ الاستراتيجية تعمل على شموع الدقيقة مباشرة."
                             !quotexClockReady -> "بانتظار مزامنة توقيت UTC الظاهر في Quotex."
                             !historyReady -> "يلزم ظهور 50 شمعة M1 مغلقة في الرسم؛ وسّع الرسم للخلف إن لزم."
                             !visualReady -> "جودة قراءة الشموع غير كافية؛ أعد ضبط الرسم."
-                            else -> "لم تجتمع شروط استراتيجية M5/M1 بعد."
+                            else -> "لم تجتمع شروط استراتيجية Alligator M1 بعد."
                         }
                     )
                     lastQualificationReason = consensusInput.reason
@@ -456,7 +456,7 @@ class ScreenAnalyzerService : Service() {
                             }
                         } else {
                             lastQualificationReason =
-                                "لم تكتمل شروط استراتيجية M5/M1 أو لم تتزامن ساعة Quotex عند موعد التثبيت؛ لن نصدر إشارة متأخرة."
+                                "لم تكتمل شروط Alligator M1 أو لم تتزامن ساعة Quotex عند موعد التثبيت؛ لن نصدر إشارة متأخرة."
                         }
                     }
                 } else if (signalTimingGate.isDeadlineMissed(now) &&
@@ -519,7 +519,7 @@ class ScreenAnalyzerService : Service() {
                         "يفحص Alligator وAO وRSI وبنية السعر؛ يثبت الإشارة قبل الدخول بعشر ثوانٍ."
                     signalTimingGate.isDeadlineMissed(now) &&
                         !minuteLatch.isLockedFor(intervalId + 1L) ->
-                        "لم تتكوّن إشارة M5/M1 مناسبة؛ يستمر التحليل للدقيقة التالية."
+                        "لم تتكوّن إشارة Alligator M1 قوية؛ يستمر التحليل للدقيقة التالية."
                     stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
                         "إشارة الدقيقة " + entryClockText + " UTC؛ مدة الصفقة دقيقة واحدة."
                     else ->
@@ -964,13 +964,13 @@ class ScreenAnalyzerService : Service() {
             !clockSynced ->
                 "بانتظار قراءتين متطابقتين لساعة UTC؛ لا تدخل الآن."
             MarketScreenMetadataStore.timeframe(this) != "M1" ->
-                "اختر إطار M1 في Quotex؛ اتجاه M5 يُحسب من السجل الداخلي."
+                "اختر إطار M1 في Quotex؛ المحرك يقرأ آخر 50 شمعة مغلقة مباشرة."
             decision.closedCandles < M1AlligatorStrategy.REQUIRED_CANDLES ->
                 "يلزم ظهور 50 شمعة M1 مغلقة؛ وسّع الرسم للخلف."
             hasSignal ->
                 "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."
             else ->
-                "لا توجد إشارة مكتملة من استراتيجية M5/M1 الوحيدة. لا تدخل الآن."
+                "لا توجد إشارة مكتملة من استراتيجية Alligator M1 الوحيدة. لا تدخل الآن."
         } + " • العدّ: " + secondsToEntry + " ث"
 
         showOverlay()
