@@ -468,7 +468,21 @@ class ScreenAnalyzerService : Service() {
                     "بانتظار اكتمال قراءات كافية لتثبيت أول إشارة.",
                     0
                 )
-                val displayDecision = stableDecision
+                val hasLockedSignal =
+                    (stableDecision.signal == "UP" || stableDecision.signal == "DOWN") &&
+                        (minuteLatch.isLockedFor(intervalId) || minuteLatch.isLockedFor(nextIntervalId))
+                val hasLiveCandidate =
+                    rawAnalysis.decision.signal == "UP" || rawAnalysis.decision.signal == "DOWN"
+                val displayDecision = when {
+                    hasLockedSignal -> stableDecision
+                    hasLiveCandidate -> rawAnalysis.decision.copy(
+                        signal = "SCAN",
+                        directionBias = rawAnalysis.decision.directionBias + " — مرشح فني غير مقفل",
+                        reason = rawAnalysis.decision.reason +
+                            " هذا توافق فني حي وليس إشارة دخول؛ ينتظر المحرك نافذة تثبيت التوقيت قبل إعلان UP/DOWN."
+                    )
+                    else -> rawAnalysis.decision
+                }
                 val analysis = rawAnalysis.copy(
                     diagnostics = diagnostics,
                     decision = displayDecision
@@ -517,6 +531,8 @@ class ScreenAnalyzerService : Service() {
                             "؛ دخول " + entryClockText + " UTC، انتهاء " + expiryClockText + "."
                     inSignalWindow ->
                         "يفحص Alligator وAO وRSI وبنية السعر؛ يثبت الإشارة قبل الدخول بعشر ثوانٍ."
+                    hasLiveCandidate && !hasLockedSignal ->
+                        "مرشح فني قوي مكتمل الشروط؛ بانتظار نافذة تثبيت الدخول. لا تدخل قبل ظهور الإشارة المقفلة."
                     signalTimingGate.isDeadlineMissed(now) &&
                         !minuteLatch.isLockedFor(intervalId + 1L) ->
                         "لم تتكوّن إشارة Alligator M1 قوية؛ يستمر التحليل للدقيقة التالية."
