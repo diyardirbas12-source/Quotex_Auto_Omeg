@@ -289,7 +289,7 @@ object MultiStrategyM1Router {
         // No individual indicator can veto a setup by itself. A conflict blocks
         // only when at least two independent families, active in this same
         // regime, strongly support the opposite direction.
-        if (opposingGroups.size >= 2 && opposingMean >= 85.0) {
+        if (hasIndependentOpposingConflict(opposingRaw)) {
             return waitDecision(
                 "تم حجب الصفقة بسبب تعارض حقيقي: مجموعتان مستقلتان أو أكثر من استراتيجيات نظام السوق الحالي تؤيد الاتجاه المعاكس.",
                 count,
@@ -388,6 +388,13 @@ object MultiStrategyM1Router {
                 close = candle.close
             )
         }
+    }
+
+    internal fun hasIndependentOpposingConflict(candidates: List<Candidate>): Boolean {
+        val independent = candidates.filter { it.score >= MIN_SCORE }
+            .groupBy { it.evidenceGroup }
+            .map { (_, group) -> group.maxBy { it.score }.score }
+        return independent.size >= 2 && independent.average() >= 85.0
     }
 
     private fun addDecisionCandidate(
