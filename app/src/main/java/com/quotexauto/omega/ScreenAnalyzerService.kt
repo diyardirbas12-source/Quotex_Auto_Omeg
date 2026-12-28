@@ -352,6 +352,22 @@ class ScreenAnalyzerService : Service() {
                 else unchangedVisualFrames = 0
                 lastVisualFingerprint = fingerprint
                 maybeDetectScreenMetadata(bitmap, deviceNow)
+                val detectedVision = ChartVisionAnalyzer.analyze(bitmap)
+                val visionResult = if (unchangedVisualFrames >= 7) {
+                    val frozen = IndicatorEngine.waitDecision(
+                        "تكررت بصمة صورة الشاشة دون أي تغير لعدة إطارات؛ أوقفت التحليل لمنع استخدام رسم متجمّد أو صورة قديمة.",
+                        detectedVision.closedCandles.size
+                    )
+                    detectedVision.copy(
+                        decision = frozen,
+                        preCloseDecision = frozen,
+                        diagnostics = detectedVision.diagnostics.copy(visualFreezeFrames = unchangedVisualFrames)
+                    )
+                } else {
+                    detectedVision.copy(
+                        diagnostics = detectedVision.diagnostics.copy(visualFreezeFrames = unchangedVisualFrames)
+                    )
+                }
                 val now = quotexClock.now(deviceNow) ?: deviceNow
                 val quotexClockReady = quotexClock.isSynchronized(deviceNow)
                 val activePair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
