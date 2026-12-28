@@ -33,7 +33,7 @@ class FourMinuteTrendEntryEngineTest {
             history, forming, IndicatorEngine.waitDecision("test", history.size)
         )
         assertEquals("UP", result.signal)
-        assertEquals("M4 Trend + M1 Confirmation", result.strategyName)
+        assertEquals("M4 Context Filter", result.strategyName)
         assertTrue(result.closedCandles >= FourMinuteTrendEntryEngine.MIN_M4_CANDLES)
         assertTrue(result.strengthScore >= FourMinuteTrendEntryEngine.MIN_ENTRY_SCORE)
     }
