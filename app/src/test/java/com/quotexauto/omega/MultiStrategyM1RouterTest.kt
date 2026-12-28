@@ -207,7 +207,7 @@ class MultiStrategyM1RouterTest {
     @Test
     fun newPriceActionStrategiesUseNonDuplicatingEvidenceFamilies() {
         assertEquals("TREND_STRUCTURE", MultiStrategyM1Router.canonicalEvidenceFamily("TREND_STRUCTURE"))
-        assertEquals("CANDLE_SEQUENCE", MultiStrategyM1Router.canonicalEvidenceFamily("CANDLE_SEQUENCE"))
+        assertEquals("CANDLE_ACTION", MultiStrategyM1Router.canonicalEvidenceFamily("CANDLE_SEQUENCE"))
         assertEquals("STRUCTURE_SHIFT", MultiStrategyM1Router.canonicalEvidenceFamily("CHoCH"))
         assertEquals("LEVEL_REVERSAL", MultiStrategyM1Router.canonicalEvidenceFamily("FAILED_BREAKOUT"))
     }
