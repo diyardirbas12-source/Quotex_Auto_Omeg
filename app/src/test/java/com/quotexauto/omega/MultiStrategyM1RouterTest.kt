@@ -74,6 +74,7 @@ class MultiStrategyM1RouterTest {
     @Test
     fun twentyAdditionalStrategiesAreRegisteredAndMarketRegimeIsDetected() {
         assertEquals(20, M1AdvancedStrategyMatrix.STRATEGY_COUNT)
+        assertEquals(20, M1AdvancedStrategyMatrix.STRATEGY_NAMES.size)
         assertEquals(
             M1AdvancedStrategyMatrix.Regime.TREND,
             M1AdvancedStrategyMatrix.evaluate(risingBars(60)).regime
