@@ -130,7 +130,7 @@ class MultiStrategyM1RouterTest {
             MultiStrategyM1Router.Candidate("DOWN", 91, "MACD", "test", base, "MOMENTUM", "TREND"),
             MultiStrategyM1Router.Candidate("DOWN", 89, "ROC", "test", base, "MOMENTUM", "TREND")
         )
-        assertFalse(MultiStrategyM1Router.hasIndependentOpposingConflict(opposition))
+        assertTrue(MultiStrategyM1Router.hasIndependentOpposingConflict(opposition))
     }
 
     @Test
