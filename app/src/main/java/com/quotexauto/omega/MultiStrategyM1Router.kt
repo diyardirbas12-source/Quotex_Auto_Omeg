@@ -155,6 +155,51 @@ object MultiStrategyM1Router {
                     "/100. يلزم استقرار التصنيف قبل اختيار الاستراتيجية."
             )
         }
+        // Treat independent directional context as a hard safety gate, not another vote.
+        if (hasStrongDirectionConflict(
+                marketContext.fusedDirection, m4.signal, marketContext.fusedStrength, 0.78
+            )
+        ) {
+            return waitDecision(
+                "تم حجب الإشارة: التحليل المستقل للسوق يدعم الاتجاه المعاكس بقوة.",
+                count,
+                matrix.regime.label,
+                "M4=" + m4.signal + "؛ Advanced Market Analytics=" +
+                    marketContext.fusedDirection + "؛ قوة الاتجاه المعاكس=" +
+                    (marketContext.fusedStrength * 100.0).roundToInt() + "/100."
+            )
+        }
+        if (hasStrongDirectionConflict(structure.direction, m4.signal, abs(structure.score), 0.68)) {
+            return waitDecision(
+                "تم حجب الإشارة: بنية القمم والقيعان والسيولة تعارض اتجاه M4.",
+                count,
+                matrix.regime.label,
+                "M4=" + m4.signal + "؛ اتجاه البنية=" + structure.direction +
+                    "؛ قوة البنية=" + (abs(structure.score) * 100.0).roundToInt() + "/100."
+            )
+        }
+
+        val triggerAssessment = CandleTriggerAnalyzer.evaluate(
+            history = closed,
+            trigger = formingCandle,
+            direction = m4.signal,
+            regime = matrix.regime
+        )
+        if (!triggerAssessment.accepted) {
+            return waitDecision(
+                "لم تجتز شمعة الدخول بوابة جودة الشموع: " + triggerAssessment.reason,
+                count,
+                matrix.regime.label,
+                "تم تحديد نظام السوق أولاً؛ لا تُفعّل استراتيجية لا يلائمها شكل الشمعة أو موضع إغلاقها."
+            ).copy(
+                rsi = base.rsi,
+                macdLine = base.macdLine,
+                macdSignal = base.macdSignal,
+                macdHistogram = base.macdHistogram,
+                volatilityRatio = matrix.atrRatio
+            )
+        }
+
         val candidates = mutableListOf<Candidate>()
 
         // Current adaptive router: Alligator, Bollinger/RSI/Stochastic,
@@ -373,7 +418,8 @@ object MultiStrategyM1Router {
             else -> 0
         }
         val consensusScore = (
-            meanM1 * 0.72 + m4.strengthScore * 0.28 + extraAgreement - conflictPenalty
+            meanM1 * 0.66 + m4.strengthScore * 0.25 +
+                triggerAssessment.score * 0.09 + extraAgreement - conflictPenalty
         ).roundToInt().coerceIn(0, 100)
 
         if (consensusScore < MIN_SCORE) {
@@ -401,12 +447,16 @@ object MultiStrategyM1Router {
             strategyConsensus = "M4=" + m4.signal + " (" + m4.strengthScore +
                 "/100) | نظام M1=" + matrix.regime.label +
                 " | تأكيد مستقل: " + names + " | مجموعات التأييد=" +
-                aligned.size + " | مجموعات المعارضة القوية=" + opposingGroups.size,
+                aligned.size + " | مجموعات المعارضة القوية=" + opposingGroups.size +
+                " | شمعة التأكيد=" + triggerAssessment.pattern +
+                " (" + triggerAssessment.score + "/100)",
             reason = directionLabel + " — اختيرت «" + selected.name +
                 "» لأنها ملائمة لنظام السوق الحالي ومتوافقة مع M4. " +
                 "مجموعات الأدلة المستقلة المؤيدة: " + names +
-                ". عدد الاستراتيجيات الجديدة المفحوصة=" + M1AdvancedStrategyMatrix.STRATEGY_COUNT +
-                "؛ المعارضة غير المستقلة أو غير الكافية لا تلغي الإشارة، بل تخفض درجتها. " +
+                ". شمعة التأكيد: " + triggerAssessment.pattern +
+                " بجودة " + triggerAssessment.score + "/100. عدد الاستراتيجيات الجديدة المفحوصة=" +
+                M1AdvancedStrategyMatrix.STRATEGY_COUNT +
+                "؛ تعارض أي عائلة مستقلة قوية يوقف الإشارة. " +
                 "الدرجة النهائية " + consensusScore +
                 "/100 توافق فني وليست احتمال ربح أو ضماناً.",
             falseBreakout = null,
@@ -488,19 +538,42 @@ object MultiStrategyM1Router {
         contextRegime: M1AdvancedStrategyMatrix.Regime?,
         contextStrength: Double
     ): Boolean {
-        if (contextRegime == null || !contextStrength.isFinite() || contextStrength < 0.72) return false
-        return (matrixRegime == M1AdvancedStrategyMatrix.Regime.TREND &&
-            contextRegime == M1AdvancedStrategyMatrix.Regime.RANGE) ||
-            (matrixRegime == M1AdvancedStrategyMatrix.Regime.RANGE &&
-                contextRegime == M1AdvancedStrategyMatrix.Regime.TREND)
+        if (contextRegime == null) return false
+        if (contextRegime == M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY) return true
+        if (!contextStrength.isFinite() || contextStrength < 0.72) return false
+        if (matrixRegime == contextRegime ||
+            matrixRegime == M1AdvancedStrategyMatrix.Regime.TRANSITION ||
+            contextRegime == M1AdvancedStrategyMatrix.Regime.TRANSITION
+        ) return false
+        return matrixRegime in setOf(
+            M1AdvancedStrategyMatrix.Regime.TREND,
+            M1AdvancedStrategyMatrix.Regime.RANGE,
+            M1AdvancedStrategyMatrix.Regime.COMPRESSION
+        ) && contextRegime in setOf(
+            M1AdvancedStrategyMatrix.Regime.TREND,
+            M1AdvancedStrategyMatrix.Regime.RANGE,
+            M1AdvancedStrategyMatrix.Regime.COMPRESSION
+        )
     }
+
+    internal fun hasStrongDirectionConflict(
+        contextDirection: String?,
+        requiredDirection: String,
+        strength: Double,
+        minimumStrength: Double
+    ): Boolean =
+        contextDirection in setOf("UP", "DOWN") &&
+            contextDirection != requiredDirection &&
+            strength.isFinite() && strength >= minimumStrength
 
     internal fun hasIndependentOpposingConflict(candidates: List<Candidate>): Boolean {
         val independent = candidates
             .filter { it.score >= MIN_SCORE && !isCompositeEvidence(it.evidenceGroup) }
             .groupBy { canonicalEvidenceFamily(it.evidenceGroup) }
             .map { (_, group) -> group.maxBy { it.score }.score }
-        return independent.size >= 2 && independent.average() >= 85.0
+        // Any strong independent opposing evidence family blocks the setup.
+        // Correlated variants were collapsed above, so one group cannot be multiplied.
+        return independent.isNotEmpty()
     }
 
     private fun addDecisionCandidate(
