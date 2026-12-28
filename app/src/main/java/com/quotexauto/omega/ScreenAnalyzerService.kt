@@ -798,7 +798,6 @@ class ScreenAnalyzerService : Service() {
             reason + "؛ تم إلغاء الإشارة السابقة حتى لا تنتقل بين أزواج أو أطر مختلفة.",
             0
         )
-        marketRegimeTracker.reset()
         PaperSignalJournal.invalidatePendingForPair(
             this@ScreenAnalyzerService,
             PaperSignalJournal.activePair(this@ScreenAnalyzerService)
@@ -1109,7 +1108,6 @@ class ScreenAnalyzerService : Service() {
         lastVisualFingerprint = null
         unchangedVisualFrames = 0
         latchedDecision = null
-        lastPairModelRefreshAt = 0L
         metadataRecognizer?.close()
         metadataRecognizer = null
         metadataScanInFlight = false
