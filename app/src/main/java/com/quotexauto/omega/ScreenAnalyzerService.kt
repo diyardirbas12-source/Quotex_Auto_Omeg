@@ -68,9 +68,6 @@ class ScreenAnalyzerService : Service() {
     private val captureLatencySamples = mutableListOf<Long>()
     private var lastCaptureLatencyMs = 0L
     private var maxCaptureLatencyMs = 0L
-    private var lastArchivedScreenMinuteKey = ""
-    private var m1HistoryPair = ""
-    private val screenM1History = mutableListOf<ScreenM1Candle>()
     private var metadataRecognizer: TextRecognizer? = null
     @Volatile private var metadataScanInFlight = false
     private var lastMetadataScanAt = 0L
@@ -94,7 +91,7 @@ class ScreenAnalyzerService : Service() {
     private val consensusGate = SignalConsensusGate(
         windowSize = 3,
         requiredMatches = 2,
-        minimumScore = FiveMinuteTrendEntryEngine.MIN_ENTRY_SCORE
+        minimumScore = M1AlligatorStrategy.MIN_SCORE
     )
     private val minuteClock = MonotonicMinuteClock()
     private val quotexClock = QuotexClockSynchronizer()
@@ -205,7 +202,7 @@ class ScreenAnalyzerService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("Q-Lens: تحليل شاشة Quotex يعمل")
-            .setContentText("استراتيجية واحدة: M5 EMA20/50 وM1 دعم/مقاومة وزخم. لا ينفذ صفقات.")
+            .setContentText("استراتيجية واحدة: Alligator M1 + AO + RSI + ATR على 50 شمعة. لا ينفذ صفقات.")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -271,12 +268,9 @@ class ScreenAnalyzerService : Service() {
         lastCaptureLatencyMs = 0L
         maxCaptureLatencyMs = 0L
         missedOpportunityMinutes = 0
-        lastQualificationReason = "يحلل اتجاه M5 ثم ينتظر اجتماع شروط الدخول على M1."
-        screenM1History.clear()
-        m1HistoryPair = ""
-        lastArchivedScreenMinuteKey = ""
+        lastQualificationReason = "يقرأ 50 شمعة M1 ثم ينتظر تأكيد Alligator والزخم والاختراق."
         quotexClock.reset()
-        latchedDecision = IndicatorEngine.waitDecision(
+        latchedDecision = M1AlligatorStrategy.waitDecision(
             "اختر إطار M1؛ سيُبنى اتجاه M5 داخليًا من شموع الدقيقة المحفوظة.",
             0
         )
@@ -286,9 +280,6 @@ class ScreenAnalyzerService : Service() {
         analyzedFrameNumber = 0L
         lastVisualFingerprint = null
         unchangedVisualFrames = 0
-        lastArchivedScreenMinuteKey = ""
-        screenM1History.clear()
-        m1HistoryPair = ""
         lastMetadataScanAt = 0L
         metadataScanInFlight = false
         pairCandidate = ""
@@ -354,7 +345,7 @@ class ScreenAnalyzerService : Service() {
                 maybeDetectScreenMetadata(bitmap, deviceNow)
                 val detectedVision = ChartVisionAnalyzer.analyze(bitmap)
                 val visionResult = if (unchangedVisualFrames >= 7) {
-                    val frozen = IndicatorEngine.waitDecision(
+                    val frozen = M1AlligatorStrategy.waitDecision(
                         "تكررت بصمة صورة الشاشة دون أي تغير لعدة إطارات؛ أوقفت التحليل لمنع استخدام رسم متجمّد أو صورة قديمة.",
                         detectedVision.closedCandles.size
                     )
@@ -371,32 +362,16 @@ class ScreenAnalyzerService : Service() {
                 val now = quotexClock.now(deviceNow) ?: deviceNow
                 val quotexClockReady = quotexClock.isSynchronized(deviceNow)
                 val activePair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
-                if (activePair != m1HistoryPair) {
-                    screenM1History.clear()
-                    m1HistoryPair = activePair
-                    lastArchivedScreenMinuteKey = ""
-                }
                 val activeTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
-                val minuteHistory = if (activeTimeframe == "M1") {
-                    updateM1History(
-                        visionResult.closedCandles,
-                        now,
-                        activePair,
-                        unchangedVisualFrames < 7
-                    )
-                } else {
-                    emptyList()
-                }
                 val singleStrategyDecision = if (activeTimeframe == "M1") {
-                    FiveMinuteTrendEntryEngine.evaluate(
-                        minuteHistory,
-                        visionResult.allCandles.lastOrNull(),
-                        baseDecision.copy(closedCandles = minuteHistory.size)
+                    M1AlligatorStrategy.evaluate(
+                        visionResult.closedCandles,
+                        baseDecision.copy(closedCandles = visionResult.closedCandles.size)
                     )
                 } else {
-                    IndicatorEngine.waitDecision(
-                        "اختر إطار M1 في Quotex؛ اتجاه M5 سيُحسب داخليًا من سجل شموع الدقيقة.",
+                    M1AlligatorStrategy.waitDecision(
+                        "اختر إطار M1 في Quotex؛ المحرك يقرأ 50 شمعة M1 مغلقة مباشرة من الرسم.",
                         visionResult.closedCandles.size
                     )
                 }
@@ -420,7 +395,7 @@ class ScreenAnalyzerService : Service() {
                         latchedDecision = preparedForThisMinute
                     } else {
                         missedOpportunityMinutes += 1
-                        latchedDecision = IndicatorEngine.waitDecision(
+                        latchedDecision = M1AlligatorStrategy.waitDecision(
                             "لم تظهر فرصة قوية في النافذة السابقة؛ تم تجاوز هذه الدقيقة. يستمر البحث دون إصدار إشارة ضعيفة.",
                             0
                         )
@@ -434,10 +409,8 @@ class ScreenAnalyzerService : Service() {
                 var publishSignalNow = false
                 val hasDirection = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
                 val nextIntervalId = intervalId + 1L
-                val m5Count = FiveMinuteTrendEntryEngine.aggregateFiveMinute(minuteHistory).size
                 val historyReady = activeTimeframe == "M1" &&
-                    minuteHistory.size >= FiveMinuteTrendEntryEngine.MIN_M1_CANDLES &&
-                    m5Count >= FiveMinuteTrendEntryEngine.MIN_M5_CANDLES
+                    visionResult.closedCandles.size >= M1AlligatorStrategy.REQUIRED_CANDLES
                 val visualReady =
                     diagnostics.visualFreezeFrames < 7 &&
                         diagnostics.acceptedCandles >= 4 &&
@@ -446,7 +419,7 @@ class ScreenAnalyzerService : Service() {
                 val candidateQualified =
                     quotexClockReady &&
                         hasDirection &&
-                        liveCandidate.strengthScore >= FiveMinuteTrendEntryEngine.MIN_ENTRY_SCORE &&
+                        liveCandidate.strengthScore >= M1AlligatorStrategy.MIN_SCORE &&
                         historyReady &&
                         visualReady
 
@@ -457,7 +430,7 @@ class ScreenAnalyzerService : Service() {
                         reason = when {
                             activeTimeframe != "M1" -> "اختر إطار M1؛ اتجاه M5 يُحسب داخليًا."
                             !quotexClockReady -> "بانتظار مزامنة توقيت UTC الظاهر في Quotex."
-                            !historyReady -> "يلزم سجل M1 متصل يكفي لبناء 50 شمعة M5 وتأكيد EMA50."
+                            !historyReady -> "يلزم ظهور 50 شمعة M1 مغلقة في الرسم؛ وسّع الرسم للخلف إن لزم."
                             !visualReady -> "جودة قراءة الشموع غير كافية؛ أعد ضبط الرسم."
                             else -> "لم تجتمع شروط استراتيجية M5/M1 بعد."
                         }
@@ -470,7 +443,7 @@ class ScreenAnalyzerService : Service() {
                             candidateQualified && it.signal == liveCandidate.signal
                         }
                         if (finalCandidate != null &&
-                            finalCandidate.strengthScore >= FiveMinuteTrendEntryEngine.MIN_ENTRY_SCORE) {
+                            finalCandidate.strengthScore >= M1AlligatorStrategy.MIN_SCORE) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
                                     " الإشارة تثبت قبل موعد الدخول بعشر ثوانٍ بتوقيت UTC المقروء من Quotex."
@@ -491,7 +464,7 @@ class ScreenAnalyzerService : Service() {
                     consensusGate.reset()
                 }
 
-                val stableDecision = latchedDecision ?: IndicatorEngine.waitDecision(
+                val stableDecision = latchedDecision ?: M1AlligatorStrategy.waitDecision(
                     "بانتظار اكتمال قراءات كافية لتثبيت أول إشارة.",
                     0
                 )
@@ -533,25 +506,24 @@ class ScreenAnalyzerService : Service() {
                     diagnostics.visualFreezeFrames >= 7 ->
                         "الرسم متجمّد؛ حرّك الرسم أو أعد تشغيل الالتقاط."
                     activeTimeframe != "M1" ->
-                        "اختر شموع M1 في Quotex؛ يتم تكوين اتجاه M5 داخليًا."
+                        "اختر إطار M1 في Quotex؛ التحليل يعتمد 50 شمعة M1 مغلقة."
                     !quotexClockReady ->
                         "بانتظار قراءتين متطابقتين لساعة UTC في Quotex."
-                    minuteHistory.size < FiveMinuteTrendEntryEngine.MIN_M1_CANDLES ->
-                        "سجل الدقيقة غير مكتمل: " + minuteHistory.size + "/" + FiveMinuteTrendEntryEngine.MIN_M1_CANDLES + "."
-                    m5Count < FiveMinuteTrendEntryEngine.MIN_M5_CANDLES ->
-                        "بانتظار اكتمال 50 شمعة M5 لتأكيد EMA50."
+                    visionResult.closedCandles.size < M1AlligatorStrategy.REQUIRED_CANDLES ->
+                        "شموع M1 المغلقة: " + visionResult.closedCandles.size + "/" + M1AlligatorStrategy.REQUIRED_CANDLES +
+                            "؛ وسّع الرسم لإظهار 50 شمعة على الأقل."
                     publishSignalNow ->
                         "إشارة " + (if (stableDecision.signal == "UP") "صعود" else "هبوط") +
                             "؛ دخول " + entryClockText + " UTC، انتهاء " + expiryClockText + "."
                     inSignalWindow ->
-                        "يفحص اتجاه M5 وارتداد M1؛ يثبت الإشارة قبل الدخول بعشر ثوانٍ."
+                        "يفحص Alligator وAO وRSI وبنية السعر؛ يثبت الإشارة قبل الدخول بعشر ثوانٍ."
                     signalTimingGate.isDeadlineMissed(now) &&
                         !minuteLatch.isLockedFor(intervalId + 1L) ->
                         "لم تتكوّن إشارة M5/M1 مناسبة؛ يستمر التحليل للدقيقة التالية."
                     stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
                         "إشارة الدقيقة " + entryClockText + " UTC؛ مدة الصفقة دقيقة واحدة."
                     else ->
-                        "تحليل مستمر لاستراتيجية M5/M1 الوحيدة؛ لا تدخل قبل ظهور إشارة."
+                        "تحليل مستمر لاستراتيجية Alligator M1 الوحيدة؛ لا تدخل قبل ظهور إشارة."
                 }
                 VisionStateStore.write(
                     this@ScreenAnalyzerService,
@@ -739,78 +711,12 @@ class ScreenAnalyzerService : Service() {
         }
     }
 
-    /**
-     * Seeds visible closed M1 bars once, then appends only the newest closed
-     * candle at each minute boundary. Missing minutes are never fabricated:
-     * the strategy's contiguous-history check will restart its warm-up.
-     */
-    private fun updateM1History(
-        closedCandles: List<VisualCandle>,
-        nowMillis: Long,
-        pair: String,
-        frameIsFresh: Boolean
-    ): List<ScreenM1Candle> {
-        if (m1HistoryPair != pair) {
-            screenM1History.clear()
-            m1HistoryPair = pair
-            lastArchivedScreenMinuteKey = ""
-        }
-
-        val minuteStart = Math.floorDiv(nowMillis, 60_000L) * 60_000L
-        val intervalKey = pair + "|" + Math.floorDiv(nowMillis, 60_000L)
-        val validClosed = closedCandles.filter {
-            it.open.isFinite() && it.high.isFinite() && it.low.isFinite() && it.close.isFinite() &&
-                it.high > it.low && it.high >= maxOf(it.open, it.close) && it.low <= minOf(it.open, it.close)
-        }.sortedBy { it.x }
-
-        if (screenM1History.isEmpty()) {
-            val seed = validClosed.takeLast(FiveMinuteTrendEntryEngine.MAX_HISTORY_CANDLES)
-            val newestOpenTime = minuteStart - 60_000L
-            val firstOpenTime = newestOpenTime - (seed.size - 1L) * 60_000L
-            seed.forEachIndexed { index, candle ->
-                screenM1History.add(
-                    ScreenM1Candle(
-                        timestampMillis = firstOpenTime + index * 60_000L,
-                        open = candle.open,
-                        high = candle.high,
-                        low = candle.low,
-                        close = candle.close
-                    )
-                )
-            }
-            if (seed.isNotEmpty()) lastArchivedScreenMinuteKey = intervalKey
-        } else if (frameIsFresh && intervalKey != lastArchivedScreenMinuteKey) {
-            val newest = validClosed.lastOrNull()
-            val timestamp = minuteStart - 60_000L
-            val previous = screenM1History.lastOrNull()
-            if (newest != null && previous != null && timestamp > previous.timestampMillis) {
-                val duplicate = kotlin.math.abs(newest.open - previous.open) < 1e-4 &&
-                    kotlin.math.abs(newest.high - previous.high) < 1e-4 &&
-                    kotlin.math.abs(newest.low - previous.low) < 1e-4 &&
-                    kotlin.math.abs(newest.close - previous.close) < 1e-4
-                if (!duplicate) {
-                    screenM1History.add(
-                        ScreenM1Candle(timestamp, newest.open, newest.high, newest.low, newest.close)
-                    )
-                }
-                lastArchivedScreenMinuteKey = intervalKey
-            }
-        }
-
-        while (screenM1History.size > FiveMinuteTrendEntryEngine.MAX_HISTORY_CANDLES) {
-            screenM1History.removeAt(0)
-        }
-        return screenM1History.toList()
-    }
-
     private fun resetPredictionForMarketChange(reason: String) {
         consensusGate.reset()
         minuteLatch.reset()
-        screenM1History.clear()
-        lastArchivedScreenMinuteKey = ""
         missedOpportunityMinutes = 0
         lastQualificationReason = "أُعيد بدء الانتقاء بسبب تغيير الزوج أو إطار الرسم."
-        latchedDecision = IndicatorEngine.waitDecision(
+        latchedDecision = M1AlligatorStrategy.waitDecision(
             reason + "؛ تم إلغاء الإشارة السابقة حتى لا تنتقل بين أزواج أو أطر مختلفة.",
             0
         )
@@ -1051,7 +957,7 @@ class ScreenAnalyzerService : Service() {
         val secondsToEntry = ((untilBoundaryMillis + 999L) / 1_000L).coerceAtLeast(0L)
 
         detailsText?.text =
-            "اتجاه M5: " + decision.overallTrend + " • سجل M1: " + decision.closedCandles +
+            "اتجاه Alligator: " + decision.overallTrend + " • سجل M1: " + decision.closedCandles +
                 "\nالزوج: " + pair + " • " + entryLabel
 
         reasonText?.text = when {
@@ -1059,8 +965,8 @@ class ScreenAnalyzerService : Service() {
                 "بانتظار قراءتين متطابقتين لساعة UTC؛ لا تدخل الآن."
             MarketScreenMetadataStore.timeframe(this) != "M1" ->
                 "اختر إطار M1 في Quotex؛ اتجاه M5 يُحسب من السجل الداخلي."
-            decision.closedCandles < FiveMinuteTrendEntryEngine.MIN_M1_CANDLES ->
-                "يلزم سجل M1 كافٍ لبناء 50 شمعة M5."
+            decision.closedCandles < M1AlligatorStrategy.REQUIRED_CANDLES ->
+                "يلزم ظهور 50 شمعة M1 مغلقة؛ وسّع الرسم للخلف."
             hasSignal ->
                 "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."
             else ->

@@ -18,16 +18,16 @@ data class DetectedMarketMetadata(
  * returns no unique selection rather than guessing which chart is active.
  */
 object MarketScreenMetadataDetector {
-    private val validSymbols = setOf(
-        "USD", "EUR", "GBP", "JPY", "CHF", "AUD", "CAD", "NZD", "SGD", "HKD",
-        "CNY", "CNH", "TRY", "ZAR", "MXN", "BRL", "RUB", "INR", "KRW", "PLN",
-        "SEK", "NOK", "DKK", "THB", "IDR", "PHP", "AED", "SAR", "ILS", "HUF",
-        "CZK", "RON", "BGN", "BTC", "ETH", "LTC", "XRP", "BCH", "ADA", "DOG",
-        "SOL", "BNB", "DOT", "TRX", "EOS", "XMR", "DAS", "NEO", "ETC", "LIN",
-        "XAU", "XAG"
+    // Generic tickers make the strategy asset-agnostic: EUR/USD, XAU/USD,
+    // BTC/USDT, US100/USD and other separated symbols can be recognized.
+    // Common chart controls and indicator names are excluded to avoid false pairs.
+    private val excludedTokens = setOf(
+        "CALL", "PUT", "BUY", "SELL", "UP", "DOWN", "HIGH", "LOW",
+        "OPEN", "CLOSE", "TIME", "DATE", "RSI", "MACD", "EMA", "ATR",
+        "AO", "BB", "M1", "M2", "M3", "M5", "MIN", "MINUTE", "HOUR", "OTC"
     )
     private val pairRegex = Regex(
-        "\\b([A-Z]{3})\\s*[/_ -]?\\s*([A-Z]{3})(?:\\s*\\(?\\s*(OTC)\\s*\\)?)?\\b",
+        "\\b([A-Z0-9]{2,8})\\s*[/_-]\\s*([A-Z0-9]{2,8})(?:\\s*\\(?\\s*(OTC)\\s*\\)?)?\\b",
         RegexOption.IGNORE_CASE
     )
     private val timeframeRegex = Regex(
@@ -40,12 +40,12 @@ object MarketScreenMetadataDetector {
             .replace("／", "/")
             .replace("–", "-")
         val pairs = pairRegex.findAll(normalized).mapNotNull { match ->
-            val base = match.groupValues[1] + match.groupValues[2]
-            if (match.groupValues[1] !in validSymbols || match.groupValues[2] !in validSymbols) {
+            val base = match.groupValues[1]
+            val quote = match.groupValues[2]
+            if (base in excludedTokens || quote in excludedTokens || base == quote) {
                 null
             } else {
-                match.groupValues[1] + "/" + match.groupValues[2] +
-                    if (match.groupValues[3].isNotBlank()) " OTC" else ""
+                base + "/" + quote + if (match.groupValues[3].isNotBlank()) " OTC" else ""
             }
         }.toSet()
         val timeframes = timeframeRegex.findAll(normalized).mapNotNull { match ->

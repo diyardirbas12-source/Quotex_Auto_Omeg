@@ -50,7 +50,7 @@ object PaperSignalJournal {
     private const val DB_VERSION = 5
     private const val TABLE = "paper_signals"
     private const val SETTINGS = "q_lens_journal_settings"
-    private const val ACTIVE_STRATEGY_NAME = "M5 EMA20/50 + M1 S/R Rejection"
+    private const val ACTIVE_STRATEGY_NAME = "M1 Alligator + AO Confluence (50 candles)"
 
     fun activePair(context: Context): String = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
         .getString("active_pair", "غير محدد") ?: "غير محدد"

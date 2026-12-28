@@ -46,6 +46,20 @@ class MarketScreenMetadataDetectorTest {
     }
 
     @Test
+    fun recognizesGenericCryptoAndMetalPairsWithoutAWhitelist() {
+        assertEquals("BTC/USDT OTC", MarketScreenMetadataDetector.parse("BTC/USDT OTC M1").uniquePair)
+        assertEquals("XAU/USD", MarketScreenMetadataDetector.parse("XAU/USD M1").uniquePair)
+        assertEquals("US100/USD", MarketScreenMetadataDetector.parse("US100/USD M1").uniquePair)
+    }
+
+    @Test
+    fun ignoresChartControlsAndIndicatorNamesAsAssetPairs() {
+        val result = MarketScreenMetadataDetector.parse("CALL/PUT RSI/MACD UP/DOWN M1")
+        assertNull(result.uniquePair)
+        assertFalse(result.ambiguousPair)
+    }
+
+    @Test
     fun recognizesHourlyTimeframeH1() {
         val result = MarketScreenMetadataDetector.parse("EUR/USD OTC H1")
         assertEquals("H1", result.uniqueTimeframe)

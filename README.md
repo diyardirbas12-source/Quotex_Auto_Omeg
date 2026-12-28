@@ -1,44 +1,40 @@
-# Q-LENS 12.0.0 — Single M5/M1 Strategy
+# Q-LENS 13.0.0 — M1 Alligator Strategy
 
-Android visual-chart analyzer for Quotex. The application reads only the chart selected by the user through Android MediaProjection. It does not connect to Quotex OHLC, order, payout, settlement, balance, or private APIs and never places trades.
+Android visual-chart analyzer for Quotex. The application reads only the chart selected by the user through Android MediaProjection. It does not connect to official broker OHLC, order, payout, settlement, balance, or private APIs and never places trades.
 
 ## The only active strategy
 
-**M5 trend → M1 support/resistance retest → M1 rejection → momentum and volatility confirmation.**
+**50 closed M1 candles → Alligator trend → Awesome Oscillator momentum → RSI and ATR filters → pullback and two-candle structure breakout.**
 
-1. **Trend:** EMA20 and EMA50 on completed M5 candles. EMA20 must be above EMA50 with a positive slope and price above EMA20 for UP; the inverse is required for DOWN.
-2. **Support/resistance:** a repeated M1 pivot zone with at least two touches must be retested and held.
-3. **Price action:** the forming M1 candle must show a directional rejection wick and a close in the appropriate part of its range.
-4. **Momentum:** RSI(14) must confirm direction without entering the defined extreme range.
-5. **MACD:** MACD(12,26,9) line, signal line and histogram must align with the M5 trend; histogram momentum must not be fading.
-6. **Volatility:** ATR(14) filters unusually quiet or unstable conditions on M5 and M1.
+1. **Alligator:** median-price SMMA lines (Jaw 13, Teeth 8, Lips 5). A directional setup requires the lines to be correctly ordered, a sufficiently open Alligator mouth, and no meaningful contraction in the supporting lines.
+2. **Momentum:** Awesome Oscillator (5,34) must be on the correct side of zero and retain directional momentum.
+3. **RSI:** RSI(14) must support the direction while avoiding an extreme reading.
+4. **Price structure:** price must pull back toward the Alligator lips/teeth, then a completed M1 candle must close beyond the prior two-candle range with a directional body.
+5. **Volatility and extension:** ATR(14) must be within a reasonable range relative to the 50-candle baseline, and price must not be excessively extended from the Alligator.
 
-The technical-confluence score uses these weights: trend 20, support/resistance 20, candle rejection 20, momentum 15, MACD 10, RSI 10, and ATR 5. The minimum score is a filter, **not** a probability of success.
+The minimum technical-confluence score is **82/100**. This score measures rule alignment only; it is not a probability of success or a guarantee.
 
-## Chart and warm-up requirements
+## Chart and data requirements
 
-- Keep the Quotex chart on **M1**.
-- M5 candles are aggregated internally from five consecutive M1 bars.
-- EMA50 on M5 requires **50 completed M5 candles**, equivalent to approximately **250 consecutive M1 candles**.
-- At startup, Q-LENS seeds its local M1 history from visible closed candles, then appends the newest closed M1 candle once per minute.
-- The history is session-local and screen-derived. A fresh capture session starts a new warm-up. Missing minutes are not fabricated; a data gap forces the strategy to wait for a new continuous history.
-- The app requires repeated reads agreeing on the same direction. If no valid setup exists by the signal deadline, that minute is skipped.
+- Keep the currently selected Quotex chart on **M1**.
+- Q-LENS reads the **last 50 closed M1 candles directly from the visible chart**. It does not aggregate M5 candles or wait to accumulate 250 new minutes.
+- If fewer than 50 closed candles are visible, zoom the chart out until at least 50 are shown. If the screen detector still cannot read 50 valid bars, the app holds the signal.
+- The same strategy is asset-agnostic: it analyzes whichever chart is currently open, without a hard-coded pair. The app cannot analyze several different charts simultaneously from one screenshot; switch the active instrument in Quotex to analyze another one.
+- Generic separated symbols such as EUR/USD, XAU/USD, BTC/USDT, and US100/USD can be identified for journaling. If the screen shows multiple symbols at once, the OCR may mark the asset as ambiguous; keep the active chart title visible and collapse a watchlist if necessary.
 
 ## Entry timing
 
-- The app synchronizes to the UTC clock visible in the Quotex screenshot using OCR samples.
+- The app uses OCR to synchronize to the UTC clock visible in Quotex.
 - The candidate window opens near the end of the current M1 candle.
 - A qualifying signal is locked approximately **10 seconds before** the next M1 candle starts.
-- The displayed entry is the start of the next M1 candle, and the paper expiry display is one minute later.
+- The displayed entry is the start of the next M1 candle; the paper expiry display is one minute later.
 - OCR clock synchronization is not an official broker clock API. Verify the timestamp and behavior in a demo account.
 
 ## Visual-data limits
 
 - Extracted candle OHLC values are chart-relative visual coordinates, not official Quotex prices.
 - Browser zoom, chart scaling, scrolling, overlays, candle colors, and missing visual detections can affect the data.
-- The local M1 archive assumes the screen chart remains on M1 and that consecutive visible candle positions correspond to consecutive minutes.
-- Because values are derived from screenshots, changes in vertical autoscaling can distort continuity between archived candles. Keep the chart scale stable where possible.
-- Support/resistance is estimated from visible pivot clusters; it is not order-book data.
+- The 50 candles are read from a single screenshot frame, which avoids combining candles from different autoscaling ranges. The chart must display enough historical bars at readable resolution.
 - The score is a technical filter, not an expected win rate. No accuracy or profit is guaranteed.
 
 ## Build
@@ -46,6 +42,6 @@ The technical-confluence score uses these weights: trend 20, support/resistance 
 GitHub Actions builds the Android debug APK and runs local unit tests for each push. The APK is uploaded as a workflow artifact.
 
 Package: `com.quotexauto.vision`  
-Version: `12.0.0` (versionCode 32)
+Version: `13.0.0` (versionCode 33)
 
 Q-LENS is an analysis aid only. Use a demo account for validation; binary options carry a high risk of loss.
