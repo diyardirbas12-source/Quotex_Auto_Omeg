@@ -238,7 +238,7 @@ object MultiStrategyM1Router {
         // Treat broad market analytics as one evidence family, not a universal
         // veto. A single disagreement is recorded and penalized; it is not
         // allowed to erase several independent, regime-appropriate confirmations.
-        if (marketContext.fusedDirection in setOf("UP", "DOWN") &&
+        if ((marketContext.fusedDirection == "UP" || marketContext.fusedDirection == "DOWN") &&
             marketContext.fusedStrength >= 0.68
         ) {
             val sign = if (marketContext.fusedDirection == "UP") 1.0 else -1.0
