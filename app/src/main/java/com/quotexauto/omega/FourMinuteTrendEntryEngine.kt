@@ -21,7 +21,7 @@ object FourMinuteTrendEntryEngine {
 
     private const val MINUTE_MS = 60_000L
     private const val FOUR_MINUTES_MS = 240_000L
-    private const val STRATEGY_NAME = "M4 Market Context Filter"
+    private const val STRATEGY_NAME = "M4 Context Filter"
 
     enum class Regime(val label: String) {
         TREND("اتجاهي"),
