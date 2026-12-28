@@ -30,6 +30,18 @@ object MarketScreenMetadataDetector {
         "\\b([A-Z0-9]{2,8})\\s*[/_-]\\s*([A-Z0-9]{2,8})(?:\\s*\\(?\\s*(OTC)\\s*\\)?)?\\b",
         RegexOption.IGNORE_CASE
     )
+    private val compactSymbols = setOf(
+        "USD", "EUR", "GBP", "JPY", "CHF", "AUD", "CAD", "NZD", "SGD", "HKD",
+        "CNY", "CNH", "TRY", "ZAR", "MXN", "BRL", "RUB", "INR", "KRW", "PLN",
+        "SEK", "NOK", "DKK", "THB", "IDR", "PHP", "AED", "SAR", "ILS", "HUF",
+        "CZK", "RON", "BGN", "BTC", "ETH", "LTC", "XRP", "BCH", "ADA", "DOG",
+        "SOL", "BNB", "DOT", "TRX", "EOS", "XMR", "DAS", "NEO", "ETC", "LIN",
+        "XAU", "XAG"
+    )
+    private val compactPairRegex = Regex(
+        "\\b([A-Z]{3})([A-Z]{3})(?:\\s*\\(?\\s*(OTC)\\s*\\)?)?\\b",
+        RegexOption.IGNORE_CASE
+    )
     private val timeframeRegex = Regex(
         "\\bH\\s*1\\b|\\b1\\s*H\\b|\\b60\\s*(?:MIN|MINUTE)S?\\b|\\bM\\s*(1|2|3|5|10|15|30)\\b|\\b(1|2|3|5|10|15|30)\\s*(?:MIN|MINUTE)S?\\b",
         RegexOption.IGNORE_CASE
@@ -39,7 +51,7 @@ object MarketScreenMetadataDetector {
         val normalized = ocrText.uppercase(Locale.ROOT)
             .replace("／", "/")
             .replace("–", "-")
-        val pairs = pairRegex.findAll(normalized).mapNotNull { match ->
+        val separatedPairs = pairRegex.findAll(normalized).mapNotNull { match ->
             val base = match.groupValues[1]
             val quote = match.groupValues[2]
             if (base in excludedTokens || quote in excludedTokens || base == quote) {
@@ -48,6 +60,16 @@ object MarketScreenMetadataDetector {
                 base + "/" + quote + if (match.groupValues[3].isNotBlank()) " OTC" else ""
             }
         }.toSet()
+        val compactPairs = compactPairRegex.findAll(normalized).mapNotNull { match ->
+            val base = match.groupValues[1]
+            val quote = match.groupValues[2]
+            if (base !in compactSymbols || quote !in compactSymbols || base == quote) {
+                null
+            } else {
+                base + "/" + quote + if (match.groupValues[3].isNotBlank()) " OTC" else ""
+            }
+        }.toSet()
+        val pairs = separatedPairs + compactPairs
         val timeframes = timeframeRegex.findAll(normalized).mapNotNull { match ->
             val token = match.value.replace(" ", "")
             when {
