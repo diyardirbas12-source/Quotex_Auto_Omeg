@@ -242,6 +242,7 @@ object AdaptiveM1Strategy {
                 "اختيرت «" + selected.strategy + "» لأنها ملائمة لنظام السوق، لكن التوافق لم يجتز الحد."
             ).copy(
                 rsi = selected.rsi,
+                strategyName = "Adaptive · " + selected.strategy,
                 emaTrend = selected.direction,
                 macdTrend = if (selected.macd.histogram >= 0.0) "زخم موجب" else "زخم سالب",
                 macdLine = selected.macd.line,
