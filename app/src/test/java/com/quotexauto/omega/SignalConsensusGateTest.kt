@@ -121,6 +121,20 @@ class SignalConsensusGateTest {
         assertNull(gate.bestAvailable(minimumMatches = 5))
     }
 
+
+    @Test
+    fun requiresStableStrategyIdentityAsWellAsStableDirection() {
+        val gate = SignalConsensusGate(windowSize = 5, requiredMatches = 3, minimumScore = 82)
+        fun vote(name: String) = decision("UP", 90).copy(strategyName = name)
+
+        assertNull(gate.observe(vote("Alligator")))
+        assertNull(gate.observe(vote("Donchian")))
+        assertNull(gate.observe(vote("Alligator")))
+        val confirmed = gate.observe(vote("Alligator"))
+        assertNotNull(confirmed)
+        assertEquals("Alligator", confirmed?.strategyName)
+    }
+
     private fun decision(signal: String, score: Int) = IndicatorDecision(
         signal = signal,
         rsi = 60.0,
