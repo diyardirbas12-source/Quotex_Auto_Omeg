@@ -110,6 +110,7 @@ object OnlineStrategyTrainer {
         pair: String = "GLOBAL"
     ): StrategyWeights? {
         if (outcome != "WIN" && outcome != "LOSS") return null
+        if (pair.isBlank() || pair.equals("غير محدد", ignoreCase = true)) return null
         val label = when {
             outcome == "WIN" && predictedDirection == "UP" -> 1
             outcome == "WIN" && predictedDirection == "DOWN" -> -1

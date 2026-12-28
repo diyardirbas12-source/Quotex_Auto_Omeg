@@ -4,6 +4,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Single M1 strategy: Bill Williams Alligator (SMMA 13/8/5) + Awesome Oscillator
@@ -19,7 +20,7 @@ import kotlin.math.min
 object M1AlligatorStrategy {
     const val REQUIRED_CANDLES = 50
     const val MIN_SCORE = 82
-    const val STRATEGY_NAME = "M1 Alligator + AO Confluence (50 candles)"
+    const val STRATEGY_NAME = "Alligator Trend Continuation"
 
     private const val RSI_PERIOD = 14
     private const val ATR_PERIOD = 14
@@ -43,7 +44,9 @@ object M1AlligatorStrategy {
 
     fun evaluate(
         visibleClosedCandles: List<VisualCandle>,
-        diagnosticBase: IndicatorDecision = waitDecision("جارٍ تحليل الرسم")
+        diagnosticBase: IndicatorDecision = waitDecision("جارٍ تحليل الرسم"),
+        learnedWeights: StrategyWeights = StrategyWeights.DEFAULT,
+        formingCandle: VisualCandle? = null
     ): IndicatorDecision {
         val count = visibleClosedCandles.size
         if (count < REQUIRED_CANDLES) {
@@ -54,16 +57,25 @@ object M1AlligatorStrategy {
             )
         }
 
-        val candles = visibleClosedCandles.takeLast(REQUIRED_CANDLES)
-        if (candles.any { !valid(it) } ||
-            candles.zipWithNext().any { it.first.x >= it.second.x }
+        val closed = visibleClosedCandles.takeLast(REQUIRED_CANDLES)
+        if (closed.any { !valid(it) } ||
+            closed.zipWithNext().any { it.first.x >= it.second.x }
         ) {
             return waitDecision(
                 "فشل التحقق من OHLC أو ترتيب الشموع؛ لا يصدر المحرك إشارة من بيانات مشوهة.",
                 count
             )
         }
-
+        if (formingCandle != null &&
+            (!valid(formingCandle) || formingCandle.x <= closed.last().x)
+        ) {
+            return waitDecision(
+                "الشمعة الجارية غير صالحة أو ترتيبها لا يتبع آخر شمعة مغلقة؛ تم حجب الدخول.",
+                count
+            )
+        }
+        // 50 completed bars form history; the visible forming bar is the live entry trigger.
+        val candles = if (formingCandle != null) closed + formingCandle else closed
         val median = candles.map { (it.high + it.low) / 2.0 }
         val closes = candles.map { it.close }
         val jaw = smma(median, 13)
@@ -231,7 +243,9 @@ object M1AlligatorStrategy {
                 0.45 * (bodyRatio / 0.70).coerceIn(0.0, 1.0)
         }
         val volatilityQuality = (1.0 - abs(1.0 - volatilityRatio) / 0.85).coerceIn(0.0, 1.0)
-        val score = (
+        val priceActionQuality = ((breakoutQuality + candleDirectionQuality) / 2.0).coerceIn(0.0, 1.0)
+        val secondaryQuality = ((rsiQuality + volatilityQuality) / 2.0).coerceIn(0.0, 1.0)
+        val baseScore = (
             25.0 * trendQuality +
                 20.0 * aoQuality +
                 10.0 * rsiQuality +
@@ -239,7 +253,22 @@ object M1AlligatorStrategy {
                 15.0 * candleDirectionQuality +
                 10.0 +
                 5.0 * volatilityQuality
-            ).toInt().coerceIn(0, 100)
+            ).roundToInt().coerceIn(0, 100)
+        val safeWeights = learnedWeights.takeIf { StrategyWeightMath.areValid(it) } ?: StrategyWeights.DEFAULT
+        val baselineQuality =
+            StrategyWeights.DEFAULT.trend * trendQuality +
+                StrategyWeights.DEFAULT.momentum * aoQuality +
+                StrategyWeights.DEFAULT.priceAction * priceActionQuality +
+                StrategyWeights.DEFAULT.secondary * secondaryQuality
+        val learnedQuality =
+            safeWeights.trend * trendQuality +
+                safeWeights.momentum * aoQuality +
+                safeWeights.priceAction * priceActionQuality +
+                safeWeights.secondary * secondaryQuality
+        val learningAdjustment = if (safeWeights.isAdaptive) {
+            ((learnedQuality - baselineQuality) * 60.0).roundToInt().coerceIn(-5, 5)
+        } else 0
+        val score = (baseScore + learningAdjustment).coerceIn(0, 100)
 
         if (score < MIN_SCORE) {
             return scan(
@@ -256,6 +285,7 @@ object M1AlligatorStrategy {
                 "ترتيب Alligator وميله متوافقان؛ AO=${fmt(aoNow)} ويتحسن؛ " +
                 "RSI=${fmt(rsi)}؛ ارتداد ثم إغلاق خارج نطاق شمعتين؛ " +
                 "ATR ratio=${fmt(volatilityRatio)}؛ الامتداد=${fmt(extensionAtr)} ATR. " +
+                "تعديل التعلم=$learningAdjustment؛ أمثلة محسومة=${safeWeights.trainedExamples}. " +
                 "التوافق الفني $score/100 وليس احتمال ربح أو ضماناً."
 
         return diagnosticBase.copy(
@@ -273,8 +303,8 @@ object M1AlligatorStrategy {
             strategyName = STRATEGY_NAME,
             trendFeature = if (direction == "UP") trendQuality else -trendQuality,
             momentumFeature = if (direction == "UP") aoQuality else -aoQuality,
-            priceActionFeature = if (direction == "UP") candleDirectionQuality else -candleDirectionQuality,
-            secondaryFeature = 0.0,
+            priceActionFeature = if (direction == "UP") priceActionQuality else -priceActionQuality,
+            secondaryFeature = if (direction == "UP") secondaryQuality else -secondaryQuality,
             marketRegime = if (direction == "UP") "اتجاه صاعد وزخم متزايد" else "اتجاه هابط وزخم متزايد",
             supportLevel = null,
             resistanceLevel = null,
@@ -283,7 +313,9 @@ object M1AlligatorStrategy {
             resistanceZoneLow = null,
             resistanceZoneHigh = null,
             falseBreakout = null,
-            strategyConsensus = "محرك واحد: Alligator(13/8/5) + AO(5/34) + RSI(14) + Pullback/Breakout + ATR",
+            strategyConsensus = "الاستراتيجية الوحيدة: Alligator Trend Continuation؛ AO(5/34) + RSI(14) + Pullback/Breakout + ATR؛ " +
+                "نتائج التعلم لهذا الزوج=${safeWeights.trainedExamples}؛ " +
+                if (safeWeights.isAdaptive) "الأوزان التكيفية نشطة" else "الأوزان الأساسية حتى 25 نتيجة",
             volatilityRatio = volatilityRatio,
             modelPrediction = null,
             reason = reason,

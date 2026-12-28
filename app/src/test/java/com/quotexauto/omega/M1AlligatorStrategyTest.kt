@@ -42,8 +42,32 @@ class M1AlligatorStrategyTest {
     }
 
     @Test
+    fun rejectsInvalidFormingCandleBeforeEntry() {
+        val invalid = VisualCandle(
+            x = 99, open = 97.0, high = 96.0, low = 95.0,
+            close = 96.5, bullish = false
+        )
+        val result = M1AlligatorStrategy.evaluate(
+            visibleClosedCandles = bearishSetup(),
+            formingCandle = invalid
+        )
+        assertEquals("SCAN", result.signal)
+        assertTrue(result.reason.contains("الشمعة الجارية"))
+    }
+
+    @Test
+    fun alligatorExportsDirectionalEvidenceForOutcomeLearning() {
+        val result = M1AlligatorStrategy.evaluate(bearishSetup())
+        assertEquals("DOWN", result.signal)
+        assertTrue(kotlin.math.abs(result.trendFeature) > 0.0)
+        assertTrue(kotlin.math.abs(result.momentumFeature) > 0.0)
+        assertTrue(kotlin.math.abs(result.priceActionFeature) > 0.0)
+        assertTrue(kotlin.math.abs(result.secondaryFeature) > 0.0)
+    }
+
+    @Test
     fun strategyDoesNotRequireASpecificAssetParameter() {
-        assertEquals("M1 Alligator + AO Confluence (50 candles)", M1AlligatorStrategy.STRATEGY_NAME)
+        assertEquals("Alligator Trend Continuation", M1AlligatorStrategy.STRATEGY_NAME)
         assertEquals(50, M1AlligatorStrategy.REQUIRED_CANDLES)
         assertTrue(M1AlligatorStrategy.MIN_SCORE >= 80)
     }

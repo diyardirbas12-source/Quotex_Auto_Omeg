@@ -108,9 +108,9 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 14.0  |  ADAPTIVE M1", color = accent, fontSize = 23.sp)
-                        Text("5 STRATEGY FAMILIES • 50 M1 CANDLES • 4-MINUTE CONTEXT", color = Color.LightGray, fontSize = 10.sp)
-                        Text("يقرأ 50 شمعة M1، يصنف السوق، ثم يؤكد الإعداد عبر آخر أربع شموع قبل إشارة الدقيقة التالية.", color = Color.LightGray, fontSize = 10.sp)
+                        Text("Q-LENS 16.0  |  ALLIGATOR M1", color = accent, fontSize = 23.sp)
+                        Text("ONE STRATEGY • 50 M1 CANDLES • M4 FILTER • 5-SECOND LEAD", color = Color.LightGray, fontSize = 10.sp)
+                        Text("يستخدم Alligator Trend Continuation وحده على 50 شمعة M1؛ سياق الأربع دقائق مرشح اتجاه، وتظهر الإشارة قبل الدخول بنحو خمس ثوانٍ.", color = Color.LightGray, fontSize = 10.sp)
                         Text("يتبع الأصل المفتوح حالياً على مخطط Quotex؛ غيّر الأصل من المنصة لتطبيق الاستراتيجية نفسها عليه.", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("ADAPTIVE MULTI-STRATEGY ANALYSIS", color = accent, fontSize = 11.sp)
+                                Text("ALLIGATOR TREND CONTINUATION", color = accent, fontSize = 11.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text(snapshot.signal, color = signalColor, fontSize = 34.sp)
                                     Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 26.sp)
@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
                                     fontSize = 12.sp
                                 )
                                 Text("حالة السوق: " + snapshot.marketRegime + " | ATR ratio: " + snapshot.volatilityRatio, color = Color.White, fontSize = 12.sp)
-                                Text("المحرك: Trend • Range • Breakout • Squeeze • Momentum", color = Color.White, fontSize = 11.sp)
+                                Text("محرك الدخول الوحيد: Alligator SMMA(13/8/5) + AO(5/34) + RSI(14) + ATR", color = Color.White, fontSize = 11.sp)
                                 Text("محرك القرار: " + snapshot.strategyConsensus, color = Color.LightGray, fontSize = 10.sp)
                                 Text(snapshot.reason, color = Color.White, fontSize = 12.sp)
                                 Text(snapshot.status, color = Color(0xFFB8C6D8), fontSize = 11.sp)
@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("M1 MARKET REGIME + SELECTED STRATEGY", color = accent, fontSize = 11.sp)
+                                Text("M4 CONTEXT FILTER + M1 ALLIGATOR", color = accent, fontSize = 11.sp)
                                 Text("تأكيد نافذة الأربع دقائق: " + snapshot.instantTrend, color = Color.White, fontSize = 14.sp)
                                 Text("نظام السوق المختار: " + snapshot.overallTrend, color = Color.White, fontSize = 14.sp)
                                 Text(snapshot.ema, color = Color.LightGray, fontSize = 12.sp)
@@ -158,10 +158,10 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("M1 MOMENTUM — MACD(12,26,9)", color = accent, fontSize = 11.sp)
-                                Text("MACD line: " + snapshot.macdLine, color = Color.White, fontSize = 14.sp)
-                                Text("Signal line: " + snapshot.macdSignal, color = Color.White, fontSize = 14.sp)
-                                Text("Histogram: " + snapshot.macdHistogram, color = Color.White, fontSize = 14.sp)
+                                Text("M1 MOMENTUM — AWESOME OSCILLATOR (5/34)", color = accent, fontSize = 11.sp)
+                                Text("AO current: " + snapshot.macdLine, color = Color.White, fontSize = 14.sp)
+                                Text("AO two bars earlier: " + snapshot.macdSignal, color = Color.White, fontSize = 14.sp)
+                                Text("AO change: " + snapshot.macdHistogram, color = Color.White, fontSize = 14.sp)
                                 Text(snapshot.macd, color = Color.LightGray, fontSize = 12.sp)
                                 Text("الوحدات نسبية إلى ارتفاع الرسم (0–100)، وليست أسعار Quotex الأصلية.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                             }
@@ -233,7 +233,12 @@ class MainActivity : ComponentActivity() {
                                 Text("الإشارات المسجلة: " + paper.total + " | المعلّقة: " + paper.pending, color = Color.White, fontSize = 14.sp)
                                 Text("المحسومة: " + paper.resolved + " | نجاح: " + paper.wins + " | خسارة: " + paper.losses + " | تعادل: " + paper.draws, color = Color.LightGray, fontSize = 12.sp)
                                 Text("نسبة النجاح بين الصفقات المحسومة غير المتعادلة: " + winRate, color = Color.White, fontSize = 13.sp)
-                                Text("أداء الاستراتيجية النشطة:", color = accent, fontSize = 11.sp)
+                                Text(
+                                    "التعلم لكل زوج: " + paper.trainedExamples + " نتيجة WIN/LOSS؛ " +
+                                        if (paper.adaptiveWeightsActive) "الأوزان التكيفية نشطة" else "التعلّم يجمع العينات؛ التفعيل بعد 25 نتيجة",
+                                    color = accent, fontSize = 12.sp
+                                )
+                                Text("أداء الاستراتيجية الوحيدة: Alligator Trend Continuation", color = accent, fontSize = 11.sp)
                                 if (paper.strategyRows.isEmpty()) {
                                     Text("لا توجد نتائج ورقية محسومة كافية للاستراتيجية الحالية بعد.", color = Color.LightGray, fontSize = 11.sp)
                                 } else {
@@ -250,7 +255,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 Text(
-                                    "اختبار ورقي محلي: لا تُحسم الإشارة إلا بعد انتهاء الدقيقة المستهدفة ورصد شمعة مغلقة جديدة. الأسعار نسبية من الشاشة؛ لا ينفذ التطبيق صفقات ولا يحتسب العائد أو تأخر التنفيذ.",
+                                    "اختبار ورقي محلي: تُحدّث أوزان Alligator بعد انتهاء الدقيقة وحسم النتيجة من الرسم. هذا ليس تسوية Quotex رسمية؛ تغيّر مقياس الرسم قد يؤثر على النتيجة. لا ينفذ التطبيق صفقات.",
                                     color = Color(0xFFFFC56B),
                                     fontSize = 10.sp
                                 )

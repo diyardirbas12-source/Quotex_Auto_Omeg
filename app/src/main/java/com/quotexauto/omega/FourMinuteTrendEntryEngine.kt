@@ -5,9 +5,9 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * One simple method: completed M4 trend, confirmed by recent M1 candle direction.
- * M4 bars are aggregated from four consecutive visible M1 bars. Their timestamps
- * are estimated from Android's clock; they are not broker-supplied timestamps.
+ * M4 direction-context filter only. It never creates an entry signal by itself;
+ * Alligator Trend Continuation is the sole entry strategy on M1.
+ * Completed M4 bars are aggregated from visible M1 bars aligned to Quotex UTC.
  */
 data class FourMinuteBar(
     val timestampMillis: Long,
@@ -19,12 +19,13 @@ data class FourMinuteBar(
 
 object FourMinuteTrendEntryEngine {
     const val MIN_ENTRY_SCORE = 60
+    const val MIN_CONTEXT_SCORE = 66
     const val MIN_M1_CANDLES = 24
     const val MIN_M4_CANDLES = 6
 
     private const val MINUTE_MS = 60_000L
     private const val FOUR_MINUTES_MS = 240_000L
-    private const val STRATEGY_NAME = "M4 Trend + M1 Confirmation"
+    private const val STRATEGY_NAME = "M4 Context Filter"
 
     fun aggregateFourMinute(history: List<ScreenM1Candle>): List<FourMinuteBar> {
         return history.filter(::valid)

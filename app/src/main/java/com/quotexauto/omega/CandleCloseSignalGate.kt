@@ -1,14 +1,14 @@
 package com.quotexauto.omega
 
 /**
- * Opens the candidate window 12 seconds before the next M1 candle and locks
- * the signal at approximately 10 seconds before that candle begins.
+ * Opens the candidate window eight seconds before the next M1 candle and locks
+ * the signal approximately five seconds before that candle begins.
  */
 class CandleCloseSignalGate(
     private val intervalMillis: Long = 60_000L,
-    private val leadMillis: Long = 12_000L,
-    private val finalizationMillis: Long = 10_000L,
-    private val finalizationGraceMillis: Long = 1_500L
+    private val leadMillis: Long = 8_000L,
+    private val finalizationMillis: Long = 5_000L,
+    private val finalizationGraceMillis: Long = 1_000L
 ) {
     init {
         require(intervalMillis > 0L)

@@ -242,7 +242,7 @@ object VisionStateStore {
             false,
             status,
             0,
-            AdaptiveM1Strategy.waitDecision("ابدأ مشاركة شاشة Quotex", 0)
+            M1AlligatorStrategy.waitDecision("ابدأ مشاركة شاشة Quotex", 0)
         )
     }
 }
