@@ -78,8 +78,8 @@ object PaperSignalJournal {
     private const val DB_VERSION = 8
     private const val TABLE = "paper_signals"
     private const val SETTINGS = "q_lens_journal_settings"
-    private const val ACTIVE_STRATEGY_NAME = BollingerMaEngine.TREND_SETUP_NAME
-    private const val SECONDARY_STRATEGY_NAME = BollingerMaEngine.RANGE_SETUP_NAME
+    private const val ACTIVE_STRATEGY_NAME = MovingAverageOnlyStrategy.NAME
+    private const val SECONDARY_STRATEGY_NAME = BollingerBandsOnlyStrategy.NAME
     private const val BBMA_PREFIX = "BBMA · "
     private const val TRACKED_STRATEGY_FILTER = "(strategy_name = ? OR strategy_name = ?)"
 
@@ -361,7 +361,7 @@ object PaperSignalJournal {
                     val outcome = cursor.getString(4) ?: "قيد الانتظار"
                     val time = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault())
                         .format(java.util.Date(cursor.getLong(5)))
-                    val strategy = cursor.getString(6) ?: BollingerMaEngine.STRATEGY_NAME
+                    val strategy = cursor.getString(6) ?: "Standalone Market Strategy"
                     val label = when {
                         status == "PENDING" -> "معلّقة"
                         status == "STALE" -> "مستبعدة"
@@ -385,7 +385,7 @@ object PaperSignalJournal {
                 trackedStrategyArgs()
             ).use { cursor ->
                 while (cursor.moveToNext()) {
-                    val name = cursor.getString(0) ?: BollingerMaEngine.STRATEGY_NAME
+                    val name = cursor.getString(0) ?: "Standalone Market Strategy"
                     val count = cursor.getInt(1)
                     val strategyWins = cursor.getInt(2)
                     val strategyLosses = cursor.getInt(3)
