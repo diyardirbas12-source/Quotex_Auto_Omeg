@@ -36,19 +36,15 @@ object PaperOutcomeEvaluator {
     }
 
     fun evaluateTargetCandle(direction: String, candle: VisualCandle): String {
-        if (direction !in setOf("UP", "DOWN") ||
-            !candle.open.isFinite() || !candle.close.isFinite() ||
-            !candle.high.isFinite() || !candle.low.isFinite() ||
-            candle.high <= candle.low ||
-            candle.high < maxOf(candle.open, candle.close) ||
-            candle.low > minOf(candle.open, candle.close)
-        ) return "INVALID"
-        val body = candle.close - candle.open
-        val range = candle.high - candle.low
+        if (direction !in setOf("UP", "DOWN")) return "INVALID"
         // OHLC is read from one screenshot, so opening and closing values share
         // the same chart scale even when the platform auto-rescales between frames.
-        if (abs(body) <= range * 0.03) return "DRAW"
-        val won = if (direction == "UP") body > 0.0 else body < 0.0
+        val actualDirection = CandleOutcomeMath.direction(
+            candle.open, candle.high, candle.low, candle.close
+        ) ?: return "INVALID"
+        if (actualDirection == 0) return "DRAW"
+        val won = (direction == "UP" && actualDirection > 0) ||
+            (direction == "DOWN" && actualDirection < 0)
         return if (won) "WIN" else "LOSS"
     }
 
