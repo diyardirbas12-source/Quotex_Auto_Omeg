@@ -983,7 +983,7 @@ object PairLearningRepository {
 
     private fun isContinuous(history: OhlcHistory, targetIndex: Int): Boolean {
         val interval = history.expectedIntervalMillis ?: return true
-        val start = (targetIndex - 50).coerceAtLeast(1)
+        val start = (targetIndex - 180).coerceAtLeast(1)
         for (index in start..targetIndex) {
             val elapsed = history.bars[index].timestampMillis -
                 history.bars[index - 1].timestampMillis
