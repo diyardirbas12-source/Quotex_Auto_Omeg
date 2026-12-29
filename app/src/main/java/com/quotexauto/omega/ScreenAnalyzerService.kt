@@ -1196,44 +1196,22 @@ class ScreenAnalyzerService : Service() {
             "نظام السوق: " + decision.marketRegime + " • الاستراتيجية: " + decision.strategyName +
                 " • شموع M1: " + decision.closedCandles +
                 "\nالأصل: " + pair + " • " + entryLabel +
-                "\nحالة الإعدادين:\n" + decision.strategyConsensus.take(520)
+                "\nحالة BB/MA:\n" + decision.strategyConsensus.take(520)
 
         reasonText?.text = when {
             !clockSynced ->
                 "بانتظار قراءتين متطابقتين لساعة UTC؛ لا تدخل الآن."
             MarketScreenMetadataStore.timeframe(this) != "M1" ->
-                "اختر إطار M1 في Quotex؛ المحرك يقرأ 40 شمعة M1 مغلقة وسياق M4."
+                "اختر إطار M1 في Quotex؛ محرك BB/MA يقرأ 40 شمعة M1 مغلقة وقراءة الشمعة الجارية."
             decision.closedCandles < BollingerMaEngine.REQUIRED_CANDLES ->
                 "يلزم ظهور 40 شمعة M1 مغلقة؛ وسّع الرسم للخلف."
             hasSignal ->
                 "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."
             else ->
-                decision.reason + " لا تدخل الآن؛ إعداد BB/MA لم يعطيا تأكيدًا صالحًا."
+                decision.reason + " لا تدخل الآن؛ لم يكتمل إعداد BB/MA بتأكيد صالح."
         } + " • العدّ: " + secondsToEntry + " ث"
 
         showOverlay()
-    }
-
-    private fun mapClosedBarsToQuotexMinutes(
-        candles: List<VisualCandle>,
-        quotexNowMillis: Long
-    ): List<ScreenM1Candle>? {
-        if (candles.size < FourMinuteTrendEntryEngine.MIN_M1_CANDLES ||
-            quotexNowMillis <= 0L || candles.any {
-                !it.open.isFinite() || !it.high.isFinite() || !it.low.isFinite() ||
-                    !it.close.isFinite() || it.high <= it.low ||
-                    it.high < maxOf(it.open, it.close) || it.low > minOf(it.open, it.close)
-            }) return null
-        val ordered = candles.sortedBy { it.x }
-        if (ordered.zipWithNext().any { it.first.x >= it.second.x }) return null
-        val lastClosedMinute = Math.floorDiv(quotexNowMillis, 60_000L) * 60_000L - 60_000L
-        val firstMinute = lastClosedMinute - (ordered.size - 1L) * 60_000L
-        return ordered.mapIndexed { index, candle ->
-            ScreenM1Candle(
-                timestampMillis = firstMinute + index * 60_000L,
-                open = candle.open, high = candle.high, low = candle.low, close = candle.close
-            )
-        }
     }
 
     private fun formatUtc(epochMillis: Long): String =
