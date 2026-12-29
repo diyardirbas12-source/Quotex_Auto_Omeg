@@ -75,6 +75,19 @@ class MarketScreenMetadataDetectorTest {
     }
 
     @Test
+    fun recognizesH4AndD1WithoutConfusingThemWithM1() {
+        assertEquals("H4", MarketScreenMetadataDetector.parse("EUR/USD H4").uniqueTimeframe)
+        assertEquals("D1", MarketScreenMetadataDetector.parse("EUR/USD D1").uniqueTimeframe)
+    }
+
+    @Test
+    fun timeframeLabelsDoNotBecomeFalseAssetPairs() {
+        val result = MarketScreenMetadataDetector.parse("M1 M2 M3 M4 M5 M10 M15 M30 H1 H4 D1")
+        assertNull(result.uniquePair)
+        assertFalse(result.ambiguousPair)
+    }
+
+    @Test
     fun recognizesHourlyTimeframeH1() {
         val result = MarketScreenMetadataDetector.parse("EUR/USD OTC H1")
         assertEquals("H1", result.uniqueTimeframe)
