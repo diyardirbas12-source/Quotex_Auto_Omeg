@@ -8,13 +8,9 @@
 
     <application
         android:allowBackup="false"
-        android:label="Q-LENS Quotex Vision"
+        android:label="Q-LENS BBMA Vision"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
-
-        <activity
-            android:name=".AdvancedStatsActivity"
-            android:exported="false" />
 
         <activity
             android:name=".MainActivity"
