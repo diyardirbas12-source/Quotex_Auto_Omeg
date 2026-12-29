@@ -96,7 +96,7 @@ object MultiStrategyM1Router {
 
         val screenHistory = mapClosedBarsToQuotexMinutes(closed, quotexNowMillis)
             ?: return waitDecision(
-                "تعذّرت محاذاة شموع M1 مع ساعة Quotex UTC؛ لا يتم تخمين توقيت شموع M4.",
+                "تعذّرت محاذاة شموع M1 مع ساعة Quotex UTC أو كُشفت فجوة في مواقع الشموع؛ لا يتم اختراع طوابع زمنية لشموع مفقودة.",
                 count,
                 "مزامنة توقيت M4 غير مكتملة"
             )
@@ -570,6 +570,7 @@ object MultiStrategyM1Router {
         if (candles.isEmpty() || quotexNowMillis <= 0L || candles.any { !valid(it) }) return null
         val ordered = candles.sortedBy { it.x }
         if (ordered.zipWithNext().any { it.first.x >= it.second.x }) return null
+        if (!hasConsistentHorizontalCadence(ordered)) return null
         val lastClosedMinute = Math.floorDiv(quotexNowMillis, 60_000L) * 60_000L - 60_000L
         val firstMinute = lastClosedMinute - (ordered.size - 1L) * 60_000L
         return ordered.mapIndexed { index, candle ->
@@ -580,6 +581,23 @@ object MultiStrategyM1Router {
                 low = candle.low,
                 close = candle.close
             )
+        }
+    }
+
+    /**
+     * Screen extraction can miss a candle when an overlay or colour artefact
+     * hides it. Reject irregular x-spacing rather than assigning consecutive
+     * one-minute timestamps to candles that may actually be two minutes apart.
+     */
+    internal fun hasConsistentHorizontalCadence(candles: List<VisualCandle>): Boolean {
+        if (candles.size < 4) return false
+        val gaps = candles.zipWithNext { a, b -> b.x - a.x }
+        if (gaps.any { it <= 0 }) return false
+        val sorted = gaps.sorted()
+        val typical = sorted[sorted.size / 2].toDouble()
+        if (!typical.isFinite() || typical <= 0.0) return false
+        return gaps.all { gap ->
+            gap >= typical * 0.35 && gap <= typical * 1.65
         }
     }
 
