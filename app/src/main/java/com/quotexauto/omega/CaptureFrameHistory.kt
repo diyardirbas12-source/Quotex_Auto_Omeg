@@ -38,13 +38,17 @@ class CaptureFrameHistory(private val capacity: Int = 3) {
             val right = (source.width * 0.94f).toInt().coerceIn(left + 1, source.width)
             val top = (source.height * 0.12f).toInt().coerceIn(0, source.height - 1)
             val bottom = (source.height * 0.74f).toInt().coerceIn(top + 1, source.height)
-            crop = Bitmap.createBitmap(source, left, top, right - left, bottom - top)
-            val factor = min(1.0, min(420.0 / crop.width, 760.0 / crop.height))
-            val width = (crop.width * factor).toInt().coerceAtLeast(1)
-            val height = (crop.height * factor).toInt().coerceAtLeast(1)
-            scaled = Bitmap.createScaledBitmap(crop, width, height, false)
-            return scaled.copy(Bitmap.Config.RGB_565, false)
+            val cropped = Bitmap.createBitmap(source, left, top, right - left, bottom - top)
+            crop = cropped
+            val factor = min(1.0, min(420.0 / cropped.width, 760.0 / cropped.height))
+            val width = (cropped.width * factor).toInt().coerceAtLeast(1)
+            val height = (cropped.height * factor).toInt().coerceAtLeast(1)
+            val resized = Bitmap.createScaledBitmap(cropped, width, height, false)
+            scaled = resized
+            return resized.copy(Bitmap.Config.RGB_565, false)
         } catch (_: RuntimeException) {
+            return null
+        } catch (_: OutOfMemoryError) {
             return null
         } finally {
             if (scaled != null && scaled !== crop && !scaled.isRecycled) scaled.recycle()
