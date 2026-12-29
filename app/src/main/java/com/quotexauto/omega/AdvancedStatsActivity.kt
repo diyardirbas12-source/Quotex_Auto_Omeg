@@ -242,7 +242,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                             MetricRow("شموع CSV المستوردة " + displayedImportedTimeframe, csvArchivedBars.toString())
                             MetricRow("إجمالي الزوج والإطار المؤرشف", archivedBars.toString())
                             Text(
-                                "تُحفظ أحدث شمعة مغلقة من الرسم مرة واحدة لكل دقيقة بقيم هندسية نسبية وطابع زمني تقديري من ساعة Android. لا تُعتبر أسعار وسيط ولا تُخلط مع CSV.",
+                                "تُحفظ أحدث شمعة M1 مغلقة بعد ثبات هويتها عبر إطارين، مع طابع UTC تقديري من ساعة Quotex الظاهرة وقيم هندسية نسبية من الصورة. ليست أسعار وسيط ولا تُخلط مع CSV.",
                                 color = Color(0xFFFFC56B), fontSize = 10.sp
                             )
                             Text(
