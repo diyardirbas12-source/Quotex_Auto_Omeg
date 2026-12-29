@@ -644,6 +644,8 @@ object PairLearningRepository {
     private const val PREFS = "q_lens_pair_models"
     private const val MODEL_PREFIX = "approved_model_"
     private const val DEGRADED_PREFIX = "degraded_"
+    private const val MODEL_CONTRACT_PREFIX = "model_data_contract_"
+    private const val MODEL_DATA_CONTRACT_VERSION = 2
     private const val MAX_SAMPLES_PER_PAIR = 10_000
     private val trainingExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "q-lens-pair-training").apply { isDaemon = true }
@@ -654,6 +656,9 @@ object PairLearningRepository {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val key = modelKey(pair)
         if (prefs.getBoolean(DEGRADED_PREFIX + key, false)) return null
+        // Models saved before timeframe-isolated training may contain mixed M1/M5
+        // samples. Do not silently reuse them after tightening the training contract.
+        if (prefs.getInt(MODEL_CONTRACT_PREFIX + key, 0) != MODEL_DATA_CONTRACT_VERSION) return null
         val raw = prefs.getString(MODEL_PREFIX + key, null) ?: return null
         return decodeModel(raw)?.takeIf { it.approved && it.pair == pair }
     }
@@ -1101,11 +1106,14 @@ object PairLearningRepository {
         if (!candidate.approved) return false
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val key = modelKey(candidate.pair)
-        val current = decodeModel(prefs.getString(MODEL_PREFIX + key, null) ?: "")
+        val current = if (
+            prefs.getInt(MODEL_CONTRACT_PREFIX + key, 0) == MODEL_DATA_CONTRACT_VERSION
+        ) decodeModel(prefs.getString(MODEL_PREFIX + key, null) ?: "") else null
         val isBetter = current == null || !current.approved ||
             candidate.validationLogLoss < current.validationLogLoss * 0.995
         if (!isBetter) return false
         prefs.edit().putString(MODEL_PREFIX + key, encodeModel(candidate))
+            .putInt(MODEL_CONTRACT_PREFIX + key, MODEL_DATA_CONTRACT_VERSION)
             .putBoolean(DEGRADED_PREFIX + key, false).apply()
         return true
     }
