@@ -1,0 +1,76 @@
+package com.quotexauto.omega
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+class IndependentMarketStrategyRouterTest {
+    @Test
+    fun trendingMarketSelectsOnlyMovingAverageStrategy() {
+        val bars = trendBars()
+        val state = IndependentMarketRegimeClassifier.classify(bars)
+        assertEquals(IndependentMarketRegime.TREND, state.regime)
+        assertEquals(MovingAverageOnlyStrategy.NAME, state.strategyName)
+        val decision = route(bars)
+        assertEquals(MovingAverageOnlyStrategy.NAME, decision.strategyName)
+        assertEquals("اتجاه واضح", decision.marketRegime)
+    }
+
+    @Test
+    fun rangingMarketSelectsOnlyBollingerStrategy() {
+        val bars = rangeBars()
+        val state = IndependentMarketRegimeClassifier.classify(bars)
+        assertEquals(IndependentMarketRegime.RANGE, state.regime)
+        assertEquals(BollingerBandsOnlyStrategy.NAME, state.strategyName)
+        val decision = route(bars)
+        assertEquals(BollingerBandsOnlyStrategy.NAME, decision.strategyName)
+        assertEquals("سوق عرضي", decision.marketRegime)
+    }
+
+    @Test
+    fun extremeCandleDisablesBothStrategies() {
+        val bars = rangeBars().toMutableList()
+        val last = bars.last()
+        bars[bars.lastIndex] = last.copy(open = 100.0, high = 101.0, low = 99.0, close = 100.2)
+        val state = IndependentMarketRegimeClassifier.classify(bars)
+        assertEquals(IndependentMarketRegime.HIGH_VOLATILITY, state.regime)
+        assertNull(state.strategyName)
+        assertEquals("SCAN", route(bars).signal)
+    }
+
+    @Test
+    fun shortHistoryCannotSelectAnEngine() {
+        val state = IndependentMarketRegimeClassifier.classify(trendBars().take(15))
+        assertEquals(IndependentMarketRegime.INSUFFICIENT_DATA, state.regime)
+        assertNull(state.strategyName)
+    }
+
+    private fun route(bars: List<VisualCandle>) =
+        IndependentMarketStrategyRouter.evaluate(
+            visibleClosedCandles = bars,
+            formingCandle = null,
+            tuningForSetup = { BollingerMaAdaptiveLearner.Tuning(72, 0.22, 0.36, 1.8, 0, null) },
+            diagnosticBase = IndicatorDecision(
+                signal = "SCAN", rsi = null, emaTrend = "غير محسوم",
+                macdTrend = "غير مستخدم", reason = "", closedCandles = bars.size
+            )
+        )
+
+    private fun trendBars(): List<VisualCandle> = (0 until 40).map { i ->
+        val close = 100.0 + i * 0.10
+        val open = close - 0.04
+        VisualCandle(i * 20, open, close + 0.08, open - 0.08, close, true)
+    }
+
+    private fun rangeBars(): List<VisualCandle> = (0 until 40).map { i ->
+        val close = 100.0 + sin(i * 0.8) * 0.04
+        val open = 100.0 + sin((i - 1) * 0.8) * 0.04
+        VisualCandle(
+            i * 20, open, max(open, close) + 0.07, min(open, close) - 0.07,
+            close, close >= open
+        )
+    }
+}
