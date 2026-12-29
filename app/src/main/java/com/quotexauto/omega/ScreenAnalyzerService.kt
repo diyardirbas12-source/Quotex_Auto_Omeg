@@ -596,7 +596,8 @@ class ScreenAnalyzerService : Service() {
                         },
                         displayNow = wallNow,
                         closedCandles = rawAnalysis.closedCandles,
-                        targetTrackId = rawAnalysis.allCandles.lastOrNull()?.trackId ?: 0L
+                        targetTrackId = rawAnalysis.allCandles.lastOrNull()?.trackId ?: 0L,
+                        observedIntervalId = intervalId
                     )
                 }
 
