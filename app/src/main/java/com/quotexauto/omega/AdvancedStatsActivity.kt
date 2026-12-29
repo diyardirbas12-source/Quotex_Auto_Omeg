@@ -180,7 +180,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Q-LENS 6.0 • ML + MARKET ENGINE", color = accent, fontSize = 21.sp)
+                        Text("Q-LENS 18.3.0 • M4/M1 DATA AUDIT", color = accent, fontSize = 21.sp)
                         Text("إحصاءات محلية من سجل الإشارات الورقية المحسومة، وليست نتائج تنفيذ حقيقية لدى الوسيط.", color = Color.LightGray, fontSize = 11.sp)
 
                         StatsCard("OHLC CSV IMPORT • التاريخ والتحقق") {
@@ -219,6 +219,11 @@ class AdvancedStatsActivity : ComponentActivity() {
                                 }
                             }
                             modelReport?.let { report ->
+                                Text(
+                                    "تقرير النموذج هنا يقيس تدريباً واختباراً مستقلاً على ملف CSV المستورد. لا يُعدّ هذا التقرير وحده دليلاً على أن النموذج يدخل في قرار الإشارة الحية.",
+                                    color = Color(0xFFFFC56B),
+                                    fontSize = 10.sp
+                                )
                                 MetricRow("عينات تدريب النموذج", report.trainingSamples.toString())
                                 MetricRow("عينات التحقق/الاختبار", report.holdoutSamples.toString())
                                 MetricRow("دقة النموذج الاتجاهية", report.accuracyPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—")
