@@ -1,10 +1,10 @@
-# Q-LENS 18.4.0 — Five M1 Strategies + M4 Context
+# Q-LENS 18.5.0 — Adaptive Five-Strategy M1 Router
 
 Android visual-chart analyzer for the currently selected Quotex chart. It reads visible candle OHLC through Android MediaProjection and chart-image processing. It does not place orders and does not claim access to official broker OHLC or settlement data.
 
 ## M1 strategy system
 
-The live M1 router uses **exactly five strategies**. It first classifies the market regime, then admits only setups compatible with that regime. Candle Sequence is part of the Trend Continuation strategy and is not counted as a sixth independent vote.
+The live M1 router uses **exactly five strategies and selects them automatically by market regime**. It admits only setups compatible with the current regime. Candle Sequence is part of Trend Continuation, not a sixth independent vote. A single qualified strategy may lead an entry when M4 context and the final candle trigger agree; a second independent strategy is not mandatory.
 
 1. **Alligator Trend Continuation** — Bill Williams SMMA (13/8/5), Awesome Oscillator and RSI confirmation. Used only in a clearly classified trend.
 2. **Trend Continuation + Candle Sequence** — EMA pullback continuation plus candle-sequence confirmation. In a mature trend both must agree; in transition/compression the sequence setup is the available continuation variant.
@@ -28,9 +28,9 @@ No volume-dependent strategy is represented as volume-confirmed because the visi
 
 - Only the five named strategies are admitted to the live candidate pool, and only when their market-regime assumptions fit.
 - Trend Continuation and its Candle Sequence confirmation are one strategy. Alligator and Trend Continuation are collapsed into one trend-structure evidence family for independent-confirmation counting; related evidence cannot inflate confluence.
-- At least two independent M1 evidence families must support the M4 direction. Any strong, regime-applicable independent family supporting the opposite direction blocks the setup.
-- A strong disagreement between independent market-regime classifiers, M4 direction/context and completed-candle structure blocks the signal until the evidence aligns.
-- The score threshold remains 82/100. It is a technical-confluence score, not a probability of winning.
+- One regime-matched M1 strategy may lead the setup; M4 direction and the final M1 candle quality remain required. Strategy identity may change between screen reads as the regime router adapts; the confirmation gate follows direction, not a frozen strategy name.
+- Very strong opposing evidence (88/100 or higher) from an independent, applicable family blocks the setup. Moderate opposing evidence is recorded but does not automatically veto it.
+- The minimum M1 strategy score is 76/100, the final technical score is 70/100, and M4 directional context must reach 62/100. The live gate requires 3 of 5 directionally consistent reads. These are engineering thresholds, not probabilities of winning.
 - The local paper journal records the selected router strategy and resolves the next-minute outcome from subsequent visible chart values. It can compare observed chart outcomes by strategy, but it is **not** an official Quotex settlement record and does not independently prove profitability.
 
 ## Data integrity and validation hardening

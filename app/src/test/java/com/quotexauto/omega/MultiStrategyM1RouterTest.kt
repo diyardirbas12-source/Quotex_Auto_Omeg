@@ -127,10 +127,12 @@ class MultiStrategyM1RouterTest {
     }
 
     @Test
-    fun routerRequiresAtLeastTwoIndependentM1Candidates() {
-        assertEquals(2, MultiStrategyM1Router.MIN_MATCHING_STRATEGIES)
-        assertEquals(82, MultiStrategyM1Router.MIN_SCORE)
-        assertEquals(66, MultiStrategyM1Router.MIN_M4_CONTEXT_SCORE)
+    fun routerSelectsOneRegimeMatchedStrategyWithStrongOppositionVeto() {
+        assertEquals(1, MultiStrategyM1Router.MIN_MATCHING_STRATEGIES)
+        assertEquals(76, MultiStrategyM1Router.MIN_SCORE)
+        assertEquals(70, MultiStrategyM1Router.MIN_FINAL_SCORE)
+        assertEquals(62, MultiStrategyM1Router.MIN_M4_CONTEXT_SCORE)
+        assertEquals(88, MultiStrategyM1Router.OPPOSING_VETO_SCORE)
     }
 
     @Test
@@ -148,12 +150,21 @@ class MultiStrategyM1RouterTest {
     }
 
     @Test
-    fun oneStrongIndependentOpposingStrategyBlocksTheSignal() {
+    fun oneVeryStrongIndependentOpposingStrategyBlocksTheSignal() {
         val base = MultiStrategyM1Router.waitDecision("test")
         val loneOpposition = listOf(
-            MultiStrategyM1Router.Candidate("DOWN", 96, "RSI reversal", "test", base, "OSCILLATOR", "RANGE")
+            MultiStrategyM1Router.Candidate("DOWN", 91, "CHoCH", "test", base, "STRUCTURE_SHIFT", "RANGE")
         )
         assertTrue(MultiStrategyM1Router.hasIndependentOpposingConflict(loneOpposition))
+    }
+
+    @Test
+    fun moderateOpposingEvidenceDoesNotVetoAnOtherwiseValidSetup() {
+        val base = MultiStrategyM1Router.waitDecision("test")
+        val opposition = listOf(
+            MultiStrategyM1Router.Candidate("DOWN", 84, "CHoCH", "test", base, "STRUCTURE_SHIFT", "TREND")
+        )
+        assertFalse(MultiStrategyM1Router.hasIndependentOpposingConflict(opposition))
     }
 
     @Test
@@ -203,8 +214,9 @@ class MultiStrategyM1RouterTest {
     fun strongTrendVersusRangeRegimeDisagreementBlocksAnalysis() {
         val trend = M1AdvancedStrategyMatrix.Regime.TREND
         val range = M1AdvancedStrategyMatrix.Regime.RANGE
-        assertTrue(MultiStrategyM1Router.hasMaterialRegimeConflict(trend, range, 0.80))
-        assertTrue(MultiStrategyM1Router.hasMaterialRegimeConflict(range, trend, 0.75))
+        assertFalse(MultiStrategyM1Router.hasMaterialRegimeConflict(trend, range, 0.80))
+        assertFalse(MultiStrategyM1Router.hasMaterialRegimeConflict(range, trend, 0.75))
+        assertTrue(MultiStrategyM1Router.hasMaterialRegimeConflict(trend, range, 0.86))
         assertFalse(MultiStrategyM1Router.hasMaterialRegimeConflict(trend, range, 0.65))
         assertFalse(MultiStrategyM1Router.hasMaterialRegimeConflict(
             trend, M1AdvancedStrategyMatrix.Regime.TRANSITION, 0.95

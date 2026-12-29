@@ -18,6 +18,15 @@ class CandleTriggerAnalyzerTest {
     }
 
     @Test
+    fun acceptsModerateDirectionalCloseInTrendRegime() {
+        val result = CandleTriggerAnalyzer.evaluate(
+            narrowHistory(), candle(50, 50.00, 50.30, 49.95, 50.20),
+            "UP", M1AdvancedStrategyMatrix.Regime.TREND
+        )
+        assertTrue(result.accepted)
+    }
+
+    @Test
     fun rejectsWeakDoji() {
         val result = CandleTriggerAnalyzer.evaluate(
             narrowHistory(), candle(50, 50.00, 50.20, 49.80, 50.01),

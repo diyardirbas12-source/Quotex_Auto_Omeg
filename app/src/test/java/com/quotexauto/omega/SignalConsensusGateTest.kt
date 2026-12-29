@@ -100,39 +100,39 @@ class SignalConsensusGateTest {
     }
 
     @Test
-    fun liveSelectiveConfigurationRequiresFiveOfSevenReadsAtScore86() {
-        val gate = SignalConsensusGate(windowSize = 7, requiredMatches = 5, minimumScore = 86)
-        repeat(4) { index ->
-            assertNull(gate.observe(decision("UP", 90)))
-        }
-        val confirmed = gate.observe(decision("UP", 90))
+    fun liveAdaptiveConfigurationRequiresThreeOfFiveDirectionalReadsAtScore70() {
+        val gate = SignalConsensusGate(windowSize = 5, requiredMatches = 3, minimumScore = 70)
+        assertNull(gate.observe(decision("UP", 76)))
+        assertNull(gate.observe(decision("UP", 78)))
+        val confirmed = gate.observe(decision("UP", 74))
         assertNotNull(confirmed)
         assertEquals("UP", confirmed?.signal)
     }
 
     @Test
-    fun liveSelectiveConfigurationRejectsFourOfSevenAndSubThresholdScores() {
-        val gate = SignalConsensusGate(windowSize = 7, requiredMatches = 5, minimumScore = 86)
-        repeat(4) { gate.observe(decision("UP", 90)) }
-        repeat(3) { gate.observe(decision("SCAN", 0)) }
-        assertNull(gate.bestAvailable(minimumMatches = 5))
+    fun liveAdaptiveConfigurationRejectsTwoOfFiveAndSubThresholdScores() {
+        val gate = SignalConsensusGate(windowSize = 5, requiredMatches = 3, minimumScore = 70)
+        gate.observe(decision("UP", 76))
+        gate.observe(decision("UP", 78))
+        assertNull(gate.bestAvailable(minimumMatches = 3))
         gate.reset()
-        repeat(7) { gate.observe(decision("UP", 85)) }
-        assertNull(gate.bestAvailable(minimumMatches = 5))
+        repeat(5) { gate.observe(decision("UP", 69)) }
+        assertNull(gate.bestAvailable(minimumMatches = 3))
     }
 
 
     @Test
-    fun requiresStableStrategyIdentityAsWellAsStableDirection() {
-        val gate = SignalConsensusGate(windowSize = 5, requiredMatches = 3, minimumScore = 82)
-        fun vote(name: String) = decision("UP", 90).copy(strategyName = name)
+    fun allowsStrategySelectionToChangeWhenDirectionRemainsStable() {
+        val gate = SignalConsensusGate(windowSize = 5, requiredMatches = 3, minimumScore = 70)
+        fun vote(name: String) = decision("UP", 84).copy(strategyName = name)
 
         assertNull(gate.observe(vote("Alligator")))
         assertNull(gate.observe(vote("Donchian")))
-        assertNull(gate.observe(vote("Alligator")))
-        val confirmed = gate.observe(vote("Alligator"))
+        val confirmed = gate.observe(vote("CHoCH"))
         assertNotNull(confirmed)
-        assertEquals("Alligator", confirmed?.strategyName)
+        assertEquals("UP", confirmed?.signal)
+        assertEquals("CHoCH", confirmed?.strategyName)
+        assertTrue(confirmed!!.reason.contains("يتكيف مع حالة السوق"))
     }
 
     private fun decision(signal: String, score: Int) = IndicatorDecision(
