@@ -987,7 +987,7 @@ object PairLearningRepository {
         for (index in start..targetIndex) {
             val elapsed = history.bars[index].timestampMillis -
                 history.bars[index - 1].timestampMillis
-            if (elapsed < interval * 0.5 || elapsed > interval * 1.5) return false
+            if (!OhlcCsvImporter.matchesExpectedInterval(elapsed, interval)) return false
         }
         return true
     }
