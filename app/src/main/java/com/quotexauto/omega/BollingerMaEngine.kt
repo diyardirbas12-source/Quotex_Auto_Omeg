@@ -1,9 +1,9 @@
 package com.quotexauto.omega
 
+import android.content.Context
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import android.content.Context
 import kotlin.math.sqrt
 import kotlin.math.roundToInt
 
@@ -161,15 +161,11 @@ object BollingerMaEngine {
             )
             "اتجاه هابط" -> trendContinuation(
                 closed, trigger, "DOWN", bands, fastMa, slowMa, atr, maSlopeAtr,
-                activePair, BollingerMaAdaptiveLearner.tuning(
-                    diagnosticContext(diagnosticBase), TREND_SETUP_NAME, activePair
-                )
+                BollingerMaAdaptiveLearner.tuning(context, TREND_SETUP_NAME, activePair)
             )
             "عرضي" -> bandReentry(
-                closed, trigger, bands, atr, activePair,
-                BollingerMaAdaptiveLearner.tuning(
-                    diagnosticContext(diagnosticBase), RANGE_SETUP_NAME, activePair
-                )
+                closed, trigger, bands, atr,
+                BollingerMaAdaptiveLearner.tuning(context, RANGE_SETUP_NAME, activePair)
             )
             else -> null
         }
