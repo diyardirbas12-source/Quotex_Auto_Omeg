@@ -185,58 +185,121 @@ data class PairWalkForwardSummary(
         if (holdoutSamples > 0) predictions * 100.0 / holdoutSamples else null
 }
 
-/** App-private copies of imported files, stored independently for each asset. */
+/** App-private OHLC copies are kept independently for each asset AND timeframe. */
 object OhlcHistoryStore {
     private const val PREFS = "q_lens_imported_history"
     private const val ASSETS = "asset_names"
     private const val LATEST = "latest_asset"
+    private const val LATEST_TIMEFRAME = "latest_timeframe"
 
     private fun safeKey(asset: String): String =
         asset.uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9]+"), "_").trim('_')
 
-    private fun fileName(asset: String): String =
+    private fun canonicalTimeframe(timeframe: String): String {
+        val clean = timeframe.trim().uppercase(Locale.ROOT)
+        require(OhlcCsvImporter.expectedIntervalMillis(clean) != null) {
+            "الإطار الزمني غير مدعوم: " + timeframe
+        }
+        return clean
+    }
+
+    private fun assetTimeframesKey(asset: String): String = "timeframes_" + safeKey(asset)
+    private fun latestTimeframeKey(asset: String): String = "latest_timeframe_" + safeKey(asset)
+
+    private fun fileName(asset: String, timeframe: String): String =
+        "q_lens_ohlc_" + safeKey(asset) + "_" + canonicalTimeframe(timeframe) + ".csv"
+
+    private fun legacyFileName(asset: String): String =
         "q_lens_ohlc_" + safeKey(asset) + ".csv"
 
     fun save(context: Context, rawCsv: String, history: OhlcHistory) {
-        context.openFileOutput(fileName(history.asset), Context.MODE_PRIVATE).bufferedWriter(Charsets.UTF_8).use {
-            it.write(rawCsv)
-        }
+        val timeframe = canonicalTimeframe(history.timeframe)
+        val verified = OhlcCsvImporter.parse(rawCsv, history.asset, timeframe)
+        require(verified.bars.size == history.bars.size &&
+            verified.bars.firstOrNull()?.timestampMillis == history.bars.firstOrNull()?.timestampMillis &&
+            verified.bars.lastOrNull()?.timestampMillis == history.bars.lastOrNull()?.timestampMillis
+        ) { "الملف الخام لا يطابق بيانات OHLC التي جرى التحقق منها." }
+
+        context.openFileOutput(fileName(history.asset, timeframe), Context.MODE_PRIVATE)
+            .bufferedWriter(Charsets.UTF_8).use { it.write(rawCsv) }
+
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val assets = prefs.getStringSet(ASSETS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        val timeframes = prefs.getStringSet(assetTimeframesKey(history.asset), emptySet())
+            ?.toMutableSet() ?: mutableSetOf()
         assets.add(history.asset)
+        timeframes.add(timeframe)
         prefs.edit()
             .putStringSet(ASSETS, assets)
+            .putStringSet(assetTimeframesKey(history.asset), timeframes)
             .putString(LATEST, history.asset)
-            .putInt("count_" + safeKey(history.asset), history.bars.size)
-            .putLong("imported_at_" + safeKey(history.asset), System.currentTimeMillis())
+            .putString(LATEST_TIMEFRAME, timeframe)
+            .putString(latestTimeframeKey(history.asset), timeframe)
+            .putInt("count_" + safeKey(history.asset) + "_" + timeframe, history.bars.size)
+            .putLong("imported_at_" + safeKey(history.asset) + "_" + timeframe, System.currentTimeMillis())
             .apply()
     }
 
     fun load(context: Context): OhlcHistory? {
-        val latest = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(LATEST, null) ?: return null
-        return load(context, latest)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val latest = prefs.getString(LATEST, null) ?: return null
+        val timeframe = prefs.getString(LATEST_TIMEFRAME, null)
+            ?: prefs.getString(latestTimeframeKey(latest), "M1") ?: "M1"
+        return load(context, latest, timeframe)
     }
 
     fun load(context: Context, asset: String): OhlcHistory? {
-        val raw = try {
-            context.openFileInput(fileName(asset)).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } catch (_: Exception) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val timeframe = prefs.getString(latestTimeframeKey(asset), "M1") ?: "M1"
+        return load(context, asset, timeframe)
+    }
+
+    fun load(context: Context, asset: String, timeframe: String): OhlcHistory? {
+        val cleanTimeframe = try {
+            canonicalTimeframe(timeframe)
+        } catch (_: IllegalArgumentException) {
             return null
         }
+        val raw = try {
+            context.openFileInput(fileName(asset, cleanTimeframe)).bufferedReader(Charsets.UTF_8).use {
+                it.readText()
+            }
+        } catch (_: Exception) {
+            // Legacy files had no timeframe metadata. They are treated as M1 only.
+            if (cleanTimeframe != "M1") return null
+            try {
+                context.openFileInput(legacyFileName(asset)).bufferedReader(Charsets.UTF_8).use {
+                    it.readText()
+                }
+            } catch (_: Exception) {
+                return null
+            }
+        }
         return try {
-            OhlcCsvImporter.parse(raw, asset)
+            OhlcCsvImporter.parse(raw, asset, cleanTimeframe)
         } catch (_: Exception) {
             null
         }
     }
+
+    fun timeframes(context: Context, asset: String): List<String> =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getStringSet(assetTimeframesKey(asset), emptySet())
+            ?.mapNotNull { runCatching { canonicalTimeframe(it) }.getOrNull() }
+            ?.sortedBy { OhlcCsvImporter.expectedIntervalMillis(it) }
+            ?: emptyList()
 
     fun assets(context: Context): List<String> =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getStringSet(ASSETS, emptySet())?.toList()?.sorted() ?: emptyList()
 
     fun clear(context: Context) {
-        assets(context).forEach { context.deleteFile(fileName(it)) }
+        assets(context).forEach { asset ->
+            (timeframes(context, asset) + "M1").distinct().forEach { timeframe ->
+                context.deleteFile(fileName(asset, timeframe))
+            }
+            context.deleteFile(legacyFileName(asset))
+        }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
     }
 }
