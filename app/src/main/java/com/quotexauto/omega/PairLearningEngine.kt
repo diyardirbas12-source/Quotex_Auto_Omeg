@@ -1123,7 +1123,7 @@ object PairLearningRepository {
     }
 
     private fun modelKey(pair: String): String =
-        canonicalPair(pair).map { if (it.isLetterOrDigit()) it else '_' }.joinToString("")
+        AssetDataKey.of(canonicalPair(pair))
     private fun canonicalPair(pair: String): String =
         pair.trim().uppercase(Locale.ROOT).replace(Regex("\\s+"), " ")
     private fun encodeArray(values: List<Double>): String =
