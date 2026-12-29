@@ -6,7 +6,9 @@ import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
 import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoField
 import java.util.Locale
 import java.security.MessageDigest
 import kotlin.math.abs
@@ -159,10 +161,14 @@ object OhlcCsvImporter {
         // Some exporters use timezone-less compact calendar stamps
         // (yyyyMMddHHmm or yyyyMMddHHmmss), not Unix epochs. Interpret them as UTC.
         if (value.all { it.isDigit() } && value.length in setOf(12, 14)) {
-            val pattern = if (value.length == 12) "yyyyMMddHHmm" else "yyyyMMddHHmmss"
+            val pattern = if (value.length == 12) "uuuuMMddHHmm" else "uuuuMMddHHmmss"
+            val formatter = DateTimeFormatterBuilder()
+                .appendPattern(pattern)
+                .parseDefaulting(ChronoField.SECOND_OF_MINUTE, 0)
+                .toFormatter(Locale.ROOT)
             try {
                 return LocalDateTime.parse(
-                    value, DateTimeFormatter.ofPattern(pattern)
+                    value, formatter
                 ).toInstant(ZoneOffset.UTC).toEpochMilli()
             } catch (_: DateTimeParseException) {
                 return null
