@@ -1,6 +1,5 @@
 package com.quotexauto.omega
 
-import android.content.Context
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -75,8 +74,7 @@ object BollingerMaEngine {
         visibleClosedCandles: List<VisualCandle>,
         formingCandle: VisualCandle?,
         quotexNowMillis: Long,
-        activePair: String,
-        context: Context,
+        tuningForSetup: (String) -> BollingerMaAdaptiveLearner.Tuning,
         diagnosticBase: IndicatorDecision
     ): IndicatorDecision {
         val count = visibleClosedCandles.size
@@ -157,7 +155,7 @@ object BollingerMaEngine {
         val candidate = when (regime) {
             "اتجاه صاعد" -> trendContinuation(
                 closed, trigger, "UP", bands, fastMa, slowMa, atr, maSlopeAtr,
-                BollingerMaAdaptiveLearner.tuning(context, TREND_SETUP_NAME, activePair)
+                tuningForSetup(TREND_SETUP_NAME)
             )
             "اتجاه هابط" -> trendContinuation(
                 closed, trigger, "DOWN", bands, fastMa, slowMa, atr, maSlopeAtr,
@@ -165,7 +163,7 @@ object BollingerMaEngine {
             )
             "عرضي" -> bandReentry(
                 closed, trigger, bands, atr,
-                BollingerMaAdaptiveLearner.tuning(context, RANGE_SETUP_NAME, activePair)
+                tuningForSetup(RANGE_SETUP_NAME)
             )
             else -> null
         }
