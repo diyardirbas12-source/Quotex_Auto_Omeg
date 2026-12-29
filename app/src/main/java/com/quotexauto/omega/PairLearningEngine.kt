@@ -717,7 +717,7 @@ object PairLearningRepository {
     @Synchronized
     fun importHistory(context: Context, history: OhlcHistory): PairModelTrainingReport {
         archiveHistory(context.applicationContext, history, "CSV_IMPORT")
-        if (!canTrainImportedHistory(history.timeframe)) {
+        if (!PairLearningEngine.canTrainImportedHistory(history.timeframe)) {
             return PairModelTrainingReport(
                 pair = history.asset,
                 trainingSamples = 0,
