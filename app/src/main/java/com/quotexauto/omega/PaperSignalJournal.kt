@@ -35,6 +35,23 @@ object PaperOutcomeEvaluator {
         return if (won) "WIN" else "LOSS"
     }
 
+    fun evaluateTargetCandle(direction: String, candle: VisualCandle): String {
+        if (direction !in setOf("UP", "DOWN") ||
+            !candle.open.isFinite() || !candle.close.isFinite() ||
+            !candle.high.isFinite() || !candle.low.isFinite() ||
+            candle.high <= candle.low ||
+            candle.high < maxOf(candle.open, candle.close) ||
+            candle.low > minOf(candle.open, candle.close)
+        ) return "INVALID"
+        val body = candle.close - candle.open
+        val range = candle.high - candle.low
+        // OHLC is read from one screenshot, so opening and closing values share
+        // the same chart scale even when the platform auto-rescales between frames.
+        if (abs(body) <= range * 0.03) return "DRAW"
+        val won = if (direction == "UP") body > 0.0 else body < 0.0
+        return if (won) "WIN" else "LOSS"
+    }
+
     fun isMature(nowMillis: Long, expiryMillis: Long): Boolean =
         expiryMillis > 0L && nowMillis >= expiryMillis
 
@@ -222,16 +239,19 @@ object PaperSignalJournal {
                     val exactTargetCandleObserved = PaperOutcomeEvaluator.isTargetCandleObserved(
                         expectedTargetTrackId, latestClosedTrackId
                     )
-                    if (withinTargetCandleGrace && exactTargetCandleObserved) {
-                        val outcome = PaperOutcomeEvaluator.evaluate(
-                            record.direction, record.entry, latestValue
+                    val targetCandle = if (withinTargetCandleGrace && exactTargetCandleObserved) {
+                        closedCandles.lastOrNull { it.trackId == expectedTargetTrackId }
+                    } else null
+                    if (withinTargetCandleGrace && targetCandle != null) {
+                        val outcome = PaperOutcomeEvaluator.evaluateTargetCandle(
+                            record.direction, targetCandle
                         )
                         val values = ContentValues().apply {
                             put("status", if (outcome == "INVALID") "STALE" else "RESOLVED")
                             if (outcome == "INVALID") putNull("outcome")
                             else put("outcome", outcome)
                             if (outcome != "INVALID") {
-                                put("exit_value", latestValue)
+                                put("exit_value", targetCandle.close)
                                 put("resolved_at", displayNow)
                             }
                         }
