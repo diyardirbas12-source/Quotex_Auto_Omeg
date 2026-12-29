@@ -46,6 +46,7 @@ object OhlcCsvImporter {
             "M1" -> 60_000L
             "M2" -> 120_000L
             "M3" -> 180_000L
+            "M4" -> 240_000L
             "M5" -> 300_000L
             "M10" -> 600_000L
             "M15" -> 900_000L
@@ -65,6 +66,9 @@ object OhlcCsvImporter {
         val cleanAsset = asset.trim().uppercase(Locale.ROOT)
             .replace(Regex("\\s+"), " ")
         require(cleanAsset.length in 3..24) { "اسم الزوج غير صالح." }
+        require(expectedIntervalMillis(timeframe) != null) {
+            "الإطار الزمني غير مدعوم: " + timeframe
+        }
 
         val lines = rawCsv.lineSequence()
             .map { it.trim().removePrefix("\uFEFF") }
@@ -215,10 +219,9 @@ object OhlcHistoryStore {
     fun save(context: Context, rawCsv: String, history: OhlcHistory) {
         val timeframe = canonicalTimeframe(history.timeframe)
         val verified = OhlcCsvImporter.parse(rawCsv, history.asset, timeframe)
-        require(verified.bars.size == history.bars.size &&
-            verified.bars.firstOrNull()?.timestampMillis == history.bars.firstOrNull()?.timestampMillis &&
-            verified.bars.lastOrNull()?.timestampMillis == history.bars.lastOrNull()?.timestampMillis
-        ) { "الملف الخام لا يطابق بيانات OHLC التي جرى التحقق منها." }
+        require(verified.asset == history.asset.trim().uppercase(Locale.ROOT) &&
+            verified.timeframe == timeframe && verified.bars == history.bars
+        ) { "الملف الخام لا يطابق بيانات OHLC التي جرى التحقق منها بالكامل." }
 
         context.openFileOutput(fileName(history.asset, timeframe), Context.MODE_PRIVATE)
             .bufferedWriter(Charsets.UTF_8).use { it.write(rawCsv) }
