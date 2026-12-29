@@ -94,6 +94,14 @@ object MultiStrategyM1Router {
             )
         }
 
+        if (!hasConsistentFormingCandleSpacing(closed, formingCandle)) {
+            return waitDecision(
+                "تم رفض الشمعة الجارية: موقعها الأفقي لا يتصل بإيقاع الشموع المغلقة؛ قد تكون شمعة مفقودة أو قراءة الرسم غير مستقرة.",
+                count,
+                "تسلسل الشموع غير متصل"
+            )
+        }
+
         val screenHistory = mapClosedBarsToQuotexMinutes(closed, quotexNowMillis)
             ?: return waitDecision(
                 "تعذّرت محاذاة شموع M1 مع ساعة Quotex UTC أو كُشفت فجوة في مواقع الشموع؛ لا يتم اختراع طوابع زمنية لشموع مفقودة.",
@@ -599,6 +607,19 @@ object MultiStrategyM1Router {
         return gaps.all { gap ->
             gap >= typical * 0.35 && gap <= typical * 1.65
         }
+    }
+
+    internal fun hasConsistentFormingCandleSpacing(
+        closed: List<VisualCandle>,
+        forming: VisualCandle
+    ): Boolean {
+        if (closed.size < 4 || !valid(forming)) return false
+        val gaps = closed.zipWithNext { a, b -> b.x - a.x }
+        if (gaps.any { it <= 0 }) return false
+        val typical = gaps.sorted()[gaps.size / 2].toDouble()
+        val formingGap = forming.x - closed.last().x
+        if (!typical.isFinite() || typical <= 0.0 || formingGap <= 0) return false
+        return formingGap >= typical * 0.35 && formingGap <= typical * 1.65
     }
 
     /**
