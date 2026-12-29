@@ -8,9 +8,9 @@ import org.junit.Test
 
 class PaperSignalJournalStrategyFilterTest {
     @Test
-    fun onlyTheTwoBbmaMarketModesAreIncludedInOutcomeTracking() {
-        assertTrue(PaperSignalJournal.isTrackedStrategy(BollingerMaEngine.TREND_SETUP_NAME))
-        assertTrue(PaperSignalJournal.isTrackedStrategy(BollingerMaEngine.RANGE_SETUP_NAME))
+    fun onlyTheTwoStandaloneMarketEnginesAreIncludedInOutcomeTracking() {
+        assertTrue(PaperSignalJournal.isTrackedStrategy(MovingAverageOnlyStrategy.NAME))
+        assertTrue(PaperSignalJournal.isTrackedStrategy(BollingerBandsOnlyStrategy.NAME))
     }
 
     @Test
