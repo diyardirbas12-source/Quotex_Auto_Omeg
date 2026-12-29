@@ -68,7 +68,7 @@ No volume-dependent strategy is represented as volume-confirmed because the visi
 - Asset-specific file, model and statistics keys include a stable SHA-256 identity suffix to prevent different symbols that sanitize to the same readable text from sharing storage.
 - Timestamp continuity uses a narrow tolerance (the greater of 2 seconds or 1% of the timeframe). Walk-forward and training samples are excluded if any gap falls inside their 180-candle lookback.
 - Re-imported M1 samples are deduplicated by asset and candle timestamp; the imported CSV sample replaces a live sample for the same candle.
-- Imported ML training is restricted to M1, matching the live model input. Legacy CSV/live training rows and models without the current M1 data-contract marker are excluded; only eligible M1 CSV and newly versioned M1 live samples can train a model.
+- Imported supervised-model training is restricted to M1. Legacy mixed-source rows and models without the current M1 data-contract marker are excluded. The current live router does not load the approved CSV model into its decision path; the CSV model report is a separate training/validation result and must not be interpreted as a live signal vote.
 - Paper outcomes with non-finite prices, invalid directions, stale target candles or unverified market metadata are not recorded as wins/losses.
 
 ## Timing, data and limitations
