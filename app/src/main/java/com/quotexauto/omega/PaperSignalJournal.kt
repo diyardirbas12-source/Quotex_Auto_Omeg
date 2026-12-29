@@ -37,6 +37,10 @@ object PaperOutcomeEvaluator {
 
     fun isMature(nowMillis: Long, expiryMillis: Long): Boolean =
         expiryMillis > 0L && nowMillis >= expiryMillis
+
+    /** A changed screenshot signature is insufficient; resolve only the exact target candle. */
+    fun isTargetCandleObserved(expectedTrackId: Long, latestClosedTrackId: Long): Boolean =
+        expectedTrackId > 0L && latestClosedTrackId == expectedTrackId
 }
 
 /**
@@ -47,7 +51,7 @@ object PaperOutcomeEvaluator {
  */
 object PaperSignalJournal {
     private const val DB_NAME = "q_lens_paper_journal.db"
-    private const val DB_VERSION = 5
+    private const val DB_VERSION = 6
     private const val TABLE = "paper_signals"
     private const val SETTINGS = "q_lens_journal_settings"
     private const val ACTIVE_STRATEGY_NAME = M1AlligatorStrategy.STRATEGY_NAME
@@ -112,6 +116,7 @@ object PaperSignalJournal {
         val direction: String,
         val entry: Double,
         val entryKey: String,
+        val targetTrackId: Long,
         val expiresAt: Long,
         val trend: Double,
         val momentum: Double,
@@ -134,7 +139,8 @@ object PaperSignalJournal {
         entryValue: Double? = null,
         expiresAt: Long = now + 60_000L,
         displayNow: Long = System.currentTimeMillis(),
-        closedCandles: List<VisualCandle> = emptyList()
+        closedCandles: List<VisualCandle> = emptyList(),
+        targetTrackId: Long = 0L
     ) {
         if (closedCloses.size < 2 || closedCloses.any { !it.isFinite() }) return
         val selectedPair = activePair(context.applicationContext)
@@ -148,7 +154,7 @@ object PaperSignalJournal {
         db.beginTransaction()
         try {
             val pending = db.rawQuery(
-                "SELECT id, direction, entry_value, entry_key, expires_at, " +
+                "SELECT id, direction, entry_value, entry_key, target_track_id, expires_at, " +
                     "trend_feature, momentum_feature, price_feature, secondary_feature, " +
                     "pair, ml_features, ml_probability_up, strategy_name FROM $TABLE " +
                     "WHERE status='PENDING' AND pair=? AND $TRACKED_STRATEGY_FILTER",
@@ -163,15 +169,16 @@ object PaperSignalJournal {
                             direction = it.getString(1),
                             entry = it.getDouble(2),
                             entryKey = it.getString(3) ?: "",
-                            expiresAt = it.getLong(4),
-                            trend = it.getDouble(5),
-                            momentum = it.getDouble(6),
-                            priceAction = it.getDouble(7),
-                            secondary = it.getDouble(8),
-                            pair = it.getString(9) ?: selectedPair,
-                            mlFeatures = it.getString(10) ?: "",
-                            mlProbabilityUp = it.getDouble(11),
-                            strategy = it.getString(12) ?: ACTIVE_STRATEGY_NAME
+                            targetTrackId = it.getLong(4),
+                            expiresAt = it.getLong(5),
+                            trend = it.getDouble(6),
+                            momentum = it.getDouble(7),
+                            priceAction = it.getDouble(8),
+                            secondary = it.getDouble(9),
+                            pair = it.getString(10) ?: selectedPair,
+                            mlFeatures = it.getString(11) ?: "",
+                            mlProbabilityUp = it.getDouble(12),
+                            strategy = it.getString(13) ?: ACTIVE_STRATEGY_NAME
                         )
                     )
                 }
@@ -182,7 +189,11 @@ object PaperSignalJournal {
                 // after expiry for its newly closed candle to appear in the image.
                 if (PaperOutcomeEvaluator.isMature(now, record.expiresAt)) {
                     val withinTargetCandleGrace = now - record.expiresAt < 60_000L
-                    if (withinTargetCandleGrace && record.entryKey != key) {
+                    val latestClosedTrackId = closedCandles.lastOrNull()?.trackId ?: 0L
+                    val exactTargetCandleObserved = PaperOutcomeEvaluator.isTargetCandleObserved(
+                        record.targetTrackId, latestClosedTrackId
+                    )
+                    if (withinTargetCandleGrace && exactTargetCandleObserved) {
                         val outcome = PaperOutcomeEvaluator.evaluate(
                             record.direction, record.entry, latestValue
                         )
@@ -210,7 +221,7 @@ object PaperSignalJournal {
                 }
             }
 
-            if (recordNewSignal && safeEntryValue != null &&
+            if (recordNewSignal && safeEntryValue != null && targetTrackId > 0L &&
                 isTrackedStrategy(decision.strategyName) &&
                 (decision.signal == "UP" || decision.signal == "DOWN")) {
                 val target = if (targetIntervalId == Long.MIN_VALUE) now / 60_000L else targetIntervalId
@@ -219,6 +230,7 @@ object PaperSignalJournal {
                     put("source_key", signalKey)
                     put("pair", selectedPair)
                     put("entry_key", key)
+                    put("target_track_id", targetTrackId)
                     put("target_interval", target)
                     put("expires_at", expiresAt)
                     put("created_at", displayNow)
@@ -444,6 +456,7 @@ object PaperSignalJournal {
                     "source_key TEXT NOT NULL UNIQUE," +
                     "pair TEXT NOT NULL DEFAULT 'غير محدد'," +
                     "entry_key TEXT NOT NULL," +
+                    "target_track_id INTEGER NOT NULL DEFAULT 0," +
                     "target_interval INTEGER NOT NULL," +
                     "expires_at INTEGER NOT NULL," +
                     "created_at INTEGER NOT NULL," +
@@ -493,6 +506,12 @@ object PaperSignalJournal {
                 db.execSQL("ALTER TABLE $TABLE ADD COLUMN ml_features TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE $TABLE ADD COLUMN ml_probability_up REAL NOT NULL DEFAULT -1")
                 db.execSQL("CREATE INDEX IF NOT EXISTS idx_paper_pair_status ON $TABLE(pair,status)")
+            }
+            if (oldVersion < 6) {
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN target_track_id INTEGER NOT NULL DEFAULT 0")
+                // Earlier pending rows were keyed only by a changing screenshot signature.
+                // They cannot prove which M1 candle is the target, so exclude them safely.
+                db.execSQL("UPDATE $TABLE SET status='STALE', outcome=NULL WHERE status='PENDING'")
             }
         }
     }
