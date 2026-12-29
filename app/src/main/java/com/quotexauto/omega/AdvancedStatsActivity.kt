@@ -234,8 +234,8 @@ class AdvancedStatsActivity : ComponentActivity() {
                             MetricRow("الزوج النشط", journal.activePair)
                             MetricRow("إطار الرسم", detectedTimeframe)
                             MetricRow("شموع الشاشة المحفوظة تقديرياً M1", screenArchivedBars.toString())
-                            MetricRow("شموع CSV المستوردة", csvArchivedBars.toString())
-                            MetricRow("الإجمالي المؤرشف لهذا الزوج", archivedBars.toString())
+                            MetricRow("شموع CSV المستوردة " + displayedImportedTimeframe, csvArchivedBars.toString())
+                            MetricRow("إجمالي الزوج والإطار المؤرشف", archivedBars.toString())
                             Text(
                                 "تُحفظ أحدث شمعة مغلقة من الرسم مرة واحدة لكل دقيقة بقيم هندسية نسبية وطابع زمني تقديري من ساعة Android. لا تُعتبر أسعار وسيط ولا تُخلط مع CSV.",
                                 color = Color(0xFFFFC56B), fontSize = 10.sp
