@@ -207,7 +207,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                             )
                         }
 
-                        StatsCard("PAIR WALK-FORWARD HISTORY • نتائج كل زوج") {
+                        StatsCard("PAIR/TIMEFRAME WALK-FORWARD • النتائج حسب الزوج والإطار") {
                             if (pairWalkForward.isEmpty()) {
                                 Text("لم تُسجل اختبارات OHLC مستقلة حسب الزوج بعد.", color = Color.LightGray, fontSize = 12.sp)
                             } else {
@@ -215,17 +215,18 @@ class AdvancedStatsActivity : ComponentActivity() {
                                     val rate = row.accuracyPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—"
                                     val cover = row.coveragePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—"
                                     Text(
-                                        row.asset + " · " + row.historyCandles + " شمعة · " +
+                                        row.asset + " · " + row.timeframe + " · " +
+                                            row.historyCandles + " شمعة · " +
                                             row.folds + " طيات · نجاح " + row.wins + " / خطأ " + row.losses +
                                             " · فجوات مستبعدة " + row.excludedDataGaps,
                                         color = Color.White,
                                         fontSize = 11.sp
                                     )
-                                    MetricRow("دقة " + row.asset, rate)
-                                    MetricRow("تغطية " + row.asset, cover)
+                                    MetricRow("دقة " + row.asset + " " + row.timeframe, rate)
+                                    MetricRow("تغطية " + row.asset + " " + row.timeframe, cover)
                                 }
                             }
-                            Text("كل صف يمثل ملف OHLC مستورداً لزوج محدد. لا تُخلط نتائج زوج مع زوج آخر، ولا تُحسب النتائج غير المختبرة على أنها نجاح.", color = Color.LightGray, fontSize = 10.sp)
+                            Text("كل صف يمثل ملف OHLC مستورداً لزوج وإطار محددين. لا تُخلط نتائج M1 مع M5 أو نتائج زوج مع زوج آخر، ولا تُحسب النتائج غير المختبرة على أنها نجاح.", color = Color.LightGray, fontSize = 10.sp)
                         }
 
                         StatsCard("LIVE MARKET CONTEXT • حالة السوق الحالية") {
