@@ -1,4 +1,4 @@
-# Q-LENS 18.3.0 — M4 Context + M1 Data Integrity
+# Q-LENS 18.3.1 — M4 Context + M1 Data Integrity
 
 Android visual-chart analyzer for the currently selected Quotex chart. It reads visible candle OHLC through Android MediaProjection and chart-image processing. It does not place orders and does not claim access to official broker OHLC or settlement data.
 
@@ -69,7 +69,10 @@ No volume-dependent strategy is represented as volume-confirmed because the visi
 - Timestamp continuity uses a narrow tolerance (the greater of 2 seconds or 1% of the timeframe). Walk-forward and training samples are excluded if any gap falls inside their 180-candle lookback.
 - Re-imported M1 samples are deduplicated by asset and candle timestamp; the imported CSV sample replaces a live sample for the same candle.
 - Imported supervised-model training is restricted to M1. Legacy mixed-source rows and models without the current M1 data-contract marker are excluded. The current live router does not load the approved CSV model into its decision path; the CSV model report is a separate training/validation result and must not be interpreted as a live signal vote.
-- Paper outcomes with non-finite prices, invalid directions, stale target candles or unverified market metadata are not recorded as wins/losses.
+- Paper outcomes are bound first to the pre-entry candle, then to a distinct forming-candle track observed inside the exact target M1 minute. A missing or ambiguous target identity is marked stale rather than scored.
+- Target-candle outcomes compare that candle's own open and close from the same captured frame, reducing false results caused by chart autoscaling between screenshots. These remain visual paper estimates, not broker settlement.
+- Pending rows from older journal versions that cannot prove the correct target candle are invalidated during migration.
+- Paper outcomes with non-finite or geometrically invalid OHLC, invalid directions, stale target candles or unverified market metadata are not recorded as wins/losses.
 
 ## Timing, data and limitations
 
@@ -80,7 +83,7 @@ No volume-dependent strategy is represented as volume-confirmed because the visi
 
 ## Build
 
-Version: `18.3.0` (versionCode 41)  
+Version: `18.3.1` (versionCode 42)  
 Package: `com.quotexauto.vision`
 
 GitHub Actions builds the debug APK and runs unit tests for every push to this branch.
