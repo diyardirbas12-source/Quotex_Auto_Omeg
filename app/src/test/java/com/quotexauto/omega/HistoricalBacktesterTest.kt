@@ -54,6 +54,23 @@ class HistoricalBacktesterTest {
         assertEquals(before.strategyName, after.strategyName)
     }
 
+    @Test
+    fun importedBacktestPreservesTheOriginalTimeframe() {
+        val bars = (0 until 60).map { index ->
+            val close = 1.10 + index * 0.0001
+            OhlcBar(
+                timestampMillis = 1_700_000_000_000L + index * 300_000L,
+                open = close - 0.00005,
+                high = close + 0.00008,
+                low = close - 0.00009,
+                close = close
+            )
+        }
+        val result = HistoricalBacktester.evaluateImported(OhlcHistory("EUR/USD", "M5", bars))
+        assertEquals("M5", result.timeframe)
+        assertEquals("EUR/USD", result.asset)
+    }
+
     private fun series(size: Int): List<VisualCandle> =
         (0 until size).map { index ->
             val close = 80.0 + index * 0.16 + sin(index * 0.7) * 0.25
