@@ -843,6 +843,10 @@ class ScreenAnalyzerService : Service() {
                     val hadConfirmedIdentity = pairConfirmedForSession || timeframeConfirmedForSession
                     pairConfirmedForSession = false
                     timeframeConfirmedForSession = false
+                    pairCandidate = ""
+                    pairCandidateHits = 0
+                    timeframeCandidate = ""
+                    timeframeCandidateHits = 0
                     if (hadConfirmedIdentity) {
                         workerHandler?.post {
                             resetPredictionForMarketChange(
@@ -867,9 +871,22 @@ class ScreenAnalyzerService : Service() {
                 if (!captured.isRecycled) captured.recycle()
             }
             metadataScanInFlight = false
+            val hadConfirmedIdentity = pairConfirmedForSession || timeframeConfirmedForSession
+            pairConfirmedForSession = false
+            timeframeConfirmedForSession = false
+            pairCandidate = ""
+            pairCandidateHits = 0
+            timeframeCandidate = ""
+            timeframeCandidateHits = 0
+            if (hadConfirmedIdentity) {
+                resetPredictionForMarketChange(
+                    "تعذر بدء OCR للتحقق من الزوج والإطار؛ تم إيقاف الإشارات حتى قراءتين جديدتين."
+                )
+            }
             MarketScreenMetadataStore.setStatus(
                 this,
-                "تعذر بدء التعرف النصي: " + (error.message ?: "خطأ OCR")
+                "تعذر بدء التعرف النصي: " + (error.message ?: "خطأ OCR") +
+                    "؛ أُوقفت الإشارات حتى إعادة التحقق."
             )
         }
     }
