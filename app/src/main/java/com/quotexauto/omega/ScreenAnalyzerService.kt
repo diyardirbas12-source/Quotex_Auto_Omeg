@@ -463,7 +463,6 @@ class ScreenAnalyzerService : Service() {
                         IndependentMarketStrategyRouter.evaluate(
                             visibleClosedCandles = visionResult.closedCandles,
                             formingCandle = liveFormingCandle,
-                            quotexNowMillis = syncedQuotexNow,
                             tuningForSetup = { setup ->
                                 BollingerMaAdaptiveLearner.tuning(
                                     this@ScreenAnalyzerService, setup, activePair
