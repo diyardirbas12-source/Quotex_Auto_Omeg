@@ -108,8 +108,8 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 19.0.0  |  TWO PRICE-ACTION SETUPS", color = accent, fontSize = 23.sp)
-                        Text("M1 ENTRY • M4 CONTEXT • 40 CLOSED CANDLES • 2/3 STABILITY CHECK", color = Color.LightGray, fontSize = 10.sp)
+                        Text("Q-LENS 20.0.0  |  BOLLINGER + MOVING AVERAGE", color = accent, fontSize = 23.sp)
+                        Text("M1 ENTRY • BB(20,2σ) • EMA20/EMA40 • 40 CLOSED CANDLES", color = Color.LightGray, fontSize = 10.sp)
                         Text("إعدادان فقط: استمرار الاتجاه بعد تصحيح، أو انعكاس بعد اختراق كاذب مؤكد. لا توجد مؤشرات تصويت إضافية أو أوزان تعلم آلي في قرار الدخول.", color = Color.LightGray, fontSize = 10.sp)
                         Text("يتبع الأصل المفتوح حالياً على مخطط Quotex؛ غيّر الأصل من المنصة لتطبيق الاستراتيجية نفسها عليه.", color = Color.LightGray, fontSize = 10.sp)
 
@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("TWO-SETUP M1 ENGINE", color = accent, fontSize = 11.sp)
+                                Text("BB + MA M1 ENGINE", color = accent, fontSize = 11.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text(snapshot.signal, color = signalColor, fontSize = 34.sp)
                                     Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 26.sp)
@@ -132,8 +132,8 @@ class MainActivity : ComponentActivity() {
                                     color = Color.LightGray,
                                     fontSize = 12.sp
                                 )
-                                Text("حالة السوق: " + snapshot.marketRegime + " | ATR ratio: " + snapshot.volatilityRatio, color = Color.White, fontSize = 12.sp)
-                                Text("الإعداد 1: Trend Pullback Continuation — اتجاه M4 واضح، ترتيب EMA9/21/34، تصحيح إلى EMA21، ثم استئناف M1.\nالإعداد 2: False Breakout Reversal — تجاوز قمة/قاع آخر 20 شمعة ثم إغلاق داخل النطاق وظل رفض، وتأكيد الشمعة التالية.", color = Color.White, fontSize = 11.sp)
+                                Text("حالة السوق: " + snapshot.marketRegime + " | عرض BB/ATR: " + snapshot.volatilityRatio, color = Color.White, fontSize = 12.sp)
+                                Text("وضع الاتجاه: توافق EMA20/EMA40 وميل المتوسط، ثم تصحيح إلى EMA20 واستئناف مؤكد. وضع النطاق: رفض الحد الخارجي لـ Bollinger والعودة داخله مع تأكيد باتجاه الخط الأوسط.", color = Color.White, fontSize = 11.sp)
                                 Text("محرك القرار: " + snapshot.strategyConsensus, color = Color.LightGray, fontSize = 10.sp)
                                 Text(snapshot.reason, color = Color.White, fontSize = 12.sp)
                                 Text(snapshot.status, color = Color(0xFFB8C6D8), fontSize = 11.sp)
@@ -145,8 +145,8 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("M4 MARKET CONTEXT + TWO M1 SETUPS", color = accent, fontSize = 11.sp)
-                                Text("تأكيد نافذة الأربع دقائق: " + snapshot.instantTrend, color = Color.White, fontSize = 14.sp)
+                                Text("M1 MARKET STATE + BB/MA", color = accent, fontSize = 11.sp)
+                                Text("تأكيد حركة M1: " + snapshot.instantTrend, color = Color.White, fontSize = 14.sp)
                                 Text("نظام السوق المختار: " + snapshot.overallTrend, color = Color.White, fontSize = 14.sp)
                                 Text(snapshot.ema, color = Color.LightGray, fontSize = 12.sp)
                             }
@@ -157,11 +157,11 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("ONLY TWO ACTIVE SETUPS", color = accent, fontSize = 11.sp)
-                                Text("1. Trend Pullback Continuation", color = Color.White, fontSize = 14.sp)
-                                Text("يعمل في سوق M4 الاتجاهي فقط. يشترط ترتيب EMA9/21/34، ميل EMA21، حركة اتجاهية سابقة، تصحيح إلى منطقة EMA21، ثم شمعة M1 تستأنف الاتجاه.", color = Color.LightGray, fontSize = 11.sp)
-                                Text("2. False Breakout Reversal", color = Color.White, fontSize = 14.sp)
-                                Text("يعمل عند النطاق أو الانتقال، أو عندما يتوافق الانعكاس مع اتجاه M4. يشترط تجاوز مستوى آخر 20 شمعة، إغلاقًا عائدًا داخل النطاق، ظل رفض، ثم تأكيد الشمعة التالية.", color = Color.LightGray, fontSize = 11.sp)
+                                Text("ONE BB/MA STRATEGY", color = accent, fontSize = 11.sp)
+                                Text("1. Trend mode — EMA20/EMA40", color = Color.White, fontSize = 14.sp)
+                                Text("يعمل عند وضوح اتجاه المتوسطين. ينتظر التصحيح إلى EMA20 ثم شمعة M1 تستأنف الاتجاه، مع منع الدخول بعد امتداد سعري مفرط.", color = Color.LightGray, fontSize = 11.sp)
+                                Text("2. Range mode — Bollinger Re-entry", color = Color.White, fontSize = 14.sp)
+                                Text("يعمل في السوق العرضي فقط. ينتظر رفض الحد العلوي أو السفلي لـ Bollinger ثم تأكيد العودة باتجاه الخط الأوسط.", color = Color.LightGray, fontSize = 11.sp)
                                 Text("إذا لم تكتمل الشروط فلا تظهر إشارة. درجة الجودة ليست احتمال ربح.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                             }
                         }
@@ -233,10 +233,10 @@ class MainActivity : ComponentActivity() {
                                 Text("المحسومة: " + paper.resolved + " | نجاح: " + paper.wins + " | خسارة: " + paper.losses + " | تعادل: " + paper.draws, color = Color.LightGray, fontSize = 12.sp)
                                 Text("نسبة النجاح بين الصفقات المحسومة غير المتعادلة: " + winRate, color = Color.White, fontSize = 13.sp)
                                 Text(
-                                    "التعلم الآلي متوقف؛ لا تُعدّل شروط الإعدادين تلقائيًا. تُسجل النتائج الورقية للمراجعة فقط.",
+                                    "التعلم الآلي متوقف؛ لا تُعدّل شروط BB/MA تلقائيًا. تُسجل النتائج الورقية للمراجعة فقط.",
                                     color = accent, fontSize = 12.sp
                                 )
-                                Text("يسجل هذا القسم نتائج الإعدادين الجديدين فقط. لا تُستخدم سجلات الإصدارات السابقة لتعديل شروط الاستراتيجيتين.", color = accent, fontSize = 11.sp)
+                                Text("يسجل هذا القسم نتائج BB/MA الجديدين فقط. لا تُستخدم سجلات الإصدارات السابقة لتعديل شروط الاستراتيجيتين.", color = accent, fontSize = 11.sp)
                                 if (paper.strategyRows.isEmpty()) {
                                     Text("لا توجد نتائج ورقية محسومة كافية للاستراتيجية الحالية بعد.", color = Color.LightGray, fontSize = 11.sp)
                                 } else {
@@ -253,7 +253,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 Text(
-                                    "اختبار ورقي محلي: تُحدّث أوزان الاستراتيجية المختارة بعد انتهاء الدقيقة وحسم النتيجة من الرسم. هذا ليس تسوية Quotex رسمية؛ تغيّر مقياس الرسم قد يؤثر على النتيجة. لا ينفذ التطبيق صفقات.",
+                                    "معايرة ورقية محلية فقط: تعتمد على الشمعة المستهدفة المرئية ولا تمثل سجلاً رسمياً للوسيط. لا ينفذ التطبيق صفقات ولا يضمن النتائج.",
                                     color = Color(0xFFFFC56B),
                                     fontSize = 10.sp
                                 )
