@@ -178,27 +178,34 @@ object PaperSignalJournal {
             }
 
             records.forEach { record ->
-                // The signal is for the NEXT minute. Do not mark the previous
-                // candle as its result; wait for its target interval to expire.
-                if (record.entryKey != key && PaperOutcomeEvaluator.isMature(now, record.expiresAt)) {
-                    // Once the following minute has also closed, the visible last
-                    // candle may no longer be this signal's target candle.
+                // The signal targets the next M1 candle. Allow up to one minute
+                // after expiry for its newly closed candle to appear in the image.
+                if (PaperOutcomeEvaluator.isMature(now, record.expiresAt)) {
                     val withinTargetCandleGrace = now - record.expiresAt < 60_000L
-                    val outcome = if (withinTargetCandleGrace) {
-                        PaperOutcomeEvaluator.evaluate(record.direction, record.entry, latestValue)
-                    } else "INVALID"
-                    val values = ContentValues().apply {
-                        put("status", if (outcome == "INVALID") "STALE" else "RESOLVED")
-                        if (outcome == "INVALID") putNull("outcome")
-                        else put("outcome", outcome)
-                        if (outcome != "INVALID") {
-                            put("exit_value", latestValue)
-                            put("resolved_at", displayNow)
+                    if (withinTargetCandleGrace && record.entryKey != key) {
+                        val outcome = PaperOutcomeEvaluator.evaluate(
+                            record.direction, record.entry, latestValue
+                        )
+                        val values = ContentValues().apply {
+                            put("status", if (outcome == "INVALID") "STALE" else "RESOLVED")
+                            if (outcome == "INVALID") putNull("outcome")
+                            else put("outcome", outcome)
+                            if (outcome != "INVALID") {
+                                put("exit_value", latestValue)
+                                put("resolved_at", displayNow)
+                            }
                         }
-                    }
-                    db.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
-                    if (outcome == "WIN" || outcome == "LOSS") {
-                        maturedForTraining.add(record to outcome)
+                        db.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
+                        if (outcome == "WIN" || outcome == "LOSS") {
+                            maturedForTraining.add(record to outcome)
+                        }
+                    } else if (!withinTargetCandleGrace) {
+                        // Do not leave an unobservable/missing target candle pending forever.
+                        val values = ContentValues().apply {
+                            put("status", "STALE")
+                            putNull("outcome")
+                        }
+                        db.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
                     }
                 }
             }
