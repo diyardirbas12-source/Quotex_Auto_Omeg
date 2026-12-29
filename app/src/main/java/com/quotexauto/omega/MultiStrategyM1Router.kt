@@ -8,16 +8,18 @@ import kotlin.math.roundToInt
 /**
  * Multi-strategy M1 router.
  *
- * A completed M4 trend is aggregated from four consecutive M1 bars and anchored
- * to the synchronized Quotex UTC minute. M4 is a direction/regime filter; M1
- * strategies must independently confirm that direction before an entry is
- * eligible. The visible OHLC source remains chart-image extraction.
+ * M4 is the directional context gate. The market classifier selects only the
+ * strategies suited to the current regime; one qualified strategy may lead an
+ * entry, while genuinely strong opposing evidence can still veto it. OHLC is
+ * extracted from the visible chart image.
  */
 object MultiStrategyM1Router {
     const val REQUIRED_CANDLES = 50
-    const val MIN_SCORE = 82
-    const val MIN_M4_CONTEXT_SCORE = 66
-    const val MIN_MATCHING_STRATEGIES = 2
+    const val MIN_SCORE = 76
+    const val MIN_FINAL_SCORE = 70
+    const val MIN_M4_CONTEXT_SCORE = 62
+    const val MIN_MATCHING_STRATEGIES = 1
+    const val OPPOSING_VETO_SCORE = 88
     const val ACTIVE_STRATEGY_COUNT = 5
     val ACTIVE_STRATEGY_NAMES = listOf(
         "Alligator Trend Continuation",
@@ -270,12 +272,14 @@ object MultiStrategyM1Router {
                         " يؤكد تسلسل الشموع الاتجاه نفسه؛ احتُسبا كاستراتيجية واحدة."
                 )
             }
-            trendContinuationVote != null -> null
-            sequenceVote != null -> sequenceVote.copy(
-                name = "Trend Continuation + Candle Sequence",
-                reason = sequenceVote.reason +
-                    " استُخدم تحليل التسلسل كإصدار الاستمرار الوحيد في هذا النظام؛ لا يحتسب كاستراتيجية ثانية."
-            )
+            trendContinuationVote != null && sequenceVote == null ->
+                trendContinuationVote.copy(name = "Trend Continuation + Candle Sequence")
+            trendContinuationVote == null && sequenceVote != null ->
+                sequenceVote.copy(
+                    name = "Trend Continuation + Candle Sequence",
+                    reason = sequenceVote.reason +
+                        " استُخدم تحليل التسلسل كدليل الاستمرار المتاح في هذا النظام."
+                )
             else -> null
         }
         continuationVote?.let { vote ->
@@ -298,8 +302,8 @@ object MultiStrategyM1Router {
                 continuationVote!!.direction + " " + continuationVote.score + "/100"
             trendContinuationVote != null && sequenceVote != null ->
                 "تعارض بين الاستمرار وتسلسل الشموع"
-            trendContinuationVote != null ->
-                "حُجب: تسلسل الشموع لم يؤكد"
+            trendContinuationVote != null && sequenceVote == null ->
+                "استمرار الاتجاه " + trendContinuationVote.direction + "؛ لا توجد قراءة تسلسل مستقلة"
             sequenceVote != null ->
                 sequenceVote.direction + " " + sequenceVote.score + "/100"
             matrix.regime in setOf(
@@ -386,8 +390,8 @@ object MultiStrategyM1Router {
 
         // Only a completed M1 candle can confirm a failed breakout. The still-forming
         // candle is deliberately excluded from this reversal veto.
-        if (falseBreakout != null &&
-            falseBreakout.score >= 78 &&
+        if (falseBreakoutApplicable && falseBreakout != null &&
+            falseBreakout.score >= OPPOSING_VETO_SCORE &&
             falseBreakout.direction != m4.signal
         ) {
             return waitDecision(
@@ -412,7 +416,7 @@ object MultiStrategyM1Router {
             .map { (_, group) -> group.maxBy { it.score } }
             .sortedByDescending { it.score }
         val opposingGroups = opposingRaw
-            .filter { it.score >= MIN_SCORE && !isCompositeEvidence(it.evidenceGroup) }
+            .filter { it.score >= OPPOSING_VETO_SCORE && !isCompositeEvidence(it.evidenceGroup) }
             .groupBy { canonicalEvidenceFamily(it.evidenceGroup) }
             .mapValues { (_, group) -> group.maxBy { it.score } }
         val opposingMean = opposingGroups.values.map { it.score }.average().let {
@@ -426,16 +430,14 @@ object MultiStrategyM1Router {
                 "تم حجب الصفقة بسبب تعارض حقيقي: عائلة أدلة مستقلة قوية في نظام السوق الحالي تؤيد الاتجاه المعاكس.",
                 count,
                 matrix.regime.label,
-                "M4=" + m4.signal + "؛ مجموعات التأييد=" + aligned.size +
+                "M4=" + m4.signal + "؛ أفضل استراتيجية مؤيدة=" + selected.name +
                     "؛ مجموعات المعارضة القوية=" + opposingGroups.size +
                     "؛ متوسط المعارضة=" + opposingMean.roundToInt() + "/100. | " + fiveStrategyStatus
             )
         }
         if (aligned.size < MIN_MATCHING_STRATEGIES) {
             return waitDecision(
-                "اتجاه M4 هو " + m4.signal + "، لكن عدد استراتيجيات M1 المؤيدة " +
-                    aligned.size + "/" + MIN_MATCHING_STRATEGIES +
-                    ". ينتظر الموجّه تأكيد استراتيجية ثانية مستقلة.",
+                "اتجاه M4 هو " + m4.signal + "، لكن لم تظهر استراتيجية M1 ملائمة تؤيده بدرجة كافية؛ يستمر الانتقاء التلقائي.",
                 count,
                 m4.marketRegime,
                 "M4=" + m4.signal + " بدرجة " + m4.strengthScore +
@@ -449,21 +451,21 @@ object MultiStrategyM1Router {
         val ranked = aligned.sortedByDescending { it.score }
         val selected = ranked.first()
         val meanM1 = aligned.map { it.score }.average()
-        val extraAgreement = ((aligned.size - MIN_MATCHING_STRATEGIES) * 1.5)
-            .coerceIn(0.0, 4.0)
-        val conflictPenalty = when {
-            opposingGroups.size >= 1 -> (2 + opposingGroups.size * 2).coerceAtMost(7)
-            else -> 0
-        }
+        val extraAgreement = ((aligned.size - 1) * 1.5).coerceIn(0.0, 4.0)
+        val conflictPenalty = if (opposingGroups.isNotEmpty()) {
+            (2 + opposingGroups.size * 2).coerceAtMost(6)
+        } else 0
+        // The selected strategy is the primary score. M4 and candle quality
+        // refine it; they do not dilute a valid single-strategy setup excessively.
         val consensusScore = (
-            meanM1 * 0.66 + m4.strengthScore * 0.25 +
-                triggerAssessment.score * 0.09 + extraAgreement - conflictPenalty
+            selected.score * 0.72 + m4.strengthScore * 0.18 +
+                triggerAssessment.score * 0.10 + extraAgreement - conflictPenalty
         ).roundToInt().coerceIn(0, 100)
 
-        if (consensusScore < MIN_SCORE) {
+        if (consensusScore < MIN_FINAL_SCORE) {
             return waitDecision(
-                "توافق M4/M1 بلغ " + consensusScore + "/100، وهو أقل من حد الدخول " +
-                    MIN_SCORE + "/100؛ لن يتم تخفيض العتبة لإجبار إشارة.",
+                "التوافق الفني النهائي بلغ " + consensusScore + "/100، وهو أقل من حد النشر " +
+                    MIN_FINAL_SCORE + "/100؛ يستمر الانتقاء دون فرض إشارة.",
                 count,
                 m4.marketRegime,
                 "الأفضل: " + selected.name + "؛ المؤيدة=" + aligned.size +
@@ -496,7 +498,7 @@ object MultiStrategyM1Router {
                 ". شمعة التأكيد: " + triggerAssessment.pattern +
                 " بجودة " + triggerAssessment.score + "/100. عدد الاستراتيجيات الفعالة=" +
                 ACTIVE_STRATEGY_COUNT +
-                "؛ تعارض أي عائلة مستقلة قوية يوقف الإشارة. " +
+                "؛ دليل معاكس قوي جدًا يوقف الإشارة. " +
                 "الدرجة النهائية " + consensusScore +
                 "/100 توافق فني وليست احتمال ربح أو ضماناً.",
             falseBreakout = falseBreakout?.label,
@@ -613,7 +615,7 @@ object MultiStrategyM1Router {
     ): Boolean {
         if (contextRegime == null) return false
         if (contextRegime == M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY) return true
-        if (!contextStrength.isFinite() || contextStrength < 0.72) return false
+        if (!contextStrength.isFinite() || contextStrength < 0.84) return false
         if (matrixRegime == contextRegime ||
             matrixRegime == M1AdvancedStrategyMatrix.Regime.TRANSITION ||
             contextRegime == M1AdvancedStrategyMatrix.Regime.TRANSITION
@@ -641,7 +643,7 @@ object MultiStrategyM1Router {
 
     internal fun hasIndependentOpposingConflict(candidates: List<Candidate>): Boolean {
         val independent = candidates
-            .filter { it.score >= MIN_SCORE && !isCompositeEvidence(it.evidenceGroup) }
+            .filter { it.score >= OPPOSING_VETO_SCORE && !isCompositeEvidence(it.evidenceGroup) }
             .groupBy { canonicalEvidenceFamily(it.evidenceGroup) }
             .map { (_, group) -> group.maxBy { it.score }.score }
         // Any strong independent opposing evidence family blocks the setup.
