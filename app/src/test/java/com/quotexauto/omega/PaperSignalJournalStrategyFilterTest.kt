@@ -60,6 +60,7 @@ class PaperSignalJournalStrategyFilterTest {
             PaperOutcomeEvaluator.targetTrackForInterval(
                 expectedIntervalId = targetInterval,
                 observedIntervalId = targetInterval - 1L,
+                sourceTrackId = 50L,
                 formingTrackId = 51L
             )
         )
@@ -68,6 +69,7 @@ class PaperSignalJournalStrategyFilterTest {
             PaperOutcomeEvaluator.targetTrackForInterval(
                 expectedIntervalId = targetInterval,
                 observedIntervalId = targetInterval,
+                sourceTrackId = 50L,
                 formingTrackId = 52L
             )
         )
@@ -76,6 +78,7 @@ class PaperSignalJournalStrategyFilterTest {
             PaperOutcomeEvaluator.targetTrackForInterval(
                 expectedIntervalId = targetInterval,
                 observedIntervalId = targetInterval + 1L,
+                sourceTrackId = 50L,
                 formingTrackId = 53L
             )
         )
@@ -84,7 +87,21 @@ class PaperSignalJournalStrategyFilterTest {
             PaperOutcomeEvaluator.targetTrackForInterval(
                 expectedIntervalId = targetInterval,
                 observedIntervalId = targetInterval,
+                sourceTrackId = 50L,
                 formingTrackId = 0L
+            )
+        )
+    }
+
+    @Test
+    fun doesNotBindTheOldFormingCandleWhenChartHasNotAdvancedAtMinuteBoundary() {
+        assertEquals(
+            null,
+            PaperOutcomeEvaluator.targetTrackForInterval(
+                expectedIntervalId = 30_000_000L,
+                observedIntervalId = 30_000_000L,
+                sourceTrackId = 52L,
+                formingTrackId = 52L
             )
         )
     }
