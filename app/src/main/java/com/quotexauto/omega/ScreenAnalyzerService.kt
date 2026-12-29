@@ -449,7 +449,6 @@ class ScreenAnalyzerService : Service() {
                             visibleClosedCandles = visionResult.closedCandles,
                             formingCandle = liveFormingCandle,
                             quotexNowMillis = syncedQuotexNow,
-                            activePair = activePair,
                             tuningForSetup = { setup ->
                                 BollingerMaAdaptiveLearner.tuning(
                                     this@ScreenAnalyzerService, setup, activePair
