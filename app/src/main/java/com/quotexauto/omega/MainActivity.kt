@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Text("Q-LENS 20.0.0  |  BOLLINGER + MOVING AVERAGE", color = accent, fontSize = 23.sp)
                         Text("M1 ENTRY • BB(20,2σ) • EMA20/EMA40 • 40 CLOSED CANDLES", color = Color.LightGray, fontSize = 10.sp)
-                        Text("إعدادان فقط: استمرار الاتجاه بعد تصحيح، أو انعكاس بعد اختراق كاذب مؤكد. لا توجد مؤشرات تصويت إضافية أو أوزان تعلم آلي في قرار الدخول.", color = Color.LightGray, fontSize = 10.sp)
+                        Text("استراتيجية واحدة متكيفة: Bollinger Bands(20,2) مع EMA20/EMA40. يحدد وضع السوق من الشموع المرئية تلقائياً.", color = Color.LightGray, fontSize = 10.sp)
                         Text("يتبع الأصل المفتوح حالياً على مخطط Quotex؛ غيّر الأصل من المنصة لتطبيق الاستراتيجية نفسها عليه.", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
@@ -233,10 +233,10 @@ class MainActivity : ComponentActivity() {
                                 Text("المحسومة: " + paper.resolved + " | نجاح: " + paper.wins + " | خسارة: " + paper.losses + " | تعادل: " + paper.draws, color = Color.LightGray, fontSize = 12.sp)
                                 Text("نسبة النجاح بين الصفقات المحسومة غير المتعادلة: " + winRate, color = Color.White, fontSize = 13.sp)
                                 Text(
-                                    "التعلم الآلي متوقف؛ لا تُعدّل شروط BB/MA تلقائيًا. تُسجل النتائج الورقية للمراجعة فقط.",
+                                    "معايرة محلية تلقائية: تتعلم من نتائج الشموع المستهدفة المرصودة، ولا تعدّل حدود الدخول قبل 20 نتيجة ورقية محسومة.",
                                     color = accent, fontSize = 12.sp
                                 )
-                                Text("يسجل هذا القسم نتائج BB/MA الجديدين فقط. لا تُستخدم سجلات الإصدارات السابقة لتعديل شروط الاستراتيجيتين.", color = accent, fontSize = 11.sp)
+                                Text("عينات التكيّف لهذا الأصل: " + paper.trainedExamples + " | الحالة: " + (if (paper.adaptiveWeightsActive) "تكيّف محدود نشط" else "جمع نتائج فقط"), color = accent, fontSize = 11.sp)
                                 if (paper.strategyRows.isEmpty()) {
                                     Text("لا توجد نتائج ورقية محسومة كافية للاستراتيجية الحالية بعد.", color = Color.LightGray, fontSize = 11.sp)
                                 } else {
