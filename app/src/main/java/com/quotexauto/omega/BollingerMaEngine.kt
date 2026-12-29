@@ -299,7 +299,7 @@ object BollingerMaEngine {
                 (trigger.close - bands.lower) / atr >= 0.12
         }
 
-        if (!maAligned || !pullback || impulse < atr * 0.30 ||
+        if (!maAligned || pullbackIndices.isEmpty() || impulse < atr * 0.30 ||
             !triggerAligned || body < tuning.minimumBodyRatio ||
             directionalClose < 0.62 || triggerRangeAtr !in 0.15..2.0 ||
             extensionAtr > tuning.maximumExtensionAtr
