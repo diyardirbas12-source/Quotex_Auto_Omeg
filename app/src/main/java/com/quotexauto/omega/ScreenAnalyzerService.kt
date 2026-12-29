@@ -66,6 +66,7 @@ class ScreenAnalyzerService : Service() {
     private var frameNumber = 0L
     private var analyzedFrameNumber = 0L
     private var lastVisualFingerprint: Long? = null
+    private val captureFrameHistory = CaptureFrameHistory(capacity = 3)
     private var unchangedVisualFrames = 0
     private val captureLatencySamples = mutableListOf<Long>()
     private var lastCaptureLatencyMs = 0L
@@ -304,6 +305,7 @@ class ScreenAnalyzerService : Service() {
         frameNumber = 0L
         analyzedFrameNumber = 0L
         lastVisualFingerprint = null
+        captureFrameHistory.clear()
         unchangedVisualFrames = 0
         lastMetadataScanAt = 0L
         metadataScanInFlight = false
@@ -379,7 +381,8 @@ class ScreenAnalyzerService : Service() {
                 ?: throw IllegalStateException("وصل إطار فارغ أو غير صالح من Android")
             try {
                 val fingerprint = visualFingerprint(bitmap)
-                if (lastVisualFingerprint == fingerprint) unchangedVisualFrames++
+                val detailedFrameChanged = captureFrameHistory.observe(bitmap)
+                if (lastVisualFingerprint == fingerprint && !detailedFrameChanged) unchangedVisualFrames++
                 else unchangedVisualFrames = 0
                 lastVisualFingerprint = fingerprint
                 maybeDetectScreenMetadata(bitmap, captureDeviceEpoch)
@@ -961,6 +964,7 @@ class ScreenAnalyzerService : Service() {
         ChartVisionAnalyzer.resetTracking()
         chartMinuteAlignmentGuard.reset()
         lastVisualFingerprint = null
+        captureFrameHistory.clear()
         unchangedVisualFrames = 0
         consensusGate.reset()
         minuteLatch.reset()
