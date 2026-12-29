@@ -146,12 +146,14 @@ object HistoricalBacktester {
             val prediction = predictUsingPastOnly(bars, targetIndex)
             val previous = bars[targetIndex - 1]
             val target = bars[targetIndex]
-            val actualMove = target.close - previous.close
-            val drawThreshold = max(
-                1e-10,
-                max(previous.high - previous.low, target.high - target.low) * 0.01
+            val actualDirection = CandleOutcomeMath.direction(
+                target.open, target.high, target.low, target.close
             )
-            if (abs(actualMove) <= drawThreshold) {
+            if (actualDirection == null) {
+                missed++
+                continue
+            }
+            if (actualDirection == 0) {
                 draws++
                 continue
             }
@@ -160,8 +162,8 @@ object HistoricalBacktester {
                 continue
             }
             predictions++
-            val correct = (prediction.signal == "UP" && actualMove > 0.0) ||
-                (prediction.signal == "DOWN" && actualMove < 0.0)
+            val correct = (prediction.signal == "UP" && actualDirection > 0) ||
+                (prediction.signal == "DOWN" && actualDirection < 0)
             if (correct) wins++ else losses++
         }
 
