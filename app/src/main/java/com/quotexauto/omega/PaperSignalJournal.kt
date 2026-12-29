@@ -80,16 +80,13 @@ object PaperSignalJournal {
     private const val SETTINGS = "q_lens_journal_settings"
     private const val ACTIVE_STRATEGY_NAME = MovingAverageOnlyStrategy.NAME
     private const val SECONDARY_STRATEGY_NAME = BollingerBandsOnlyStrategy.NAME
-    private const val BBMA_PREFIX = "BBMA · "
     private const val TRACKED_STRATEGY_FILTER = "(strategy_name = ? OR strategy_name = ?)"
 
     private fun trackedStrategyArgs() =
         arrayOf(ACTIVE_STRATEGY_NAME, SECONDARY_STRATEGY_NAME)
 
     internal fun isTrackedStrategy(strategyName: String): Boolean =
-        strategyName == ACTIVE_STRATEGY_NAME ||
-            strategyName == SECONDARY_STRATEGY_NAME ||
-            strategyName.startsWith(BBMA_PREFIX)
+        strategyName == ACTIVE_STRATEGY_NAME || strategyName == SECONDARY_STRATEGY_NAME
 
     fun activePair(context: Context): String = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
         .getString("active_pair", "غير محدد") ?: "غير محدد"
