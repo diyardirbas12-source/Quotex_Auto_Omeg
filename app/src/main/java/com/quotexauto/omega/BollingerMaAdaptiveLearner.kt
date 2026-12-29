@@ -1,0 +1,88 @@
+package com.quotexauto.omega
+
+import android.content.Context
+import java.util.Locale
+
+/**
+ * Small, local-only calibration layer.
+ * It records outcomes from exact, screen-observed paper candles and applies
+ * bounded changes to entry strictness only after a minimum sample is available.
+ */
+object BollingerMaAdaptiveLearner {
+    const val MIN_SAMPLES_FOR_ADAPTATION = 20
+    private const val MAX_HISTORY = 30
+    private const val PREFS = "q_lens_bbma_adaptation"
+
+    data class Tuning(
+        val minimumScore: Int,
+        val minimumBodyRatio: Double,
+        val pullbackToleranceAtr: Double,
+        val maximumExtensionAtr: Double,
+        val examples: Int,
+        val winRate: Double?
+    )
+
+    fun tuning(context: Context, setup: String, pair: String): Tuning {
+        val history = readHistory(context, setup, pair)
+        val decisive = history.length
+        val wins = history.count { it == 'W' }
+        val rate = if (decisive > 0) wins.toDouble() / decisive else null
+
+        if (decisive < MIN_SAMPLES_FOR_ADAPTATION || rate == null) {
+            return Tuning(72, 0.22, 0.36, 1.80, decisive, rate)
+        }
+
+        return when {
+            rate < 0.47 -> Tuning(78, 0.29, 0.28, 1.45, decisive, rate)
+            rate >= 0.62 -> Tuning(72, 0.21, 0.40, 1.85, decisive, rate)
+            else -> Tuning(75, 0.25, 0.32, 1.60, decisive, rate)
+        }
+    }
+
+    @Synchronized
+    fun recordOutcome(context: Context, setup: String, pair: String, outcome: String) {
+        val marker = when (outcome.uppercase(Locale.ROOT)) {
+            "WIN" -> 'W'
+            "LOSS" -> 'L'
+            else -> return
+        }
+        val app = context.applicationContext
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = historyKey(setup, pair)
+        val updated = (prefs.getString(key, "") ?: "") + marker
+        prefs.edit().putString(key, updated.takeLast(MAX_HISTORY)).apply()
+    }
+
+    fun sampleCount(context: Context, pair: String): Int =
+        readHistory(context, BollingerMaEngine.TREND_SETUP_NAME, pair).length +
+            readHistory(context, BollingerMaEngine.RANGE_SETUP_NAME, pair).length
+
+    fun isAdaptationActive(context: Context, pair: String): Boolean =
+        sampleCount(context, pair) >= MIN_SAMPLES_FOR_ADAPTATION
+
+    fun describe(context: Context, pair: String): String {
+        val trend = tuning(context, BollingerMaEngine.TREND_SETUP_NAME, pair)
+        val range = tuning(context, BollingerMaEngine.RANGE_SETUP_NAME, pair)
+        val total = trend.examples + range.examples
+        return if (total == 0) {
+            "التعلّم المحلي جاهز؛ ينتظر نتائج ورقية موثقة من الشموع المرئية."
+        } else {
+            "عينات محكومة لهذا الأصل: ${total}؛ اتجاه ${trend.examples}، ارتداد النطاق ${range.examples}؛ " +
+                if (isAdaptationActive(context, pair)) "تعديل الحدود مفعّل ضمن نطاق آمن."
+                else "جمع البيانات فقط؛ لم يبلغ الحد الأدنى للتكيّف بعد."
+        }
+    }
+
+    private fun readHistory(context: Context, setup: String, pair: String): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return (prefs.getString(historyKey(setup, pair), "") ?: "")
+            .filter { it == 'W' || it == 'L' }
+            .takeLast(MAX_HISTORY)
+    }
+
+    private fun historyKey(setup: String, pair: String): String {
+        val cleanSetup = setup.replace(Regex("[^A-Za-z0-9]"), "_")
+        val cleanPair = pair.uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9]"), "_")
+        return "outcomes_${cleanSetup}_${cleanPair}"
+    }
+}
