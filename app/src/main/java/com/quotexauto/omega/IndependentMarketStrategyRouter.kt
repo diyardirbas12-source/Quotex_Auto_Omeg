@@ -1,0 +1,287 @@
+package com.quotexauto.omega
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+enum class IndependentMarketRegime(val label: String) {
+    TREND("اتجاه واضح"), RANGE("سوق عرضي"), TRANSITIONAL("سوق انتقالي"),
+    HIGH_VOLATILITY("تذبذب مرتفع"), INSUFFICIENT_DATA("بيانات غير كافية")
+}
+
+data class MarketStrategyState(
+    val regime: IndependentMarketRegime,
+    val strategyName: String?,
+    val efficiencyRatio: Double,
+    val displacementAtr: Double,
+    val volatilityRatio: Double
+)
+
+/** Classifies the market only; it never creates or combines signal votes. */
+object IndependentMarketRegimeClassifier {
+    fun classify(bars: List<VisualCandle>): MarketStrategyState {
+        if (bars.size < 24 || bars.any { !valid(it) }) return state(IndependentMarketRegime.INSUFFICIENT_DATA)
+        val atr = averageTrueRange(bars, 14)
+        if (!atr.isFinite() || atr <= 1e-6) return state(IndependentMarketRegime.INSUFFICIENT_DATA)
+        val volatility = (bars.last().high - bars.last().low) / atr
+        if (volatility >= 2.65) return state(IndependentMarketRegime.HIGH_VOLATILITY, volatility = volatility)
+        val sample = bars.takeLast(13)
+        val path = sample.zipWithNext().sumOf { abs(it.second.close - it.first.close) }
+        val displacement = abs(sample.last().close - sample.first().close)
+        val efficiency = if (path > 1e-8) (displacement / path).coerceIn(0.0, 1.0) else 0.0
+        val displacementAtr = displacement / atr
+        val regime = when {
+            efficiency >= 0.42 && displacementAtr >= 0.75 -> IndependentMarketRegime.TREND
+            efficiency <= 0.30 && displacementAtr <= 0.72 -> IndependentMarketRegime.RANGE
+            else -> IndependentMarketRegime.TRANSITIONAL
+        }
+        val strategy = when (regime) {
+            IndependentMarketRegime.TREND -> MovingAverageOnlyStrategy.NAME
+            IndependentMarketRegime.RANGE -> BollingerBandsOnlyStrategy.NAME
+            else -> null
+        }
+        return MarketStrategyState(regime, strategy, efficiency, displacementAtr, volatility)
+    }
+
+    private fun state(regime: IndependentMarketRegime, volatility: Double = 0.0) =
+        MarketStrategyState(regime, null, 0.0, 0.0, volatility)
+
+    internal fun valid(c: VisualCandle): Boolean =
+        c.open.isFinite() && c.high.isFinite() && c.low.isFinite() && c.close.isFinite() &&
+            c.high > c.low && c.high >= max(c.open, c.close) && c.low <= min(c.open, c.close)
+
+    internal fun averageTrueRange(bars: List<VisualCandle>, period: Int): Double {
+        if (bars.size < 2) return 0.0
+        val start = (bars.lastIndex - period + 1).coerceAtLeast(1)
+        return (start..bars.lastIndex).map { i ->
+            val c = bars[i]; val p = bars[i - 1].close
+            max(c.high - c.low, max(abs(c.high - p), abs(c.low - p)))
+        }.average().takeIf { it.isFinite() } ?: 0.0
+    }
+
+    internal fun ema(values: List<Double>, period: Int): List<Double> {
+        val alpha = 2.0 / (period + 1.0)
+        val out = ArrayList<Double>(values.size)
+        var current = values.first()
+        out.add(current)
+        for (i in 1 until values.size) {
+            current = values[i] * alpha + current * (1.0 - alpha)
+            out.add(current)
+        }
+        return out
+    }
+
+    internal fun body(c: VisualCandle): Double =
+        abs(c.close - c.open) / (c.high - c.low).coerceAtLeast(1e-8)
+
+    internal fun closePosition(c: VisualCandle): Double =
+        ((c.close - c.low) / (c.high - c.low).coerceAtLeast(1e-8)).coerceIn(0.0, 1.0)
+}
+
+/** EMA-only continuation engine. It does not read or calculate Bollinger Bands. */
+object MovingAverageOnlyStrategy {
+    const val NAME = "Moving Average · EMA20/EMA40 Trend Pullback"
+    const val SETUP_KEY = "MA · Trend Continuation"
+
+    fun evaluate(
+        closed: List<VisualCandle>, trigger: VisualCandle?,
+        tuning: BollingerMaAdaptiveLearner.Tuning, base: IndicatorDecision
+    ): IndicatorDecision {
+        if (closed.size < 40 || trigger == null) return wait(base, closed.size, "استراتيجية المتوسطات مختارة؛ بانتظار شمعة تأكيد.")
+        val closes = closed.map { it.close }
+        val fast = IndependentMarketRegimeClassifier.ema(closes, 20)
+        val slow = IndependentMarketRegimeClassifier.ema(closes, 40)
+        val atr = IndependentMarketRegimeClassifier.averageTrueRange(closed, 14)
+        if (atr <= 1e-6) return wait(base, closed.size, "تعذر قياس ATR لاستراتيجية المتوسطات.")
+        val i = closed.lastIndex
+        val slope = (fast.last() - fast[(i - 4).coerceAtLeast(0)]) / atr
+        val direction = when {
+            fast.last() > slow.last() && slope >= 0.045 -> "UP"
+            fast.last() < slow.last() && slope <= -0.045 -> "DOWN"
+            else -> return wait(base, closed.size, "اصطفاف EMA20/EMA40 غير مؤكد؛ لم تُستخدم Bollinger.")
+        }
+        val up = direction == "UP"
+        val tolerance = atr * tuning.pullbackToleranceAtr.coerceIn(0.18, 0.55)
+        val pullback = (i - 5..i).firstOrNull {
+            closed[it].low <= fast[it] + tolerance && closed[it].high >= fast[it] - tolerance
+        } ?: return wait(base, closed.size, "الاتجاه واضح، لكن لا يوجد تصحيح إلى EMA20.")
+        val impulseEnd = (pullback - 1).coerceAtLeast(1)
+        val impulseStart = (impulseEnd - 4).coerceAtLeast(0)
+        val impulse = if (up) closed[impulseEnd].close - closed[impulseStart].close
+            else closed[impulseStart].close - closed[impulseEnd].close
+        val body = IndependentMarketRegimeClassifier.body(trigger)
+        val closePos = IndependentMarketRegimeClassifier.closePosition(trigger)
+        val directionalClose = if (up) closePos else 1.0 - closePos
+        val rangeAtr = (trigger.high - trigger.low) / atr
+        val extension = abs(trigger.close - fast.last()) / atr
+        val aligned = if (up) trigger.close > trigger.open && trigger.close > closed.last().close && trigger.close > fast.last()
+            else trigger.close < trigger.open && trigger.close < closed.last().close && trigger.close < fast.last()
+        if (!aligned || impulse < atr * 0.30 || body < tuning.minimumBodyRatio ||
+            directionalClose < 0.62 || rangeAtr !in 0.15..2.0 || extension > tuning.maximumExtensionAtr
+        ) return wait(base, closed.size, "استراتيجية المتوسطات فقط: شروط استمرار الاتجاه بعد التصحيح غير مكتملة.")
+        val score = (58.0 + body.coerceIn(0.0, 1.0) * 13.0 +
+            directionalClose * 10.0 + abs(slope).coerceIn(0.0, 0.55) * 16.0 +
+            (impulse / atr).coerceIn(0.0, 0.8) * 5.0).toInt().coerceIn(0, 96)
+        if (score < tuning.minimumScore) return wait(base, closed.size, "جودة إعداد المتوسطات " + score + "/100 أقل من الحد المحلي " + tuning.minimumScore + "/100.")
+        return base.copy(
+            signal = direction, rsi = null,
+            emaTrend = if (up) "EMA20 أعلى EMA40" else "EMA20 أسفل EMA40",
+            macdTrend = "غير مستخدم", macdLine = null, macdSignal = null, macdHistogram = null,
+            reason = "إشارة " + direction + " من المتوسطات وحدها: اتجاه EMA20/EMA40 وتصحيح ثم استئناف. الجودة الفنية " + score + "/100 وليست احتمال نجاح.",
+            closedCandles = closed.size,
+            directionBias = if (up) "صعود UP — اتجاه" else "هبوط DOWN — اتجاه",
+            strengthScore = score, instantTrend = "استمرار الاتجاه عبر المتوسطات فقط",
+            overallTrend = "اتجاه واضح", strategyName = NAME,
+            trendFeature = if (up) abs(slope).coerceIn(0.0, 1.0) else -abs(slope).coerceIn(0.0, 1.0),
+            momentumFeature = if (up) 0.35 else -0.35,
+            priceActionFeature = if (up) 0.65 else -0.65, secondaryFeature = 0.0,
+            marketRegime = "اتجاه واضح",
+            strategyConsensus = "المحدد: " + NAME + " فقط؛ لم تدخل Bollinger Bands في القرار.",
+            falseBreakout = null, supportLevel = null, resistanceLevel = null,
+            volatilityRatio = rangeAtr, modelPrediction = null
+        )
+    }
+
+    private fun wait(base: IndicatorDecision, count: Int, reason: String) = base.copy(
+        signal = "SCAN", rsi = null, macdTrend = "غير مستخدم",
+        macdLine = null, macdSignal = null, macdHistogram = null,
+        reason = reason, closedCandles = count,
+        directionBias = "محايد — استراتيجية المتوسطات فقط", strengthScore = 0,
+        strategyName = NAME, marketRegime = "اتجاه واضح",
+        strategyConsensus = "محرك المتوسطات مستقل؛ لا توجد أصوات أو مصادقة من استراتيجية أخرى.",
+        supportLevel = null, resistanceLevel = null, modelPrediction = null
+    )
+}
+
+/** Bollinger-only range re-entry engine. It does not read or calculate moving averages. */
+object BollingerBandsOnlyStrategy {
+    const val NAME = "Bollinger Bands · Range Reversal"
+    const val SETUP_KEY = "BB · Range Reversal"
+    private data class Bands(val middle: Double, val upper: Double, val lower: Double)
+
+    fun evaluate(
+        closed: List<VisualCandle>, trigger: VisualCandle?,
+        tuning: BollingerMaAdaptiveLearner.Tuning, base: IndicatorDecision
+    ): IndicatorDecision {
+        if (closed.size < 40 || trigger == null) return wait(base, closed.size, "استراتيجية Bollinger مختارة؛ بانتظار تأكيد شمعة الارتداد.")
+        val sample = closed.takeLast(20).map { it.close }
+        val mean = sample.average()
+        val deviation = sqrt(sample.sumOf { (it - mean) * (it - mean) } / sample.size)
+        val bands = Bands(mean, mean + 2.0 * deviation, mean - 2.0 * deviation)
+        val atr = IndependentMarketRegimeClassifier.averageTrueRange(closed, 14)
+        if (atr <= 1e-6) return wait(base, closed.size, "تعذر قياس النطاق لتقييم ارتداد Bollinger.")
+        val last = closed.last()
+        val lastRange = (last.high - last.low).coerceAtLeast(1e-8)
+        val lowerWick = (min(last.open, last.close) - last.low) / lastRange
+        val upperWick = (last.high - max(last.open, last.close)) / lastRange
+        val lastPos = IndependentMarketRegimeClassifier.closePosition(last)
+        val triggerPos = IndependentMarketRegimeClassifier.closePosition(trigger)
+        val lowerReject = last.low <= bands.lower + atr * 0.25 && last.close > bands.lower &&
+            lowerWick >= 0.24 && lastPos >= 0.58
+        val upperReject = last.high >= bands.upper - atr * 0.25 && last.close < bands.upper &&
+            upperWick >= 0.24 && lastPos <= 0.42
+        val up = lowerReject && trigger.close > trigger.open && trigger.close > last.close && triggerPos >= 0.62
+        val down = upperReject && trigger.close < trigger.open && trigger.close < last.close && triggerPos <= 0.38
+        if (!up && !down) return wait(base, closed.size, "السوق عرضي؛ لا يوجد رفض عند الحد الخارجي لـ Bollinger ثم تأكيد العودة.")
+        val wick = if (up) lowerWick else upperWick
+        val rejection = if (up) lastPos else 1.0 - lastPos
+        val triggerClose = if (up) triggerPos else 1.0 - triggerPos
+        val body = IndependentMarketRegimeClassifier.body(trigger)
+        val score = (58.0 + wick.coerceIn(0.0, 0.8) * 14.0 + rejection * 10.0 +
+            triggerClose * 9.0 + body.coerceIn(0.0, 0.8) * 9.0).toInt().coerceIn(0, 94)
+        if (body < tuning.minimumBodyRatio || score < tuning.minimumScore)
+            return wait(base, closed.size, "ارتداد Bollinger لم يبلغ حد الجودة المطلوب: " + score + "/100.")
+        val direction = if (up) "UP" else "DOWN"
+        return base.copy(
+            signal = direction, rsi = null,
+            emaTrend = "غير مستخدم — Bollinger مستقلة",
+            macdTrend = "غير مستخدم", macdLine = null, macdSignal = null, macdHistogram = null,
+            reason = "إشارة " + direction + " من Bollinger Bands وحدها: رفض الحد الخارجي وعودة السعر مع تأكيد. الجودة الفنية " + score + "/100 وليست احتمال نجاح.",
+            closedCandles = closed.size,
+            directionBias = if (up) "صعود UP — ارتداد نطاق" else "هبوط DOWN — ارتداد نطاق",
+            strengthScore = score, instantTrend = "تأكيد الارتداد عبر Bollinger فقط",
+            overallTrend = "سوق عرضي", strategyName = NAME,
+            trendFeature = 0.0, momentumFeature = 0.0,
+            priceActionFeature = if (up) 0.65 else -0.65, secondaryFeature = 0.0,
+            marketRegime = "سوق عرضي",
+            supportLevel = bands.lower, resistanceLevel = bands.upper,
+            supportZoneLow = bands.lower, supportZoneHigh = bands.middle,
+            resistanceZoneLow = bands.middle, resistanceZoneHigh = bands.upper,
+            falseBreakout = null,
+            strategyConsensus = "المحدد: " + NAME + " فقط؛ لم تدخل المتوسطات المتحركة في القرار.",
+            volatilityRatio = (bands.upper - bands.lower) / atr, modelPrediction = null
+        )
+    }
+
+    private fun wait(base: IndicatorDecision, count: Int, reason: String) = base.copy(
+        signal = "SCAN", rsi = null, emaTrend = "غير مستخدم — Bollinger مستقلة",
+        macdTrend = "غير مستخدم", macdLine = null, macdSignal = null, macdHistogram = null,
+        reason = reason, closedCandles = count,
+        directionBias = "محايد — استراتيجية Bollinger فقط", strengthScore = 0,
+        strategyName = NAME, marketRegime = "سوق عرضي",
+        strategyConsensus = "محرك Bollinger مستقل؛ لا توجد أصوات أو مصادقة من استراتيجية أخرى.",
+        supportLevel = null, resistanceLevel = null, modelPrediction = null
+    )
+}
+
+/** One regime -> one engine. No strategy voting, merging, or cross-validation. */
+object IndependentMarketStrategyRouter {
+    const val REQUIRED_CANDLES = 40
+    const val MIN_FINAL_SCORE = 72
+
+    fun waitDecision(reason: String, candleCount: Int = 0, regime: String = "بانتظار تصنيف السوق", details: String = "") =
+        IndicatorDecision(
+            signal = "SCAN", rsi = null, emaTrend = "غير محسوم", macdTrend = "غير مستخدم",
+            reason = reason, closedCandles = candleCount,
+            directionBias = "محايد — لا توجد إشارة مستقلة مكتملة", strengthScore = 0,
+            instantTrend = "بانتظار تصنيف السوق", overallTrend = regime,
+            strategyName = "لا توجد استراتيجية نشطة", marketRegime = regime,
+            strategyConsensus = details.ifBlank { "استراتيجية واحدة فقط لكل تحليل." }
+        )
+
+    fun evaluate(
+        visibleClosedCandles: List<VisualCandle>,
+        formingCandle: VisualCandle?,
+        tuningForSetup: (String) -> BollingerMaAdaptiveLearner.Tuning,
+        diagnosticBase: IndicatorDecision
+    ): IndicatorDecision {
+        val count = visibleClosedCandles.size
+        if (count < REQUIRED_CANDLES) return waitDecision(
+            "يلزم ظهور " + REQUIRED_CANDLES + " شمعة M1 مغلقة؛ المتاح " + count + ".",
+            count, "بيانات M1 غير مكتملة"
+        )
+        val closed = visibleClosedCandles.takeLast(REQUIRED_CANDLES)
+        if (closed.any { !IndependentMarketRegimeClassifier.valid(it) } ||
+            closed.zipWithNext().any { it.first.x >= it.second.x }
+        ) return waitDecision("تم رفض تسلسل الشموع أو هندسة OHLC غير الصالحة؛ لم تُشغّل أي استراتيجية.", count, "بيانات بصرية غير صالحة")
+        val state = IndependentMarketRegimeClassifier.classify(closed)
+        return when (state.regime) {
+            IndependentMarketRegime.TREND -> MovingAverageOnlyStrategy.evaluate(
+                closed, formingCandle, tuningForSetup(MovingAverageOnlyStrategy.SETUP_KEY), diagnosticBase
+            ).copy(
+                marketRegime = state.regime.label,
+                strategyConsensus = "تصنيف السوق: " + state.regime.label + "؛ تعمل " +
+                    MovingAverageOnlyStrategy.NAME + " وحدها. Bollinger مستبعدة."
+            )
+            IndependentMarketRegime.RANGE -> BollingerBandsOnlyStrategy.evaluate(
+                closed, formingCandle, tuningForSetup(BollingerBandsOnlyStrategy.SETUP_KEY), diagnosticBase
+            ).copy(
+                marketRegime = state.regime.label,
+                strategyConsensus = "تصنيف السوق: " + state.regime.label + "؛ تعمل " +
+                    BollingerBandsOnlyStrategy.NAME + " وحدها. المتوسطات مستبعدة."
+            )
+            IndependentMarketRegime.HIGH_VOLATILITY -> waitDecision(
+                "اتساع الشمعة غير طبيعي؛ تم تعطيل الاستراتيجيتين حتى يهدأ التذبذب.",
+                count, state.regime.label, "لم تُشغّل أي استراتيجية ولم تُدمج المؤشرات."
+            )
+            IndependentMarketRegime.TRANSITIONAL -> waitDecision(
+                "السوق انتقالي ولا يملك اتجاهاً أو نطاقاً مستقراً؛ لن يتم فرض استراتيجية.",
+                count, state.regime.label, "لم تُشغّل أي استراتيجية؛ منعاً لتضارب الأنظمة."
+            )
+            IndependentMarketRegime.INSUFFICIENT_DATA -> waitDecision(
+                "بيانات الشموع لا تكفي لتصنيف السوق بصورة موثوقة.", count, state.regime.label
+            )
+        }
+    }
+}
