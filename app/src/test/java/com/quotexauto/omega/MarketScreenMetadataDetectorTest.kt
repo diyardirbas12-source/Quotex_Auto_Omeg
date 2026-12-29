@@ -60,6 +60,21 @@ class MarketScreenMetadataDetectorTest {
     }
 
     @Test
+    fun recognizesM4SoTheServiceCannotTreatItAsM1() {
+        val result = MarketScreenMetadataDetector.parse("EUR/USD OTC M4")
+        assertEquals("M4", result.uniqueTimeframe)
+        assertFalse(result.ambiguousTimeframe)
+    }
+
+    @Test
+    fun rejectsNumericPriceAxisValuesAsAssetPairs() {
+        val result = MarketScreenMetadataDetector.parse("1.09240/1.09310 M1")
+        assertNull(result.uniquePair)
+        assertFalse(result.ambiguousPair)
+        assertEquals("M1", result.uniqueTimeframe)
+    }
+
+    @Test
     fun recognizesHourlyTimeframeH1() {
         val result = MarketScreenMetadataDetector.parse("EUR/USD OTC H1")
         assertEquals("H1", result.uniqueTimeframe)
