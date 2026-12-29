@@ -157,7 +157,12 @@ object OhlcCsvImporter {
     private fun parseTimestamp(raw: String): Long? {
         val value = raw.trim().trim('"')
         value.toLongOrNull()?.let { numeric ->
+            // Unix epochs appear in seconds, milliseconds, microseconds and
+            // nanoseconds depending on the data exporter. Normalize them all
+            // to milliseconds before any interval comparison or backtest.
             return when {
+                numeric >= 100_000_000_000_000_000L -> numeric / 1_000_000L
+                numeric >= 100_000_000_000_000L -> numeric / 1_000L
                 numeric >= 100_000_000_000L -> numeric
                 numeric >= 1_000_000_000L -> numeric * 1_000L
                 else -> null
