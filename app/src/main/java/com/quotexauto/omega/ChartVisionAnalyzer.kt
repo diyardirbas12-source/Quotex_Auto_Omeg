@@ -469,11 +469,9 @@ object ChartVisionAnalyzer {
 }
 
 object IndicatorEngine {
-    private const val RSI_PERIOD = 14
-
     /**
-     * Diagnostic-only indicator extraction. This class never creates a trade
-     * direction. UP/DOWN can be produced only by FiveMinuteTrendEntryEngine.
+     * Lightweight visual diagnostics only. The BB/MA engine is the sole
+     * source of directional signals; no legacy oscillator is computed here.
      */
     fun evaluate(
         closes: List<Double>,
@@ -482,48 +480,33 @@ object IndicatorEngine {
         val safeCloses = closes.filter { it.isFinite() }
         if (safeCloses.size < 2) {
             return waitDecision(
-                "بيانات الشموع غير مكتملة؛ لا يصدر محرك المؤشرات التشخيصي إشارة تداول.",
+                "بيانات الشموع المرئية غير مكتملة؛ ينتظر محرك Bollinger/MA.",
                 safeCloses.size
             )
         }
 
-        val ema12 = emaSeries(safeCloses, 12)
-        val ema20 = emaSeries(safeCloses, 20)
-        val ema26 = emaSeries(safeCloses, 26)
-        val rsi = calculateRsi(safeCloses, RSI_PERIOD)
-        val macdLine = ema12.indices.map { ema12[it] - ema26[it] }
-        val macdSignal = emaSeries(macdLine, 9)
-        val line = macdLine.last()
-        val signal = macdSignal.last()
-        val histogram = line - signal
-        val macdTrend = when {
-            line > signal && histogram > 0.0 -> "UP"
-            line < signal && histogram < 0.0 -> "DOWN"
-            else -> "FLAT"
+        val ma20 = emaSeries(safeCloses, 20).last()
+        val ma40 = emaSeries(safeCloses, 40).last()
+        val price = safeCloses.last()
+        val trend = when {
+            ma20 > ma40 && price > ma20 -> "EMA20 أعلى EMA40 والسعر أعلى المتوسط"
+            ma20 < ma40 && price < ma20 -> "EMA20 أسفل EMA40 والسعر أسفل المتوسط"
+            else -> "المتوسطان متقاربان أو السعر بينهما"
         }
-        val localTrend = when {
-            safeCloses.last() > ema20.last() -> "صاعد"
-            safeCloses.last() < ema20.last() -> "هابط"
-            else -> "عرضي"
-        }
-
         return IndicatorDecision(
             signal = "SCAN",
-            rsi = rsi,
-            emaTrend = "غير محسوم",
-            macdTrend = macdTrend,
-            reason = "قراءة RSI وMACD تشخيصية فقط؛ الإشارة لا تصدر إلا من استراتيجية M5 EMA20/50 + M1 دعم/مقاومة ورفض.",
-            closedCandles = safeCloses.size,
-            macdLine = line,
-            macdSignal = signal,
-            macdHistogram = histogram,
-            directionBias = "بانتظار اكتمال الاستراتيجية الوحيدة",
+            rsi = null,
+            emaTrend = trend,
+            macdTrend = "غير مستخدم",
+            reason = "استخراج الشموع بصرياً اكتمل؛ القرار الاتجاهي يصدر حصراً من Bollinger Bands + EMA20/EMA40.",
+            closedCandles = candles.size,
+            directionBias = "بانتظار اكتمال شروط BB/MA",
             strengthScore = 0,
-            instantTrend = localTrend + " (M1)",
-            overallTrend = "بانتظار EMA20/50 (M5)",
-            strategyName = "M5 EMA20/50 + M1 S/R Rejection",
-            strategyConsensus = "محرك القرار الوحيد: FiveMinuteTrendEntryEngine",
-            marketRegime = "بانتظار تحليل M5/M1"
+            instantTrend = trend,
+            overallTrend = "تحليل BB/MA على M1",
+            strategyName = BollingerMaEngine.STRATEGY_NAME,
+            strategyConsensus = "محرك القرار الوحيد: Bollinger Bands(20,2) + EMA20/EMA40",
+            marketRegime = "قيد التصنيف"
         )
     }
 
@@ -532,13 +515,13 @@ object IndicatorEngine {
             signal = "SCAN",
             rsi = null,
             emaTrend = "—",
-            macdTrend = "—",
+            macdTrend = "غير مستخدم",
             reason = reason,
             closedCandles = count,
             directionBias = "محايد",
             strengthScore = 0,
-            strategyName = "M5 EMA20/50 + M1 S/R Rejection",
-            strategyConsensus = "استراتيجية واحدة فقط"
+            strategyName = BollingerMaEngine.STRATEGY_NAME,
+            strategyConsensus = "محرك Bollinger Bands + Moving Average فقط"
         )
 
     private fun emaSeries(values: List<Double>, period: Int): List<Double> {
@@ -552,25 +535,5 @@ object IndicatorEngine {
             output.add(current)
         }
         return output
-    }
-
-    private fun calculateRsi(values: List<Double>, period: Int): Double? {
-        if (values.size <= period) return null
-        var gains = 0.0
-        var losses = 0.0
-        for (index in 1..period) {
-            val change = values[index] - values[index - 1]
-            if (change >= 0.0) gains += change else losses -= change
-        }
-        var averageGain = gains / period
-        var averageLoss = losses / period
-        for (index in (period + 1) until values.size) {
-            val change = values[index] - values[index - 1]
-            averageGain = ((averageGain * (period - 1)) + max(0.0, change)) / period
-            averageLoss = ((averageLoss * (period - 1)) + max(0.0, -change)) / period
-        }
-        if (averageLoss == 0.0) return 100.0
-        val relativeStrength = averageGain / averageLoss
-        return 100.0 - (100.0 / (1.0 + relativeStrength))
     }
 }
