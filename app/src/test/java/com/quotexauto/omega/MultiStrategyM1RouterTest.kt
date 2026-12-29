@@ -54,6 +54,23 @@ class MultiStrategyM1RouterTest {
     }
 
     @Test
+    fun refusesToInventMinuteTimestampsWhenAVisibleCandleWasMissed() {
+        val missing = risingBars(60).filterNot { it.x == 31 }
+        assertFalse(MultiStrategyM1Router.hasConsistentHorizontalCadence(missing))
+        assertEquals(
+            null,
+            MultiStrategyM1Router.mapClosedBarsToQuotexMinutes(
+                missing, 1_800_000_000_000L + 21_000L
+            )
+        )
+    }
+
+    @Test
+    fun acceptsUniformlySpacedVisibleCandles() {
+        assertTrue(MultiStrategyM1Router.hasConsistentHorizontalCadence(risingBars(60)))
+    }
+
+    @Test
     fun mappedHistoryCanBuildMoreThanSixCompleteUtcAlignedM4Bars() {
         val now = 1_800_000_000_000L + 21_000L
         val mapped = MultiStrategyM1Router.mapClosedBarsToQuotexMinutes(
