@@ -1,9 +1,9 @@
 package com.quotexauto.omega
 
-import android.content.Context
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import android.content.Context
 import kotlin.math.sqrt
 import kotlin.math.roundToInt
 
@@ -76,6 +76,7 @@ object BollingerMaEngine {
         formingCandle: VisualCandle?,
         quotexNowMillis: Long,
         activePair: String,
+        context: Context,
         diagnosticBase: IndicatorDecision
     ): IndicatorDecision {
         val count = visibleClosedCandles.size
@@ -123,8 +124,6 @@ object BollingerMaEngine {
         }
 
         val closes = closed.map { it.close }
-        val highs = closed.map { it.high }
-        val lows = closed.map { it.low }
         val bands = bollinger(closes)
         val fastMa = ema(closes, FAST_MA)
         val slowMa = ema(closes, SLOW_MA)
@@ -158,9 +157,7 @@ object BollingerMaEngine {
         val candidate = when (regime) {
             "اتجاه صاعد" -> trendContinuation(
                 closed, trigger, "UP", bands, fastMa, slowMa, atr, maSlopeAtr,
-                activePair, BollingerMaAdaptiveLearner.tuning(
-                    diagnosticContext(diagnosticBase), TREND_SETUP_NAME, activePair
-                )
+                BollingerMaAdaptiveLearner.tuning(context, TREND_SETUP_NAME, activePair)
             )
             "اتجاه هابط" -> trendContinuation(
                 closed, trigger, "DOWN", bands, fastMa, slowMa, atr, maSlopeAtr,
@@ -266,7 +263,6 @@ object BollingerMaEngine {
         slowMa: List<Double>,
         atr: Double,
         slopeAtr: Double,
-        pair: String,
         tuning: BollingerMaAdaptiveLearner.Tuning
     ): Candidate? {
         val lastIndex = closed.lastIndex
@@ -323,8 +319,8 @@ object BollingerMaEngine {
             direction,
             score,
             TREND_SETUP_NAME,
-            "اتجاه صاعد · EMA20/EMA40".takeIf { up } ?: "اتجاه هابط · EMA20/EMA40",
             "EMA20 وEMA40 متوافقان مع ميل المتوسط؛ عاد السعر إلى EMA20 ثم استأنف الاتجاه بشمعة M1 ذات جسم وإغلاق واضحين، دون امتداد مفرط أو دخول ملاصق لنطاق Bollinger المعاكس.",
+            if (up) "اتجاه صاعد · EMA20/EMA40" else "اتجاه هابط · EMA20/EMA40",
             tuning
         )
     }
@@ -334,7 +330,6 @@ object BollingerMaEngine {
         trigger: VisualCandle,
         bands: Bands,
         atr: Double,
-        pair: String,
         tuning: BollingerMaAdaptiveLearner.Tuning
     ): Candidate? {
         val rejection = closed.last()
@@ -376,12 +371,12 @@ object BollingerMaEngine {
             direction,
             score,
             RANGE_SETUP_NAME,
-            "عرضي · ارتداد Bollinger",
             if (up) {
                 "لامس السعر الحد السفلي لـ Bollinger ورفضه بذيل سفلي، ثم أكدت شمعة M1 التالية العودة الصاعدة باتجاه الخط الأوسط."
             } else {
                 "لامس السعر الحد العلوي لـ Bollinger ورفضه بذيل علوي، ثم أكدت شمعة M1 التالية العودة الهابطة باتجاه الخط الأوسط."
             },
+            "عرضي · ارتداد Bollinger",
             tuning
         )
     }
@@ -491,10 +486,4 @@ object BollingerMaEngine {
         bands.middle, bands.upper, bands.lower, ema20, ema40, widthAtr
     )
 
-    private fun diagnosticContext(base: IndicatorDecision): Context = ContextHolder.applicationContext
-        ?: throw IllegalStateException("يجب تهيئة سياق التطبيق قبل التعلّم")
-
-    private object ContextHolder {
-        var applicationContext: Context? = null
-    }
 }
