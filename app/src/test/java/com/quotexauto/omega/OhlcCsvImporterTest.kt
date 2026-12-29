@@ -37,6 +37,37 @@ class OhlcCsvImporterTest {
         assertTrue(!result.isReady)
     }
 
+    @Test
+    fun preservesTheImportedM5TimeframeAndChecksItsOwnInterval() {
+        val rows = (0 until 60).joinToString("\n") { i ->
+            val time = 1_700_000_000L + i * 300L
+            val close = 1.1000 + i * 0.0001
+            "$time," + (close - 0.00005) + "," + (close + 0.00008) + "," + (close - 0.00009) + "," + close
+        }
+        val history = OhlcCsvImporter.parse("timestamp,open,high,low,close\n" + rows, "EUR/USD", "M5")
+        assertEquals("M5", history.timeframe)
+        assertEquals(300_000L, history.expectedIntervalMillis)
+        assertEquals(0, history.missingIntervalCount)
+    }
+
+    @Test
+    fun recognizesFourMinuteDataIntervalSeparatelyFromM1() {
+        assertEquals(240_000L, OhlcCsvImporter.expectedIntervalMillis("M4"))
+        assertEquals(60_000L, OhlcCsvImporter.expectedIntervalMillis("M1"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsUnsupportedImportedTimeframe() {
+        OhlcCsvImporter.parse(
+            "timestamp,open,high,low,close\n" + (0 until 60).joinToString("\n") { i ->
+                val time = 1_700_000_000L + i * 60L
+                "$time,1.0,1.2,0.9,1.1"
+            },
+            "EUR/USD",
+            "M7"
+        )
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsDuplicateTimestamps() {
         val rows = (0 until 60).joinToString("\n") {
