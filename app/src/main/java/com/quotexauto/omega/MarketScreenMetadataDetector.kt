@@ -24,7 +24,8 @@ object MarketScreenMetadataDetector {
     private val excludedTokens = setOf(
         "CALL", "PUT", "BUY", "SELL", "UP", "DOWN", "HIGH", "LOW",
         "OPEN", "CLOSE", "TIME", "DATE", "RSI", "MACD", "EMA", "ATR",
-        "AO", "BB", "M1", "M2", "M3", "M5", "MIN", "MINUTE", "HOUR", "OTC"
+        "AO", "BB", "M1", "M2", "M3", "M4", "M5", "M10", "M15", "M30",
+        "H1", "H4", "D1", "MIN", "MINUTE", "HOUR", "OTC"
     )
     private val pairRegex = Regex(
         "\\b([A-Z0-9]{2,8})\\s*[/_-]\\s*([A-Z0-9]{2,8})(?:\\s*\\(?\\s*(OTC)\\s*\\)?)?\\b",
@@ -43,7 +44,7 @@ object MarketScreenMetadataDetector {
         RegexOption.IGNORE_CASE
     )
     private val timeframeRegex = Regex(
-        "\\bH\\s*1\\b|\\b1\\s*H\\b|\\b60\\s*(?:MIN|MINUTE)S?\\b|\\bM\\s*(1|2|3|4|5|10|15|30)\\b|\\b(1|2|3|4|5|10|15|30)\\s*(?:MIN|MINUTE)S?\\b",
+        "\\b(?:H\\s*[14]|[14]\\s*H)\\b|\\b(?:D\\s*1|1\\s*D)\\b|\\b60\\s*(?:MIN|MINUTE)S?\\b|\\bM\\s*(1|2|3|4|5|10|15|30)\\b|\\b(1|2|3|4|5|10|15|30)\\s*(?:MIN|MINUTE)S?\\b",
         RegexOption.IGNORE_CASE
     )
 
@@ -76,6 +77,8 @@ object MarketScreenMetadataDetector {
             val token = match.value.replace(" ", "")
             when {
                 token == "H1" || token == "1H" || token.startsWith("60") -> "H1"
+                token == "H4" || token == "4H" -> "H4"
+                token == "D1" || token == "1D" -> "D1"
                 else -> {
                     val number = match.groupValues[1].ifBlank { match.groupValues[2] }.toIntOrNull()
                     number?.let { "M" + it }
@@ -104,7 +107,7 @@ object MarketScreenMetadataStore {
 
     fun setTimeframe(context: Context, timeframe: String): String {
         val clean = timeframe.trim().uppercase(Locale.ROOT)
-        require(clean in setOf("M1", "M2", "M3", "M4", "M5", "M10", "M15", "M30", "H1")) {
+        require(clean in setOf("M1", "M2", "M3", "M4", "M5", "M10", "M15", "M30", "H1", "H4", "D1")) {
             "الإطار الزمني المستخرج غير مدعوم."
         }
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
