@@ -105,9 +105,6 @@ class ScreenAnalyzerService : Service() {
     @Volatile private var latchedDecision: IndicatorDecision? = null
     private var missedOpportunityMinutes = 0
     private var lastQualificationReason = "جارٍ تحليل Bollinger Bands وEMA20/EMA40 من الشموع المرئية."
-    private var lastObservedClosedTrackId = 0L
-    private var stableClosedTrackFrames = 0
-    private var lastArchivedClosedTrackId = 0L
 
     private val watchdog = object : Runnable {
         override fun run() {
@@ -301,9 +298,6 @@ class ScreenAnalyzerService : Service() {
         analyzedFrameNumber = 0L
         lastVisualFingerprint = null
         unchangedVisualFrames = 0
-        lastObservedClosedTrackId = 0L
-        stableClosedTrackFrames = 0
-        lastArchivedClosedTrackId = 0L
         lastMetadataScanAt = 0L
         metadataScanInFlight = false
         pairCandidate = ""
@@ -614,44 +608,6 @@ class ScreenAnalyzerService : Service() {
                     BollingerMaEngine.mapClosedBarsToQuotexMinutes(
                         rawAnalysis.closedCandles, syncedQuotexNow
                     ) != null
-
-                // Archive each completed screen-derived M1 candle once, after
-                // the same visual identity has remained stable across two frames.
-                // These relative chart coordinates are observation-only, never CSV
-                // training labels or official broker OHLC.
-                if (journalInputValid) {
-                    val latestClosed = rawAnalysis.closedCandles.lastOrNull()
-                    val closedTrackId = latestClosed?.trackId ?: 0L
-                    if (closedTrackId > 0L) {
-                        if (closedTrackId == lastObservedClosedTrackId) {
-                            stableClosedTrackFrames++
-                        } else {
-                            lastObservedClosedTrackId = closedTrackId
-                            stableClosedTrackFrames = 1
-                        }
-                        if (stableClosedTrackFrames >= 2 &&
-                            closedTrackId != lastArchivedClosedTrackId &&
-                            latestClosed != null
-                        ) {
-                            val latestClosedOpenTime =
-                                Math.floorDiv(syncedQuotexNow!!, 60_000L) * 60_000L - 60_000L
-                            runCatching {
-                                PairLearningRepository.recordScreenClosedCandle(
-                                    applicationContext,
-                                    activePair,
-                                    activeTimeframe,
-                                    latestClosedOpenTime,
-                                    latestClosed
-                                )
-                            }.onSuccess {
-                                lastArchivedClosedTrackId = closedTrackId
-                            }
-                        }
-                    } else {
-                        lastObservedClosedTrackId = 0L
-                        stableClosedTrackFrames = 0
-                    }
-                }
 
                 // Journal a new paper signal only once at the lock event, never on
                 // every changing internal frame.
@@ -989,9 +945,6 @@ class ScreenAnalyzerService : Service() {
         chartMinuteAlignmentGuard.reset()
         lastVisualFingerprint = null
         unchangedVisualFrames = 0
-        lastObservedClosedTrackId = 0L
-        stableClosedTrackFrames = 0
-        lastArchivedClosedTrackId = 0L
         consensusGate.reset()
         minuteLatch.reset()
         missedOpportunityMinutes = 0
