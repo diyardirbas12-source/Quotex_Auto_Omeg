@@ -290,9 +290,7 @@ class ScreenAnalyzerService : Service() {
         timeframeCandidateHits = 0
         pairConfirmedForSession = false
         timeframeConfirmedForSession = false
-        PaperSignalJournal.invalidatePendingForPair(
-            this, PaperSignalJournal.activePair(this)
-        )
+        PaperSignalJournal.invalidateAllPending(this)
         MarketScreenMetadataStore.setStatus(this, "جارٍ التحقق من الزوج والإطار الحاليين قبل السماح بالإشارات")
         VisionStateStore.reset(this, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
         VisionStateStore.setStatus(this, true, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
@@ -551,11 +549,23 @@ class ScreenAnalyzerService : Service() {
                     decision = displayDecision
                 )
 
+                // Resolve or create paper outcomes only when the visible M1 history
+                // is complete, evenly spaced, fresh and image-quality checked.
+                val journalInputValid = quotexClockReady && syncedQuotexNow != null &&
+                    pairConfirmedForSession && timeframeConfirmedForSession &&
+                    activeTimeframe == "M1" &&
+                    diagnostics.visualFreezeFrames < 7 &&
+                    diagnostics.acceptedCandles >= 4 &&
+                    diagnostics.detectionQuality >= 0.55 &&
+                    diagnostics.geometryQuality >= 0.55 &&
+                    rawAnalysis.closedCandles.size >= MultiStrategyM1Router.REQUIRED_CANDLES &&
+                    MultiStrategyM1Router.mapClosedBarsToQuotexMinutes(
+                        rawAnalysis.closedCandles, syncedQuotexNow
+                    ) != null
+
                 // Journal a new paper signal only once at the lock event, never on
                 // every changing internal frame.
-                if (quotexClockReady && pairConfirmedForSession &&
-                    timeframeConfirmedForSession && activeTimeframe == "M1"
-                ) {
+                if (journalInputValid) {
                     PaperSignalJournal.onAnalysis(
                         applicationContext,
                         stableDecision,
@@ -814,9 +824,20 @@ class ScreenAnalyzerService : Service() {
                     }
                 }
                 .addOnFailureListener(executor) { error ->
+                    val hadConfirmedIdentity = pairConfirmedForSession || timeframeConfirmedForSession
+                    pairConfirmedForSession = false
+                    timeframeConfirmedForSession = false
+                    if (hadConfirmedIdentity) {
+                        workerHandler?.post {
+                            resetPredictionForMarketChange(
+                                "فشل OCR في التحقق من الزوج أو الإطار؛ أُلغيت الإشارة السابقة."
+                            )
+                        }
+                    }
                     MarketScreenMetadataStore.setStatus(
                         this@ScreenAnalyzerService,
-                        "تعذرت قراءة معلومات الرسم: " + (error.message ?: "خطأ OCR")
+                        "تعذرت قراءة معلومات الرسم: " + (error.message ?: "خطأ OCR") +
+                            "؛ تم تعليق الإشارات حتى عودة التحقق."
                     )
                 }
                 .addOnCompleteListener(executor) {
