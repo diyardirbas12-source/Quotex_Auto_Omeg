@@ -48,8 +48,46 @@ object MarketScreenMetadataDetector {
         RegexOption.IGNORE_CASE
     )
 
+    private val overlayPairPattern = Regex("\\bM\\s*4\\s*/\\s*M\\s*1\\b", RegexOption.IGNORE_CASE)
+    private val overlayCandleCountPattern = Regex(
+        "\\bM\\s*1\\s*[:：]\\s*\\d+\\s*(?:CANDLES?|شموع)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * The Android floating panel is included in MediaProjection frames.
+     * Its own labels contain "M4/M1", the strategy name and the selected pair,
+     * which can be misread as broker metadata and create a false ambiguity.
+     * Remove only those known Q-LENS lines before parsing the broker screen.
+     */
+    internal fun containsOwnOverlayMetadata(ocrText: String): Boolean =
+        ocrText.lineSequence().any(::isOwnOverlayLine)
+
+    private fun stripOwnOverlayMetadata(ocrText: String): String =
+        ocrText.lineSequence()
+            .filterNot(::isOwnOverlayLine)
+            .joinToString("\\n")
+            .trim()
+
+    private fun isOwnOverlayLine(line: String): Boolean {
+        val upper = line.uppercase(Locale.ROOT)
+        return upper.contains("FIVE-STRATEGY") ||
+            upper.contains("FIVE STRATEGY") ||
+            overlayPairPattern.containsMatchIn(line) ||
+            overlayCandleCountPattern.containsMatchIn(line) ||
+            line.contains("الاستراتيجيات الخمس") ||
+            line.contains("موجّه M4", ignoreCase = true) ||
+            line.contains("موجه M4", ignoreCase = true) ||
+            line.contains("نظام السوق:") ||
+            line.contains("الأصل:") ||
+            line.contains("الاصل:") ||
+            line.contains("لا يوجد دخول") ||
+            upper.contains("NO ENTRY")
+    }
+
     fun parse(ocrText: String): DetectedMarketMetadata {
-        val normalized = ocrText.uppercase(Locale.ROOT)
+        val brokerText = stripOwnOverlayMetadata(ocrText)
+        val normalized = brokerText.uppercase(Locale.ROOT)
             .replace("／", "/")
             .replace("–", "-")
         val separatedPairs = pairRegex.findAll(normalized).mapNotNull { match ->
