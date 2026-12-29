@@ -66,7 +66,7 @@ object MarketScreenMetadataDetector {
     private fun stripOwnOverlayMetadata(ocrText: String): String =
         ocrText.lineSequence()
             .filterNot(::isOwnOverlayLine)
-            .joinToString("\\n")
+            .joinToString("\n")
             .trim()
 
     private fun isOwnOverlayLine(line: String): Boolean {
