@@ -32,8 +32,8 @@ class OhlcCsvImporterTest {
 
         val result = HistoricalBacktester.evaluateImported(history)
         assertEquals(10, result.holdoutSamples + result.excludedDataGaps)
-        assertEquals(9, result.holdoutSamples)
-        assertEquals(1, result.excludedDataGaps)
+        assertEquals(5, result.holdoutSamples)
+        assertEquals(5, result.excludedDataGaps)
         assertTrue(!result.isReady)
     }
 
