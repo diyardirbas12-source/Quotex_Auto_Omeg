@@ -1,6 +1,7 @@
 package com.quotexauto.omega
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.max
@@ -69,6 +70,14 @@ class HistoricalBacktesterTest {
         val result = HistoricalBacktester.evaluateImported(OhlcHistory("EUR/USD", "M5", bars))
         assertEquals("M5", result.timeframe)
         assertEquals("EUR/USD", result.asset)
+    }
+
+    @Test
+    fun historicalBaselineCountsOnlyDirectionsMeetingTheLiveMinimumScore() {
+        assertTrue(HistoricalBacktester.qualifiesBaselinePrediction("UP", 82))
+        assertTrue(HistoricalBacktester.qualifiesBaselinePrediction("DOWN", 96))
+        assertFalse(HistoricalBacktester.qualifiesBaselinePrediction("UP", 81))
+        assertFalse(HistoricalBacktester.qualifiesBaselinePrediction("SCAN", 99))
     }
 
     private fun series(size: Int): List<VisualCandle> =
