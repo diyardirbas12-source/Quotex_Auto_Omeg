@@ -8,14 +8,15 @@ import org.junit.Test
 
 class PaperSignalJournalStrategyFilterTest {
     @Test
-    fun onlyTheTwoActiveSetupsAreIncludedInOutcomeTracking() {
-        assertTrue(PaperSignalJournal.isTrackedStrategy(MultiStrategyM1Router.TREND_PULLBACK_NAME))
-        assertTrue(PaperSignalJournal.isTrackedStrategy(MultiStrategyM1Router.FALSE_BREAKOUT_NAME))
-        assertEquals(2, MultiStrategyM1Router.ACTIVE_STRATEGY_COUNT)
+    fun onlyTheTwoBbmaMarketModesAreIncludedInOutcomeTracking() {
+        assertTrue(PaperSignalJournal.isTrackedStrategy(BollingerMaEngine.TREND_SETUP_NAME))
+        assertTrue(PaperSignalJournal.isTrackedStrategy(BollingerMaEngine.RANGE_SETUP_NAME))
     }
 
     @Test
     fun legacyStrategiesAreNoLongerTracked() {
+        assertFalse(PaperSignalJournal.isTrackedStrategy("M1 Trend Pullback Continuation"))
+        assertFalse(PaperSignalJournal.isTrackedStrategy("M1 False Breakout Reversal"))
         assertFalse(PaperSignalJournal.isTrackedStrategy("Alligator Trend Continuation"))
         assertFalse(PaperSignalJournal.isTrackedStrategy("Donchian Channel Breakout"))
         assertFalse(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router · Ichimoku Cloud"))
