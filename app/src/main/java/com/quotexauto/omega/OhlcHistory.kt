@@ -172,6 +172,7 @@ object OhlcCsvImporter {
 /** App-private copy of the user's imported OHLC file; no network/API dependency. */
 data class PairWalkForwardSummary(
     val asset: String,
+    val timeframe: String = "M1",
     val historyCandles: Int,
     val holdoutSamples: Int,
     val predictions: Int,
@@ -268,15 +269,9 @@ object OhlcHistoryStore {
                 it.readText()
             }
         } catch (_: Exception) {
-            // Legacy files had no timeframe metadata. They are treated as M1 only.
-            if (cleanTimeframe != "M1") return null
-            try {
-                context.openFileInput(legacyFileName(asset)).bufferedReader(Charsets.UTF_8).use {
-                    it.readText()
-                }
-            } catch (_: Exception) {
-                return null
-            }
+            // Old per-asset files did not store timeframe metadata. Their interval
+            // cannot be proven from the stored record, so require a fresh import.
+            return null
         }
         return try {
             OhlcCsvImporter.parse(raw, asset, cleanTimeframe)
