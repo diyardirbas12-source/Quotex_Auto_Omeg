@@ -357,7 +357,7 @@ object PaperSignalJournal {
                     val outcome = cursor.getString(4) ?: "قيد الانتظار"
                     val time = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault())
                         .format(java.util.Date(cursor.getLong(5)))
-                    val strategy = cursor.getString(6) ?: "Adaptive Strategy"
+                    val strategy = cursor.getString(6) ?: MultiStrategyM1Router.STRATEGY_NAME
                     val label = when {
                         status == "PENDING" -> "معلّقة"
                         status == "STALE" -> "مستبعدة"
@@ -381,7 +381,7 @@ object PaperSignalJournal {
                 trackedStrategyArgs()
             ).use { cursor ->
                 while (cursor.moveToNext()) {
-                    val name = cursor.getString(0) ?: "Adaptive Strategy"
+                    val name = cursor.getString(0) ?: MultiStrategyM1Router.STRATEGY_NAME
                     val count = cursor.getInt(1)
                     val strategyWins = cursor.getInt(2)
                     val strategyLosses = cursor.getInt(3)
