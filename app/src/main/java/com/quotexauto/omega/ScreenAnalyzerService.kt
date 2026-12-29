@@ -91,8 +91,8 @@ class ScreenAnalyzerService : Service() {
 
     private val signalTimingGate = CandleCloseSignalGate()
     private val consensusGate = SignalConsensusGate(
-        windowSize = 5,
-        requiredMatches = 3,
+        windowSize = 3,
+        requiredMatches = 2,
         minimumScore = MultiStrategyM1Router.MIN_FINAL_SCORE
     )
     private val minuteClock = MonotonicMinuteClock()
@@ -102,7 +102,7 @@ class ScreenAnalyzerService : Service() {
     private val minuteLatch = MinuteSignalLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
     private var missedOpportunityMinutes = 0
-    private var lastQualificationReason = "جارٍ تحليل السوق وانتظار أول فرصة تستوفي شروط الانتقاء القوي."
+    private var lastQualificationReason = "جارٍ فحص استمرار الاتجاه بعد التصحيح والاختراق الكاذب المؤكد فقط."
     private var lastObservedClosedTrackId = 0L
     private var stableClosedTrackFrames = 0
     private var lastArchivedClosedTrackId = 0L
@@ -208,7 +208,7 @@ class ScreenAnalyzerService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("Q-Lens: تحليل شاشة Quotex يعمل")
-            .setContentText("تحكيم متعدد الاستراتيجيات M1 مع منع التعارض؛ تثبيت الإشارة قبل الدخول بنحو خمس ثوانٍ. لا ينفذ صفقات.")
+            .setContentText("إعدادان فنيان فقط على M1 مع سياق M4؛ تثبيت الإشارة قبل الدخول. لا ينفذ صفقات.")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -437,21 +437,13 @@ class ScreenAnalyzerService : Service() {
                     )
                     else -> {
                         val liveFormingCandle = visionResult.allCandles.lastOrNull()
-                        val learnedWeights = OnlineStrategyTrainer.weightsForPrediction(
-                            this@ScreenAnalyzerService, activePair
-                        )
-                        val donchianWeights = OnlineStrategyTrainer.weightsForPrediction(
-                            this@ScreenAnalyzerService, activePair + "|Donchian"
-                        )
                         MultiStrategyM1Router.evaluate(
                             visibleClosedCandles = visionResult.closedCandles,
                             formingCandle = liveFormingCandle,
                             quotexNowMillis = syncedQuotexNow,
                             diagnosticBase = baseDecision.copy(
                                 closedCandles = visionResult.closedCandles.size
-                            ),
-                            learnedWeights = learnedWeights,
-                            donchianWeights = donchianWeights
+                            )
                         )
                     }
                 }
@@ -511,7 +503,7 @@ class ScreenAnalyzerService : Service() {
                             activeTimeframe != "M1" -> "اختر إطار M1؛ موجّه الاستراتيجيات يعمل على شموع الدقيقة مباشرة."
                             !quotexClockReady -> "بانتظار مزامنة توقيت UTC الظاهر في Quotex."
                             !chartMinuteAligned -> "ساعة UTC تقدمت لكن انتقال الشمعة على الرسم لم يتأكد بعد."
-                            !historyReady -> "يلزم ظهور 50 شمعة M1 مغلقة وقراءة شمعة جارية؛ وسّع الرسم للخلف إن لزم."
+                            !historyReady -> "يلزم ظهور " + MultiStrategyM1Router.REQUIRED_CANDLES + " شمعة M1 مغلقة وقراءة شمعة جارية؛ وسّع الرسم للخلف إن لزم."
                             !visualReady -> "جودة قراءة الشموع غير كافية؛ أعد ضبط الرسم."
                             else -> "لم تجتمع شروط الاستراتيجية المناسبة لنظام السوق بعد."
                         }
@@ -685,14 +677,14 @@ class ScreenAnalyzerService : Service() {
                     !timeframeConfirmedForSession ->
                         "بانتظار تأكيد إطار الرسم من قراءتين OCR."
                     activeTimeframe != "M1" ->
-                        "اختر إطار M1 في Quotex؛ التحليل يعتمد 50 شمعة M1 مغلقة."
+                        "اختر إطار M1 في Quotex؛ المحرك يستخدم 40 شمعة M1 مغلقة وسياق M4."
                     !quotexClockReady ->
                         "بانتظار قراءتين متطابقتين لساعة UTC في Quotex."
                     !chartMinuteAligned ->
                         "بانتظار تأكيد انتقال الشمعة على الرسم مع الدقيقة UTC الحالية."
                     visionResult.closedCandles.size < MultiStrategyM1Router.REQUIRED_CANDLES ->
                         "شموع M1 المغلقة: " + visionResult.closedCandles.size + "/" + MultiStrategyM1Router.REQUIRED_CANDLES +
-                            "؛ وسّع الرسم لإظهار 50 شمعة على الأقل."
+                            "؛ وسّع الرسم لإظهار " + MultiStrategyM1Router.REQUIRED_CANDLES + " شمعة على الأقل."
                     publishSignalNow ->
                         "إشارة " + (if (stableDecision.signal == "UP") "صعود" else "هبوط") +
                             "؛ دخول " + entryClockText + " UTC، انتهاء " + expiryClockText + "."
@@ -1232,15 +1224,15 @@ class ScreenAnalyzerService : Service() {
             "نظام السوق: " + decision.marketRegime + " • الاستراتيجية: " + decision.strategyName +
                 " • شموع M1: " + decision.closedCandles +
                 "\nالأصل: " + pair + " • " + entryLabel +
-                "\nالاستراتيجيات الخمس وحالتها:\n" + decision.strategyConsensus.take(520)
+                "\nحالة الإعدادين:\n" + decision.strategyConsensus.take(520)
 
         reasonText?.text = when {
             !clockSynced ->
                 "بانتظار قراءتين متطابقتين لساعة UTC؛ لا تدخل الآن."
             MarketScreenMetadataStore.timeframe(this) != "M1" ->
-                "اختر إطار M1 في Quotex؛ المحرك يقرأ آخر 50 شمعة مغلقة مباشرة."
+                "اختر إطار M1 في Quotex؛ المحرك يقرأ 40 شمعة M1 مغلقة وسياق M4."
             decision.closedCandles < MultiStrategyM1Router.REQUIRED_CANDLES ->
-                "يلزم ظهور 50 شمعة M1 مغلقة؛ وسّع الرسم للخلف."
+                "يلزم ظهور 40 شمعة M1 مغلقة؛ وسّع الرسم للخلف."
             hasSignal ->
                 "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."
             else ->
