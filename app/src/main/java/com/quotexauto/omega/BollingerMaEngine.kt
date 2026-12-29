@@ -135,7 +135,7 @@ object BollingerMaEngine {
         val maSlopeAtr = (fastMa.last() - fastMa[slopeIndex]) / atr
 
         val regime = when {
-            currentRangeAtr > 2.6 || bandWidthAtr > 5.2 -> "تذبذب مرتفع"
+            currentRangeAtr > 2.6 -> "تذبذب مرتفع"
             maSpreadAtr >= 0.10 && maSlopeAtr >= 0.035 -> "اتجاه صاعد"
             maSpreadAtr <= -0.10 && maSlopeAtr <= -0.035 -> "اتجاه هابط"
             abs(maSpreadAtr) <= 0.12 && abs(maSlopeAtr) <= 0.075 &&
