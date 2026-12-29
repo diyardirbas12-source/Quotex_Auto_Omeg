@@ -90,12 +90,11 @@ class AdvancedStatsActivity : ComponentActivity() {
                             )
                             pairInput = selectedAsset
                             journal = PaperSignalJournal.readSummary(this@AdvancedStatsActivity)
+                            // Read Compose state on the UI coroutine before moving
+                            // the CPU-heavy CSV parser to Dispatchers.Default.
+                            val selectedTimeframe = importTimeframe.trim().uppercase(Locale.ROOT)
                             val parsed = withContext(Dispatchers.Default) {
-                                OhlcCsvImporter.parse(
-                                    rawCsv,
-                                    selectedAsset,
-                                    importTimeframe.trim().uppercase(Locale.ROOT)
-                                )
+                                OhlcCsvImporter.parse(rawCsv, selectedAsset, selectedTimeframe)
                             }
                             withContext(Dispatchers.IO) { OhlcHistoryStore.save(this@AdvancedStatsActivity, rawCsv, parsed) }
                             val tested = withContext(Dispatchers.Default) {
