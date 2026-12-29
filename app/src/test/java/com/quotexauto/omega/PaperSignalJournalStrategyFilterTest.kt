@@ -53,6 +53,51 @@ class PaperSignalJournalStrategyFilterTest {
     }
 
     @Test
+    fun bindsTargetCandleIdentityOnlyInsideItsOwnMinute() {
+        val targetInterval = 30_000_000L
+        assertEquals(
+            null,
+            PaperOutcomeEvaluator.targetTrackForInterval(
+                expectedIntervalId = targetInterval,
+                observedIntervalId = targetInterval - 1L,
+                formingTrackId = 51L
+            )
+        )
+        assertEquals(
+            52L,
+            PaperOutcomeEvaluator.targetTrackForInterval(
+                expectedIntervalId = targetInterval,
+                observedIntervalId = targetInterval,
+                formingTrackId = 52L
+            )
+        )
+        assertEquals(
+            null,
+            PaperOutcomeEvaluator.targetTrackForInterval(
+                expectedIntervalId = targetInterval,
+                observedIntervalId = targetInterval + 1L,
+                formingTrackId = 53L
+            )
+        )
+        assertEquals(
+            null,
+            PaperOutcomeEvaluator.targetTrackForInterval(
+                expectedIntervalId = targetInterval,
+                observedIntervalId = targetInterval,
+                formingTrackId = 0L
+            )
+        )
+    }
+
+    @Test
+    fun resolvesOnlyWhenTheExactTargetTrackBecomesClosed() {
+        assertTrue(PaperOutcomeEvaluator.isTargetCandleObserved(52L, 52L))
+        assertFalse(PaperOutcomeEvaluator.isTargetCandleObserved(52L, 51L))
+        assertFalse(PaperOutcomeEvaluator.isTargetCandleObserved(52L, 53L))
+        assertFalse(PaperOutcomeEvaluator.isTargetCandleObserved(0L, 52L))
+    }
+
+    @Test
     fun rejectsNonSignalAndUnrelatedStrategiesFromOutcomeTracking() {
         assertFalse(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router"))
         assertFalse(PaperSignalJournal.isTrackedStrategy("Random diagnostic"))
