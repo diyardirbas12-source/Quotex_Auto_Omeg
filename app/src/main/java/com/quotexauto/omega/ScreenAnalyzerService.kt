@@ -797,6 +797,8 @@ class ScreenAnalyzerService : Service() {
                             "تمت مزامنة توقيت UTC من الساعة الظاهرة في Quotex."
                         )
                     }
+                    val overlayMetadataDetected =
+                        MarketScreenMetadataDetector.containsOwnOverlayMetadata(recognized.text)
                     val parsed = MarketScreenMetadataDetector.parse(recognized.text)
                     val storedPair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
                     val storedTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
@@ -904,9 +906,17 @@ class ScreenAnalyzerService : Service() {
                             "تُراجع قراءة الزوج والإطار؛ يلزم تطابق قراءتين قبل السماح بالإشارات."
                         )
                     } else {
+                        val metadataMessage =
+                            if (overlayMetadataDetected &&
+                                (parsed.uniquePair == null || parsed.uniqueTimeframe == null)
+                            ) {
+                                "استُبعد نص نافذة Q-LENS العائمة من التعرف؛ صغّر النافذة أو حرّكها حتى يظهر اسم الزوج وإطار الرسم من Quotex بوضوح."
+                            } else {
+                                "لم تُقرأ هوية الزوج والإطار من الشاشة؛ لا تُصدر إشارة على بيانات غير مؤكدة."
+                            }
                         MarketScreenMetadataStore.setStatus(
                             this@ScreenAnalyzerService,
-                            "لم تُقرأ هوية الزوج والإطار من الشاشة؛ لا تُصدر إشارة على بيانات غير مؤكدة."
+                            metadataMessage
                         )
                     }
                 }
