@@ -325,13 +325,14 @@ class AdvancedStatsActivity : ComponentActivity() {
                         StatsCard("REAL PAPER JOURNAL • الأداء المحسوم") {
                             MetricRow("الإشارات المسجلة", journal.total.toString())
                             MetricRow("المعلّقة", journal.pending.toString())
+                            MetricRow("المستبعدة", journal.stale.toString())
                             MetricRow("المحسومة", journal.resolved.toString())
                             MetricRow("النتائج الصحيحة", journal.wins.toString())
                             MetricRow("الإشارات الخاطئة", journal.losses.toString())
                             MetricRow("التعادلات", journal.draws.toString())
                             MetricRow("نسبة النجاح الفعلية داخل السجل الورقي", winRate)
                             MetricRow("نسبة الخطأ داخل السجل الورقي", errorRate)
-                            Text("النسب أعلاه محسوبة من WIN وLOSS المسجلتين فقط، وتستثني التعادل والمعلّق. لا تُعرض نسبة قبل وجود نتائج حاسمة.", color = Color.LightGray, fontSize = 10.sp)
+                            Text("النسب أعلاه محسوبة من WIN وLOSS فقط، وتستثني التعادل والمعلّق والمستبعد. لا تُعرض نسبة قبل وجود نتائج حاسمة.", color = Color.LightGray, fontSize = 10.sp)
                         }
 
                         StatsCard("PAIR PERFORMANCE • الأداء لكل زوج") {
