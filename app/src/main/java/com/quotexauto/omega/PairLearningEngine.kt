@@ -755,8 +755,7 @@ object PairLearningRepository {
             history.asset, samples.size, 0, null, null, null, false,
             "بعد استبعاد العينات غير الصالحة، لم يتبقّ عدد كافٍ للتدريب."
         )
-        insertSamples(context.applicationContext, samples,
-            "CSV_M1|" + canonicalPair(history.asset) + "|" + history.importedAtMillis)
+        insertSamples(context.applicationContext, samples)
         val model = PairLearningEngine.train(history.asset, samples)
             ?: return PairModelTrainingReport(history.asset, samples.size, 0, null, null, null, false,
                 "لم يتمكن النموذج من تكوين اختبار تحقق زمني صالح.")
@@ -1047,11 +1046,11 @@ object PairLearningRepository {
         return result
     }
 
-    private fun insertSamples(context: Context, samples: List<PairModelSample>, sourcePrefix: String) {
+    private fun insertSamples(context: Context, samples: List<PairModelSample>) {
         val db = Database(context).writableDatabase
         db.beginTransaction()
         try {
-            samples.forEachIndexed { index, sample ->
+            samples.forEach { sample ->
                 val values = ContentValues().apply {
                     // Re-importing the same M1 history must replace the sample
                     // for the same candle timestamp, not inflate the training count.
