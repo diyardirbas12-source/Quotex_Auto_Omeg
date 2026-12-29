@@ -63,9 +63,11 @@ object PaperOutcomeEvaluator {
     fun targetTrackForInterval(
         expectedIntervalId: Long,
         observedIntervalId: Long,
+        sourceTrackId: Long,
         formingTrackId: Long
     ): Long? = formingTrackId.takeIf {
-        expectedIntervalId > 0L && observedIntervalId == expectedIntervalId && formingTrackId > 0L
+        expectedIntervalId > 0L && observedIntervalId == expectedIntervalId &&
+            sourceTrackId > 0L && formingTrackId > 0L && formingTrackId != sourceTrackId
     }
 }
 
@@ -77,7 +79,7 @@ object PaperOutcomeEvaluator {
  */
 object PaperSignalJournal {
     private const val DB_NAME = "q_lens_paper_journal.db"
-    private const val DB_VERSION = 6
+    private const val DB_VERSION = 7
     private const val TABLE = "paper_signals"
     private const val SETTINGS = "q_lens_journal_settings"
     private const val ACTIVE_STRATEGY_NAME = M1AlligatorStrategy.STRATEGY_NAME
@@ -217,10 +219,14 @@ object PaperSignalJournal {
                 // A signal is published before its target minute starts. Bind the
                 // target's track identity only after that exact minute is visible;
                 // never reuse the pre-entry forming candle's identity.
+                // Negative IDs encode the pre-entry/source candle. The target
+                // can be bound only to a different track observed during its own
+                // minute, never to the stale chart frame around the boundary.
+                val sourceTrackId = (-record.targetTrackId).takeIf { record.targetTrackId < 0L } ?: 0L
                 val observedTargetTrack = PaperOutcomeEvaluator.targetTrackForInterval(
-                    record.targetInterval, observedIntervalId, targetTrackId
+                    record.targetInterval, observedIntervalId, sourceTrackId, targetTrackId
                 )
-                if (record.targetTrackId == 0L && observedTargetTrack != null) {
+                if (record.targetTrackId < 0L && observedTargetTrack != null) {
                     db.update(
                         TABLE,
                         ContentValues().apply { put("target_track_id", observedTargetTrack) },
@@ -270,7 +276,7 @@ object PaperSignalJournal {
                 }
             }
 
-            if (recordNewSignal && safeEntryValue != null &&
+            if (recordNewSignal && safeEntryValue != null && targetTrackId > 0L &&
                 isTrackedStrategy(decision.strategyName) &&
                 (decision.signal == "UP" || decision.signal == "DOWN")) {
                 val target = if (targetIntervalId == Long.MIN_VALUE) now / 60_000L else targetIntervalId
@@ -279,8 +285,9 @@ object PaperSignalJournal {
                     put("source_key", signalKey)
                     put("pair", selectedPair)
                     put("entry_key", key)
-                    // It is intentionally zero until the target M1 minute is observed.
-                    put("target_track_id", 0L)
+                    // Negative value records the pre-entry candle. A distinct track
+                    // must appear in the target minute before this row can be resolved.
+                    put("target_track_id", -targetTrackId)
                     put("target_interval", target)
                     put("expires_at", expiresAt)
                     put("created_at", displayNow)
@@ -561,6 +568,11 @@ object PaperSignalJournal {
                 db.execSQL("ALTER TABLE $TABLE ADD COLUMN target_track_id INTEGER NOT NULL DEFAULT 0")
                 // Earlier pending rows were keyed only by a changing screenshot signature.
                 // They cannot prove which M1 candle is the target, so exclude them safely.
+                db.execSQL("UPDATE $TABLE SET status='STALE', outcome=NULL WHERE status='PENDING'")
+            }
+            if (oldVersion < 7) {
+                // Version 6 stored the pre-entry forming candle as the target ID.
+                // That identity is not the next-minute candle; invalidate such rows.
                 db.execSQL("UPDATE $TABLE SET status='STALE', outcome=NULL WHERE status='PENDING'")
             }
         }
