@@ -93,7 +93,7 @@ class ScreenAnalyzerService : Service() {
     private val consensusGate = SignalConsensusGate(
         windowSize = 3,
         requiredMatches = 2,
-        minimumScore = MultiStrategyM1Router.MIN_FINAL_SCORE
+        minimumScore = BollingerMaEngine.MIN_FINAL_SCORE
     )
     private val minuteClock = MonotonicMinuteClock()
     private val quotexClock = QuotexClockSynchronizer()
@@ -102,7 +102,7 @@ class ScreenAnalyzerService : Service() {
     private val minuteLatch = MinuteSignalLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
     private var missedOpportunityMinutes = 0
-    private var lastQualificationReason = "جارٍ فحص استمرار الاتجاه بعد التصحيح والاختراق الكاذب المؤكد فقط."
+    private var lastQualificationReason = "جارٍ تحليل Bollinger Bands وEMA20/EMA40 من الشموع المرئية."
     private var lastObservedClosedTrackId = 0L
     private var stableClosedTrackFrames = 0
     private var lastArchivedClosedTrackId = 0L
@@ -208,7 +208,7 @@ class ScreenAnalyzerService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("Q-Lens: تحليل شاشة Quotex يعمل")
-            .setContentText("إعدادان فنيان فقط على M1 مع سياق M4؛ تثبيت الإشارة قبل الدخول. لا ينفذ صفقات.")
+            .setContentText("استراتيجية BB/MA فقط على M1 مع سياق M4؛ تثبيت الإشارة قبل الدخول. لا ينفذ صفقات.")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -277,7 +277,7 @@ class ScreenAnalyzerService : Service() {
         lastQualificationReason = "محرك M1 بإعدادين فقط؛ تثبيت اتجاه القراءة قبل الدخول."
         quotexClock.reset()
         chartMinuteAlignmentGuard.reset()
-        latchedDecision = MultiStrategyM1Router.waitDecision(
+        latchedDecision = BollingerMaEngine.waitDecision(
             "اختر إطار M1؛ يفحص محرك M4 إعداد استمرار الاتجاه أو الاختراق الكاذب فقط.",
             0
         )
@@ -374,7 +374,7 @@ class ScreenAnalyzerService : Service() {
                         unchangedVisualFrames, quotexClockReady
                     )
                 ) {
-                    val frozen = MultiStrategyM1Router.waitDecision(
+                    val frozen = BollingerMaEngine.waitDecision(
                         "لم تتغير صورة الرسم ولم تعد ساعة UTC الظاهرة تتقدم بصورة متزامنة؛ أُوقف التحليل لاحتمال تجمّد الالتقاط.",
                         detectedVision.closedCandles.size
                     )
@@ -394,7 +394,7 @@ class ScreenAnalyzerService : Service() {
                     // A previously locked call/put must not survive expiry of the
                     // visible Quotex clock sync and reappear as a late entry.
                     minuteLatch.reset()
-                    latchedDecision = MultiStrategyM1Router.waitDecision(
+                    latchedDecision = BollingerMaEngine.waitDecision(
                         "انتهت صلاحية مزامنة ساعة Quotex؛ أُلغيت الإشارة السابقة حتى تعود قراءتا UTC متوافقتين.",
                         visionResult.closedCandles.size
                     )
@@ -411,36 +411,38 @@ class ScreenAnalyzerService : Service() {
                     )
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
                 val selectedDecision = when {
-                    !pairConfirmedForSession -> MultiStrategyM1Router.waitDecision(
+                    !pairConfirmedForSession -> BollingerMaEngine.waitDecision(
                         "لم يتم تأكيد زوج التداول الظاهر في الرسم بقراءتين OCR؛ أُوقفت الإشارات لمنع تسجيلها على زوج خاطئ.",
                         visionResult.closedCandles.size
                     )
-                    !timeframeConfirmedForSession -> MultiStrategyM1Router.waitDecision(
+                    !timeframeConfirmedForSession -> BollingerMaEngine.waitDecision(
                         "لم يتم تأكيد إطار الرسم بقراءتين OCR؛ لن أتعامل مع شموع إطار غير معروف على أنها M1.",
                         visionResult.closedCandles.size
                     )
-                    activeTimeframe != "M1" -> MultiStrategyM1Router.waitDecision(
-                        "اختر إطار M1 في Quotex؛ الإعدادان الوحيدان يعملان على شموع الدقيقة.",
+                    activeTimeframe != "M1" -> BollingerMaEngine.waitDecision(
+                        "اختر إطار M1 في Quotex؛ إعداد BB/MA الوحيدان يعملان على شموع الدقيقة.",
                         visionResult.closedCandles.size
                     )
-                    !quotexClockReady || syncedQuotexNow == null -> MultiStrategyM1Router.waitDecision(
+                    !quotexClockReady || syncedQuotexNow == null -> BollingerMaEngine.waitDecision(
                         "بانتظار مزامنة ساعة Quotex UTC قبل محاذاة M1 مع سياق M4.",
                         visionResult.closedCandles.size
                     )
-                    !chartMinuteAligned -> MultiStrategyM1Router.waitDecision(
+                    !chartMinuteAligned -> BollingerMaEngine.waitDecision(
                         "ساعة UTC تقدمت، لكن الشارت لم يؤكد بعد انتقال الشمعة السابقة إلى مغلقة وظهور شمعة دقيقة جديدة؛ تم تعليق الإشارة.",
                         visionResult.closedCandles.size
                     )
-                    visionResult.diagnostics.visualFreezeFrames >= 7 -> MultiStrategyM1Router.waitDecision(
+                    visionResult.diagnostics.visualFreezeFrames >= 7 -> BollingerMaEngine.waitDecision(
                         "الرسم متجمّد؛ تم إيقاف الإعدادين حتى تعود بيانات الشموع للتحديث.",
                         visionResult.closedCandles.size
                     )
                     else -> {
                         val liveFormingCandle = visionResult.allCandles.lastOrNull()
-                        MultiStrategyM1Router.evaluate(
+                        BollingerMaEngine.evaluate(
                             visibleClosedCandles = visionResult.closedCandles,
                             formingCandle = liveFormingCandle,
                             quotexNowMillis = syncedQuotexNow,
+                            activePair = activePair,
+                            context = this@ScreenAnalyzerService,
                             diagnosticBase = baseDecision.copy(
                                 closedCandles = visionResult.closedCandles.size
                             )
@@ -462,12 +464,12 @@ class ScreenAnalyzerService : Service() {
                     val preparedForThisMinute = minuteLatch.decisionFor(intervalId)
                     if (preparedForThisMinute != null) {
                         missedOpportunityMinutes = 0
-                        lastQualificationReason = "تم العثور على فرصة اجتازت شروط الانتقاء قبل افتتاح هذه الدقيقة."
+                        lastQualificationReason = "تم العثور على فرصة BB/MA اجتازت شروط الدخول قبل افتتاح هذه الدقيقة."
                         latchedDecision = preparedForThisMinute
                     } else {
                         missedOpportunityMinutes += 1
-                        latchedDecision = MultiStrategyM1Router.waitDecision(
-                            "لم تظهر فرصة قوية في النافذة السابقة؛ تم تجاوز هذه الدقيقة. يستمر البحث دون إصدار إشارة ضعيفة.",
+                        latchedDecision = BollingerMaEngine.waitDecision(
+                            "لم يكتمل إعداد BB/MA في النافذة السابقة؛ تم تجاوز هذه الدقيقة ويستمر الفحص دون فرض إشارة.",
                             0
                         )
                     }
@@ -481,7 +483,7 @@ class ScreenAnalyzerService : Service() {
                 val hasDirection = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
                 val nextIntervalId = intervalId + 1L
                 val historyReady = activeTimeframe == "M1" &&
-                    visionResult.closedCandles.size >= MultiStrategyM1Router.REQUIRED_CANDLES
+                    visionResult.closedCandles.size >= BollingerMaEngine.REQUIRED_CANDLES
                 val visualReady =
                     diagnostics.visualFreezeFrames < 7 &&
                         diagnostics.acceptedCandles >= 4 &&
@@ -491,7 +493,7 @@ class ScreenAnalyzerService : Service() {
                     quotexClockReady &&
                         chartMinuteAligned &&
                         hasDirection &&
-                        liveCandidate.strengthScore >= MultiStrategyM1Router.MIN_FINAL_SCORE &&
+                        liveCandidate.strengthScore >= BollingerMaEngine.MIN_FINAL_SCORE &&
                         historyReady &&
                         visualReady
 
@@ -500,12 +502,12 @@ class ScreenAnalyzerService : Service() {
                         signal = "SCAN",
                         strengthScore = 0,
                         reason = when {
-                            activeTimeframe != "M1" -> "اختر إطار M1؛ إعدادا الدخول يعملان على شموع الدقيقة مباشرة."
+                            activeTimeframe != "M1" -> "اختر إطار M1؛ استراتيجية BB/MA تعمل على شموع الدقيقة مباشرة."
                             !quotexClockReady -> "بانتظار مزامنة توقيت UTC الظاهر في Quotex."
                             !chartMinuteAligned -> "ساعة UTC تقدمت لكن انتقال الشمعة على الرسم لم يتأكد بعد."
-                            !historyReady -> "يلزم ظهور " + MultiStrategyM1Router.REQUIRED_CANDLES + " شمعة M1 مغلقة وقراءة شمعة جارية؛ وسّع الرسم للخلف إن لزم."
+                            !historyReady -> "يلزم ظهور " + BollingerMaEngine.REQUIRED_CANDLES + " شمعة M1 مغلقة وقراءة شمعة جارية؛ وسّع الرسم للخلف إن لزم."
                             !visualReady -> "جودة قراءة الشموع غير كافية؛ أعد ضبط الرسم."
-                            else -> "لم تكتمل شروط Trend Pullback أو False Breakout بعد."
+                            else -> "لم تكتمل شروط BB/MA بعد."
                         }
                     )
                     lastQualificationReason = consensusInput.reason
@@ -517,7 +519,7 @@ class ScreenAnalyzerService : Service() {
                                 it.signal == liveCandidate.signal
                         }
                         if (finalCandidate != null &&
-                            finalCandidate.strengthScore >= MultiStrategyM1Router.MIN_FINAL_SCORE) {
+                            finalCandidate.strengthScore >= BollingerMaEngine.MIN_FINAL_SCORE) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
                                     " الإشارة تثبت قبل موعد الدخول بخمس ثوانٍ بتوقيت UTC المقروء من Quotex."
@@ -538,7 +540,7 @@ class ScreenAnalyzerService : Service() {
                     consensusGate.reset()
                 }
 
-                val stableDecision = latchedDecision ?: MultiStrategyM1Router.waitDecision(
+                val stableDecision = latchedDecision ?: BollingerMaEngine.waitDecision(
                     "بانتظار اكتمال قراءات كافية لتثبيت أول إشارة.",
                     0
                 )
@@ -549,20 +551,20 @@ class ScreenAnalyzerService : Service() {
                     rawAnalysis.decision.signal == "UP" || rawAnalysis.decision.signal == "DOWN"
                 val displayDecision = when {
                     !pairConfirmedForSession || !timeframeConfirmedForSession ->
-                        MultiStrategyM1Router.waitDecision(
+                        BollingerMaEngine.waitDecision(
                             MarketScreenMetadataStore.status(this@ScreenAnalyzerService).takeIf {
                                 it.isNotBlank()
                             } ?: "الزوج أو الإطار الحالي غير مؤكدين من الشاشة؛ لا توجد إشارة دخول صالحة.",
                             rawAnalysis.closedCandles.size
                         )
-                    !quotexClockReady -> MultiStrategyM1Router.waitDecision(
+                    !quotexClockReady -> BollingerMaEngine.waitDecision(
                         "ساعة Quotex UTC غير متزامنة؛ لا أعرض إشارة دخول قبل قراءتين حديثتين ومتوافقتين من الشاشة.",
                         rawAnalysis.closedCandles.size
                     ).copy(
                         marketRegime = rawAnalysis.decision.marketRegime,
                         strategyConsensus = rawAnalysis.decision.strategyConsensus
                     )
-                    !chartMinuteAligned -> MultiStrategyM1Router.waitDecision(
+                    !chartMinuteAligned -> BollingerMaEngine.waitDecision(
                         "توقيت الشاشة تحرّك، لكن هوية الشمعة المغلقة والجارية لم تتطابق بعد مع الدقيقة الحالية؛ لا أعرض إشارة متأخرة.",
                         rawAnalysis.closedCandles.size
                     ).copy(
@@ -593,9 +595,9 @@ class ScreenAnalyzerService : Service() {
                     diagnostics.acceptedCandles >= 4 &&
                     diagnostics.detectionQuality >= 0.55 &&
                     diagnostics.geometryQuality >= 0.55 &&
-                    rawAnalysis.closedCandles.size >= MultiStrategyM1Router.REQUIRED_CANDLES &&
+                    rawAnalysis.closedCandles.size >= BollingerMaEngine.REQUIRED_CANDLES &&
                     (rawAnalysis.allCandles.lastOrNull()?.trackId ?: 0L) > 0L &&
-                    MultiStrategyM1Router.mapClosedBarsToQuotexMinutes(
+                    BollingerMaEngine.mapClosedBarsToQuotexMinutes(
                         rawAnalysis.closedCandles, syncedQuotexNow
                     ) != null
 
@@ -677,14 +679,14 @@ class ScreenAnalyzerService : Service() {
                     !timeframeConfirmedForSession ->
                         "بانتظار تأكيد إطار الرسم من قراءتين OCR."
                     activeTimeframe != "M1" ->
-                        "اختر إطار M1 في Quotex؛ المحرك يستخدم 40 شمعة M1 مغلقة وسياق M4."
+                        "اختر إطار M1 في Quotex؛ المحرك يستخدم 40 شمعة M1 مغلقة وقراءة شمعة جارية."
                     !quotexClockReady ->
                         "بانتظار قراءتين متطابقتين لساعة UTC في Quotex."
                     !chartMinuteAligned ->
                         "بانتظار تأكيد انتقال الشمعة على الرسم مع الدقيقة UTC الحالية."
-                    visionResult.closedCandles.size < MultiStrategyM1Router.REQUIRED_CANDLES ->
-                        "شموع M1 المغلقة: " + visionResult.closedCandles.size + "/" + MultiStrategyM1Router.REQUIRED_CANDLES +
-                            "؛ وسّع الرسم لإظهار " + MultiStrategyM1Router.REQUIRED_CANDLES + " شمعة على الأقل."
+                    visionResult.closedCandles.size < BollingerMaEngine.REQUIRED_CANDLES ->
+                        "شموع M1 المغلقة: " + visionResult.closedCandles.size + "/" + BollingerMaEngine.REQUIRED_CANDLES +
+                            "؛ وسّع الرسم لإظهار " + BollingerMaEngine.REQUIRED_CANDLES + " شمعة على الأقل."
                     publishSignalNow ->
                         "إشارة " + (if (stableDecision.signal == "UP") "صعود" else "هبوط") +
                             "؛ دخول " + entryClockText + " UTC، انتهاء " + expiryClockText + "."
@@ -980,7 +982,7 @@ class ScreenAnalyzerService : Service() {
         minuteLatch.reset()
         missedOpportunityMinutes = 0
         lastQualificationReason = "أُعيد بدء الانتقاء بسبب تغيير الزوج أو إطار الرسم."
-        latchedDecision = MultiStrategyM1Router.waitDecision(
+        latchedDecision = BollingerMaEngine.waitDecision(
             reason + "؛ تم إلغاء الإشارة السابقة حتى لا تنتقل بين أزواج أو أطر مختلفة.",
             0
         )
@@ -1231,12 +1233,12 @@ class ScreenAnalyzerService : Service() {
                 "بانتظار قراءتين متطابقتين لساعة UTC؛ لا تدخل الآن."
             MarketScreenMetadataStore.timeframe(this) != "M1" ->
                 "اختر إطار M1 في Quotex؛ المحرك يقرأ 40 شمعة M1 مغلقة وسياق M4."
-            decision.closedCandles < MultiStrategyM1Router.REQUIRED_CANDLES ->
+            decision.closedCandles < BollingerMaEngine.REQUIRED_CANDLES ->
                 "يلزم ظهور 40 شمعة M1 مغلقة؛ وسّع الرسم للخلف."
             hasSignal ->
                 "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."
             else ->
-                decision.reason + " لا تدخل الآن؛ الإعدادان لم يعطيا تأكيدًا صالحًا."
+                decision.reason + " لا تدخل الآن؛ إعداد BB/MA لم يعطيا تأكيدًا صالحًا."
         } + " • العدّ: " + secondsToEntry + " ث"
 
         showOverlay()
