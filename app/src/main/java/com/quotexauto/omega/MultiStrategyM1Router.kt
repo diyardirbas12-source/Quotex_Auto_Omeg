@@ -178,7 +178,7 @@ object MultiStrategyM1Router {
         }
         // Treat independent directional context as a hard safety gate, not another vote.
         if (hasStrongDirectionConflict(
-                marketContext.fusedDirection, m4.signal, marketContext.fusedStrength, 0.78
+                marketContext.fusedDirection, m4.signal, marketContext.fusedStrength, 0.86
             )
         ) {
             return waitDecision(
@@ -191,7 +191,7 @@ object MultiStrategyM1Router {
             )
         }
         if (hasStrongDirectionConflict(
-                closedStructure.direction, m4.signal, abs(closedStructure.score), 0.68
+                closedStructure.direction, m4.signal, abs(closedStructure.score), 0.82
             )
         ) {
             return waitDecision(
