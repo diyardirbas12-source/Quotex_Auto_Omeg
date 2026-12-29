@@ -558,7 +558,9 @@ class ScreenAnalyzerService : Service() {
                 val displayDecision = when {
                     !pairConfirmedForSession || !timeframeConfirmedForSession ->
                         MultiStrategyM1Router.waitDecision(
-                            "الزوج أو الإطار الحالي غير مؤكدين من الشاشة؛ لا توجد إشارة دخول صالحة.",
+                            MarketScreenMetadataStore.status(this@ScreenAnalyzerService).takeIf {
+                                it.isNotBlank()
+                            } ?: "الزوج أو الإطار الحالي غير مؤكدين من الشاشة؛ لا توجد إشارة دخول صالحة.",
                             rawAnalysis.closedCandles.size
                         )
                     !quotexClockReady -> MultiStrategyM1Router.waitDecision(
