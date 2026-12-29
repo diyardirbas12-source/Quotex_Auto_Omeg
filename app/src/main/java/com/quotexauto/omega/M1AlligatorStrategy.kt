@@ -21,6 +21,7 @@ object M1AlligatorStrategy {
     const val REQUIRED_CANDLES = 50
     const val MIN_SCORE = 76
     const val STRATEGY_NAME = "Alligator Trend Continuation"
+    const val SETUP_KEY = "ALLIGATOR · Mature Trend Continuation"
 
     private const val RSI_PERIOD = 14
     private const val ATR_PERIOD = 14
@@ -46,7 +47,8 @@ object M1AlligatorStrategy {
         visibleClosedCandles: List<VisualCandle>,
         diagnosticBase: IndicatorDecision = waitDecision("جارٍ تحليل الرسم"),
         learnedWeights: StrategyWeights = StrategyWeights.DEFAULT,
-        formingCandle: VisualCandle? = null
+        formingCandle: VisualCandle? = null,
+        minimumScore: Int = MIN_SCORE
     ): IndicatorDecision {
         val count = visibleClosedCandles.size
         if (count < REQUIRED_CANDLES) {
@@ -270,10 +272,11 @@ object M1AlligatorStrategy {
         } else 0
         val score = (baseScore + learningAdjustment).coerceIn(0, 100)
 
-        if (score < MIN_SCORE) {
+        val requiredScore = minimumScore.coerceIn(MIN_SCORE, 90)
+        if (score < requiredScore) {
             return scan(
                 diagnosticBase, count,
-                "اكتملت الشروط الأساسية لكن توافقها ${score}/100 أقل من حد الإشارة القوية ${MIN_SCORE}/100.",
+                "اكتملت الشروط الأساسية لكن توافقها ${score}/100 أقل من حد الإشارة القوية ${requiredScore}/100.",
                 direction, volatilityRatio, aoNow, aoTwoBarsAgo, rsi
             )
         }

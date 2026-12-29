@@ -37,7 +37,10 @@ object IndependentMarketRegimeClassifier {
             else -> IndependentMarketRegime.TRANSITIONAL
         }
         val strategy = when (regime) {
-            IndependentMarketRegime.TREND -> MovingAverageOnlyStrategy.NAME
+            IndependentMarketRegime.TREND ->
+                if (bars.size >= M1AlligatorStrategy.REQUIRED_CANDLES &&
+                    efficiency >= 0.62 && displacementAtr >= 1.15
+                ) M1AlligatorStrategy.STRATEGY_NAME else MovingAverageOnlyStrategy.NAME
             IndependentMarketRegime.RANGE -> BollingerBandsOnlyStrategy.NAME
             else -> null
         }
@@ -251,32 +254,50 @@ object IndependentMarketStrategyRouter {
             "يلزم ظهور " + REQUIRED_CANDLES + " شمعة M1 مغلقة؛ المتاح " + count + ".",
             count, "بيانات M1 غير مكتملة"
         )
-        val closed = visibleClosedCandles.takeLast(REQUIRED_CANDLES)
+        val closed = visibleClosedCandles.takeLast(M1AlligatorStrategy.REQUIRED_CANDLES)
         if (closed.any { !IndependentMarketRegimeClassifier.valid(it) } ||
             closed.zipWithNext().any { it.first.x >= it.second.x }
         ) return waitDecision("تم رفض تسلسل الشموع أو هندسة OHLC غير الصالحة؛ لم تُشغّل أي استراتيجية.", count, "بيانات بصرية غير صالحة")
         val state = IndependentMarketRegimeClassifier.classify(closed)
         return when (state.regime) {
-            IndependentMarketRegime.TREND -> MovingAverageOnlyStrategy.evaluate(
-                closed, formingCandle, tuningForSetup(MovingAverageOnlyStrategy.SETUP_KEY), diagnosticBase
-            ).copy(
-                marketRegime = state.regime.label,
-                strategyConsensus = "تصنيف السوق: " + state.regime.label + "؛ تعمل " +
-                    MovingAverageOnlyStrategy.NAME + " وحدها. Bollinger مستبعدة."
-            )
+            IndependentMarketRegime.TREND -> when (state.strategyName) {
+                M1AlligatorStrategy.STRATEGY_NAME -> {
+                    val tuning = tuningForSetup(M1AlligatorStrategy.SETUP_KEY)
+                    M1AlligatorStrategy.evaluate(
+                        visibleClosedCandles = closed,
+                        diagnosticBase = diagnosticBase,
+                        learnedWeights = StrategyWeights.DEFAULT,
+                        formingCandle = formingCandle,
+                        minimumScore = tuning.minimumScore.coerceAtLeast(M1AlligatorStrategy.MIN_SCORE)
+                    ).copy(
+                        marketRegime = state.regime.label,
+                        strategyConsensus = "تصنيف السوق: اتجاه ناضج؛ تعمل " +
+                            M1AlligatorStrategy.STRATEGY_NAME + " وحدها. تم استبعاد EMA وBollinger."
+                    )
+                }
+                else -> MovingAverageOnlyStrategy.evaluate(
+                    closed.takeLast(REQUIRED_CANDLES), formingCandle,
+                    tuningForSetup(MovingAverageOnlyStrategy.SETUP_KEY), diagnosticBase
+                ).copy(
+                    marketRegime = state.regime.label,
+                    strategyConsensus = "اتجاه واضح غير ناضج بما يكفي للتمساح؛ تعمل " +
+                        MovingAverageOnlyStrategy.NAME + " وحدها. Alligator وBollinger مستبعدتان."
+                )
+            }
             IndependentMarketRegime.RANGE -> BollingerBandsOnlyStrategy.evaluate(
-                closed, formingCandle, tuningForSetup(BollingerBandsOnlyStrategy.SETUP_KEY), diagnosticBase
+                closed.takeLast(REQUIRED_CANDLES), formingCandle,
+                tuningForSetup(BollingerBandsOnlyStrategy.SETUP_KEY), diagnosticBase
             ).copy(
                 marketRegime = state.regime.label,
-                strategyConsensus = "تصنيف السوق: " + state.regime.label + "؛ تعمل " +
-                    BollingerBandsOnlyStrategy.NAME + " وحدها. المتوسطات مستبعدة."
+                strategyConsensus = "سوق عرضي؛ تعمل " + BollingerBandsOnlyStrategy.NAME +
+                    " وحدها. المتوسطات وAlligator مستبعدتان."
             )
             IndependentMarketRegime.HIGH_VOLATILITY -> waitDecision(
-                "اتساع الشمعة غير طبيعي؛ تم تعطيل الاستراتيجيتين حتى يهدأ التذبذب.",
+                "اتساع الشمعة غير طبيعي؛ تم تعطيل محركات MA وBollinger وAlligator حتى يهدأ التذبذب.",
                 count, state.regime.label, "لم تُشغّل أي استراتيجية ولم تُدمج المؤشرات."
             )
             IndependentMarketRegime.TRANSITIONAL -> waitDecision(
-                "السوق انتقالي ولا يملك اتجاهاً أو نطاقاً مستقراً؛ لن يتم فرض استراتيجية.",
+                "السوق انتقالي ولا يملك اتجاهاً أو نطاقاً مستقراً؛ لن يتم فرض MA أو Bollinger أو Alligator.",
                 count, state.regime.label, "لم تُشغّل أي استراتيجية؛ منعاً لتضارب الأنظمة."
             )
             IndependentMarketRegime.INSUFFICIENT_DATA -> waitDecision(

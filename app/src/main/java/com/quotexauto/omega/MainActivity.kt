@@ -101,9 +101,9 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 20.0.0  |  BOLLINGER + MOVING AVERAGE", color = accent, fontSize = 23.sp)
-                        Text("M1 ENTRY • BB(20,2σ) • EMA20/EMA40 • 40 CLOSED CANDLES", color = Color.LightGray, fontSize = 10.sp)
-                        Text("استراتيجية واحدة متكيفة: Bollinger Bands(20,2) مع EMA20/EMA40. يحدد وضع السوق من الشموع المرئية تلقائياً.", color = Color.LightGray, fontSize = 10.sp)
+                        Text("Q-LENS 22.0.0  |  MA + BOLLINGER + ALLIGATOR", color = accent, fontSize = 23.sp)
+                        Text("M1 ENTRY • BB(20,2σ) • EMA20/EMA40 • ALLIGATOR(13/8/5) • 40–50 CLOSED CANDLES", color = Color.LightGray, fontSize = 10.sp)
+                        Text("ثلاثة محركات مستقلة: EMA20/40 للاتجاه الأولي، Alligator للاتجاه الناضج، وBollinger للنطاق. يختار مصنّف السوق محركاً واحداً فقط تلقائياً.", color = Color.LightGray, fontSize = 10.sp)
                         Text("يتبع الأصل المفتوح حالياً على مخطط Quotex؛ غيّر الأصل من المنصة لتطبيق الاستراتيجية نفسها عليه.", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("BB + MA M1 ENGINE", color = accent, fontSize = 11.sp)
+                                Text("INDEPENDENT M1 STRATEGY ROUTER", color = accent, fontSize = 11.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text(snapshot.signal, color = signalColor, fontSize = 34.sp)
                                     Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 26.sp)
@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
                                     fontSize = 12.sp
                                 )
                                 Text("حالة السوق: " + snapshot.marketRegime + " | عرض BB/ATR: " + snapshot.volatilityRatio, color = Color.White, fontSize = 12.sp)
-                                Text("وضع الاتجاه: توافق EMA20/EMA40 وميل المتوسط، ثم تصحيح إلى EMA20 واستئناف مؤكد. وضع النطاق: رفض الحد الخارجي لـ Bollinger والعودة داخله مع تأكيد باتجاه الخط الأوسط.", color = Color.White, fontSize = 11.sp)
+                                Text("الاتجاه الناضج: Alligator SMMA(13/8/5) مع AO وRSI وتصحيح ثم اختراق. الاتجاه الأقل نضجاً: EMA20/EMA40 مع تصحيح واستئناف. السوق العرضي: رفض وإعادة دخول Bollinger. لا تعمل المحركات الثلاثة معاً.", color = Color.White, fontSize = 11.sp)
                                 Text("محرك القرار: " + snapshot.strategyConsensus, color = Color.LightGray, fontSize = 10.sp)
                                 Text(snapshot.reason, color = Color.White, fontSize = 12.sp)
                                 Text(snapshot.status, color = Color(0xFFB8C6D8), fontSize = 11.sp)
@@ -138,7 +138,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("M1 MARKET STATE + BB/MA", color = accent, fontSize = 11.sp)
+                                Text("M1 MARKET STATE + AUTOMATIC STRATEGY SELECTION", color = accent, fontSize = 11.sp)
                                 Text("تأكيد حركة M1: " + snapshot.instantTrend, color = Color.White, fontSize = 14.sp)
                                 Text("نظام السوق المختار: " + snapshot.overallTrend, color = Color.White, fontSize = 14.sp)
                                 Text(snapshot.ema, color = Color.LightGray, fontSize = 12.sp)
@@ -150,12 +150,12 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("ONE BB/MA STRATEGY", color = accent, fontSize = 11.sp)
-                                Text("1. Trend mode — EMA20/EMA40", color = Color.White, fontSize = 14.sp)
+                                Text("THREE INDEPENDENT STRATEGIES", color = accent, fontSize = 11.sp)
+                                Text("1. Trend continuation — EMA20/EMA40", color = Color.White, fontSize = 14.sp)
                                 Text("يعمل عند وضوح اتجاه المتوسطين. ينتظر التصحيح إلى EMA20 ثم شمعة M1 تستأنف الاتجاه، مع منع الدخول بعد امتداد سعري مفرط.", color = Color.LightGray, fontSize = 11.sp)
-                                Text("2. Range mode — Bollinger Re-entry", color = Color.White, fontSize = 14.sp)
-                                Text("يعمل في السوق العرضي فقط. ينتظر رفض الحد العلوي أو السفلي لـ Bollinger ثم تأكيد العودة باتجاه الخط الأوسط.", color = Color.LightGray, fontSize = 11.sp)
-                                Text("إذا لم تكتمل الشروط فلا تظهر إشارة. درجة الجودة ليست احتمال ربح.", color = Color(0xFFFFC56B), fontSize = 10.sp)
+                                Text("2. Mature trend — Alligator SMMA(13/8/5)", color = Color.White, fontSize = 14.sp)
+                                Text("يعمل فقط في الاتجاه الناضج إذا توفرت 50 شمعة M1: ترتيب خطوط التمساح، تأكيد AO وRSI، ارتداد منظم ثم اختراق وإغلاق مؤكّد.", color = Color.LightGray, fontSize = 11.sp)
+                                Text("3. Range reversal — Bollinger(20,2σ): يعمل فقط في النطاق المستقر بعد رفض الحد الخارجي والعودة داخله. إذا كان السوق انتقالياً أو شديد التذبذب فلن يُفرض أي محرك. درجة الجودة ليست احتمال ربح.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                             }
                         }
 

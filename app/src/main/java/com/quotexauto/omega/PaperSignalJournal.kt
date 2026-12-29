@@ -80,13 +80,17 @@ object PaperSignalJournal {
     private const val SETTINGS = "q_lens_journal_settings"
     private const val ACTIVE_STRATEGY_NAME = MovingAverageOnlyStrategy.NAME
     private const val SECONDARY_STRATEGY_NAME = BollingerBandsOnlyStrategy.NAME
-    private const val TRACKED_STRATEGY_FILTER = "(strategy_name = ? OR strategy_name = ?)"
+    private const val TERTIARY_STRATEGY_NAME = M1AlligatorStrategy.STRATEGY_NAME
+    private const val TRACKED_STRATEGY_FILTER =
+        "(strategy_name = ? OR strategy_name = ? OR strategy_name = ?)"
 
     private fun trackedStrategyArgs() =
-        arrayOf(ACTIVE_STRATEGY_NAME, SECONDARY_STRATEGY_NAME)
+        arrayOf(ACTIVE_STRATEGY_NAME, SECONDARY_STRATEGY_NAME, TERTIARY_STRATEGY_NAME)
 
     internal fun isTrackedStrategy(strategyName: String): Boolean =
-        strategyName == ACTIVE_STRATEGY_NAME || strategyName == SECONDARY_STRATEGY_NAME
+        strategyName == ACTIVE_STRATEGY_NAME ||
+            strategyName == SECONDARY_STRATEGY_NAME ||
+            strategyName == TERTIARY_STRATEGY_NAME
 
     fun activePair(context: Context): String = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
         .getString("active_pair", "غير محدد") ?: "غير محدد"
@@ -307,6 +311,7 @@ object PaperSignalJournal {
             val setupKey = when (strategy) {
                 MovingAverageOnlyStrategy.NAME -> MovingAverageOnlyStrategy.SETUP_KEY
                 BollingerBandsOnlyStrategy.NAME -> BollingerBandsOnlyStrategy.SETUP_KEY
+                M1AlligatorStrategy.STRATEGY_NAME -> M1AlligatorStrategy.SETUP_KEY
                 else -> null
             }
             if (setupKey != null) {

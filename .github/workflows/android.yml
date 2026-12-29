@@ -1,6 +1,6 @@
 name: Android Debug APK
 concurrency:
-  group: android-debug-apk-bbma-${{ github.ref }}
+  group: android-debug-apk-independent-alligator-${{ github.ref }}
   cancel-in-progress: true
 on:
   push:

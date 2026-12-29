@@ -2,6 +2,7 @@ package com.quotexauto.omega
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.max
 import kotlin.math.min
@@ -17,6 +18,22 @@ class IndependentMarketStrategyRouterTest {
         val decision = route(bars)
         assertEquals(MovingAverageOnlyStrategy.NAME, decision.strategyName)
         assertEquals("اتجاه واضح", decision.marketRegime)
+    }
+
+    @Test
+    fun matureTrendWithFiftyCandlesSelectsOnlyAlligator() {
+        val bars = (0 until 50).map { i ->
+            val close = 100.0 + i * 0.10
+            val open = close - 0.04
+            VisualCandle(i * 20, open, close + 0.08, open - 0.08, close, true)
+        }
+        val state = IndependentMarketRegimeClassifier.classify(bars)
+        assertEquals(IndependentMarketRegime.TREND, state.regime)
+        assertEquals(M1AlligatorStrategy.STRATEGY_NAME, state.strategyName)
+        val decision = route(bars)
+        assertEquals(M1AlligatorStrategy.STRATEGY_NAME, decision.strategyName)
+        assertTrue(decision.strategyConsensus.contains("Alligator"))
+        assertTrue(decision.strategyConsensus.contains("وحدها"))
     }
 
     @Test

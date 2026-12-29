@@ -1220,9 +1220,9 @@ class ScreenAnalyzerService : Service() {
             !clockSynced ->
                 "بانتظار قراءتين متطابقتين لساعة UTC؛ لا تدخل الآن."
             MarketScreenMetadataStore.timeframe(this) != "M1" ->
-                "اختر إطار M1 في Quotex؛ محرك الاستراتيجية المختارة يقرأ 40 شمعة M1 مغلقة وقراءة الشمعة الجارية."
+                "اختر إطار M1 في Quotex؛ MA/Bollinger تحتاجان 40 شمعة مغلقة، وAlligator يحتاج 50."
             decision.closedCandles < IndependentMarketStrategyRouter.REQUIRED_CANDLES ->
-                "يلزم ظهور 40 شمعة M1 مغلقة؛ وسّع الرسم للخلف."
+                "اعرض 40 شمعة لمحركي MA/Bollinger أو 50 شمعة لمحرك Alligator؛ وسّع الرسم للخلف."
             hasSignal ->
                 "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."
             else ->
