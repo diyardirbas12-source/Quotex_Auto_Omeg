@@ -58,7 +58,8 @@ object DonchianContinuation {
 }
 
 object TwoStrategySelector {
-    private const val MIN_STRATEGY_SCORE = M1AlligatorStrategy.MIN_SCORE
+    // Legacy selector only; the live five-strategy router uses its own adaptive threshold.
+    private const val MIN_STRATEGY_SCORE = 82
 
     /**
      * Conservative arbitration:

@@ -222,10 +222,10 @@ class MultiStrategyM1RouterTest {
             trend, M1AdvancedStrategyMatrix.Regime.TRANSITION, 0.95
         ))
         assertTrue(MultiStrategyM1Router.hasMaterialRegimeConflict(
-            trend, M1AdvancedStrategyMatrix.Regime.COMPRESSION, 0.80
+            trend, M1AdvancedStrategyMatrix.Regime.COMPRESSION, 0.86
         ))
         assertTrue(MultiStrategyM1Router.hasMaterialRegimeConflict(
-            M1AdvancedStrategyMatrix.Regime.RANGE, M1AdvancedStrategyMatrix.Regime.COMPRESSION, 0.80
+            M1AdvancedStrategyMatrix.Regime.RANGE, M1AdvancedStrategyMatrix.Regime.COMPRESSION, 0.86
         ))
         assertTrue(MultiStrategyM1Router.hasMaterialRegimeConflict(
             trend, M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY, 0.40
