@@ -1,0 +1,76 @@
+package com.quotexauto.omega
+
+import android.graphics.Bitmap
+import kotlin.math.min
+
+/**
+ * Bounded temporal image cache for candle-chart continuity checks.
+ * Stores only three small RGB_565 chart crops (not full screenshots).
+ */
+class CaptureFrameHistory(private val capacity: Int = 3) {
+    private val frames = ArrayDeque<Bitmap>()
+
+    @Synchronized
+    fun observe(source: Bitmap): Boolean {
+        val snapshot = createSnapshot(source) ?: return true
+        val previous = frames.lastOrNull()
+        val changed = previous == null || hasMeaningfulChange(previous, snapshot)
+        frames.addLast(snapshot)
+        while (frames.size > capacity.coerceAtLeast(1)) {
+            frames.removeFirst().recycle()
+        }
+        return changed
+    }
+
+    @Synchronized
+    fun clear() {
+        while (frames.isNotEmpty()) frames.removeFirst().recycle()
+    }
+
+    @Synchronized
+    fun retainedFrames(): Int = frames.size
+
+    private fun createSnapshot(source: Bitmap): Bitmap? {
+        var crop: Bitmap? = null
+        var scaled: Bitmap? = null
+        try {
+            val left = (source.width * 0.015f).toInt().coerceIn(0, source.width - 1)
+            val right = (source.width * 0.94f).toInt().coerceIn(left + 1, source.width)
+            val top = (source.height * 0.12f).toInt().coerceIn(0, source.height - 1)
+            val bottom = (source.height * 0.74f).toInt().coerceIn(top + 1, source.height)
+            crop = Bitmap.createBitmap(source, left, top, right - left, bottom - top)
+            val factor = min(1.0, min(420.0 / crop.width, 760.0 / crop.height))
+            val width = (crop.width * factor).toInt().coerceAtLeast(1)
+            val height = (crop.height * factor).toInt().coerceAtLeast(1)
+            scaled = Bitmap.createScaledBitmap(crop, width, height, false)
+            return scaled.copy(Bitmap.Config.RGB_565, false)
+        } catch (_: RuntimeException) {
+            return null
+        } finally {
+            if (scaled != null && scaled !== crop && !scaled.isRecycled) scaled.recycle()
+            if (crop != null && !crop.isRecycled) crop.recycle()
+        }
+    }
+
+    private fun hasMeaningfulChange(previous: Bitmap, current: Bitmap): Boolean {
+        if (previous.width != current.width || previous.height != current.height) return true
+        val columns = 32
+        val rows = 24
+        var changed = 0
+        var samples = 0
+        for (row in 0 until rows) {
+            val y = ((row + 0.5) * current.height / rows).toInt().coerceIn(0, current.height - 1)
+            for (column in 0 until columns) {
+                val x = ((column + 0.5) * current.width / columns).toInt().coerceIn(0, current.width - 1)
+                val a = previous.getPixel(x, y)
+                val b = current.getPixel(x, y)
+                val delta = kotlin.math.abs(((a shr 16) and 0xFF) - ((b shr 16) and 0xFF)) +
+                    kotlin.math.abs(((a shr 8) and 0xFF) - ((b shr 8) and 0xFF)) +
+                    kotlin.math.abs((a and 0xFF) - (b and 0xFF))
+                if (delta >= 42) changed++
+                samples++
+            }
+        }
+        return changed.toDouble() / samples.coerceAtLeast(1) >= 0.0025
+    }
+}
