@@ -262,16 +262,22 @@ object BollingerMaEngine {
         val lastIndex = closed.lastIndex
         val up = direction == "UP"
         val pullbackStart = (lastIndex - 5).coerceAtLeast(0)
-        val pullback = (pullbackStart..lastIndex).any { index ->
+        val pullbackIndices = (pullbackStart..lastIndex).filter { index ->
             val tolerance = atr * tuning.pullbackToleranceAtr
             closed[index].low <= fastMa[index] + tolerance &&
                 closed[index].high >= fastMa[index] - tolerance
         }
-        val impulseIndex = (lastIndex - 5).coerceAtLeast(0)
+        val pullbackIndex = pullbackIndices.lastOrNull() ?: return null
+
+        // Measure the impulse before the pullback, not through the pullback bar.
+        // Otherwise a valid retracement can mathematically erase the impulse
+        // that the setup is supposed to resume.
+        val impulseEndIndex = (pullbackIndex - 1).coerceAtLeast(1)
+        val impulseStartIndex = (impulseEndIndex - 4).coerceAtLeast(0)
         val impulse = if (up) {
-            closed.last().close - closed[impulseIndex].close
+            closed[impulseEndIndex].close - closed[impulseStartIndex].close
         } else {
-            closed[impulseIndex].close - closed.last().close
+            closed[impulseStartIndex].close - closed[impulseEndIndex].close
         }
         val body = bodyRatio(trigger)
         val closePos = closePosition(trigger)
