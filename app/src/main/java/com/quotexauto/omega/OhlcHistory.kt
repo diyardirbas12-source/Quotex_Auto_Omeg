@@ -156,6 +156,17 @@ object OhlcCsvImporter {
 
     private fun parseTimestamp(raw: String): Long? {
         val value = raw.trim().trim('"')
+        // Some exporters use a timezone-less compact calendar stamp
+        // (yyyyMMddHHmmss), not a Unix epoch. Interpret it explicitly as UTC.
+        if (value.length == 14 && value.all(Char::isDigit)) {
+            try {
+                return LocalDateTime.parse(
+                    value, DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
+                ).toInstant(ZoneOffset.UTC).toEpochMilli()
+            } catch (_: DateTimeParseException) {
+                return null
+            }
+        }
         value.toLongOrNull()?.let { numeric ->
             // Unix epochs appear in seconds, milliseconds, microseconds and
             // nanoseconds depending on the data exporter. Normalize them all
