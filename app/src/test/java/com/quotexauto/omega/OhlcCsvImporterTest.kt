@@ -38,6 +38,32 @@ class OhlcCsvImporterTest {
     }
 
     @Test
+    fun normalizesUnixEpochSecondsMillisecondsMicrosecondsAndNanoseconds() {
+        val expectedMillis = 1_700_000_000_000L
+        val samples = listOf(
+            "1700000000",
+            "1700000000000",
+            "1700000000000000",
+            "1700000000000000000"
+        )
+        samples.forEach { epoch ->
+            val rows = (0 until 60).joinToString("\n") { index ->
+                val numericTime = when (epoch.length) {
+                    10 -> 1_700_000_000L + index * 60L
+                    13 -> 1_700_000_000_000L + index * 60_000L
+                    16 -> 1_700_000_000_000_000L + index * 60_000_000L
+                    else -> 1_700_000_000_000_000_000L + index * 60_000_000_000L
+                }
+                val close = 1.1000 + index * 0.0001
+                "$numericTime," + (close - 0.00005) + "," + (close + 0.00008) + "," + (close - 0.00009) + "," + close
+            }
+            val history = OhlcCsvImporter.parse("timestamp,open,high,low,close\n" + rows, "EUR/USD", "M1")
+            assertEquals(expectedMillis, history.bars.first().timestampMillis)
+            assertEquals(0, history.missingIntervalCount)
+        }
+    }
+
+    @Test
     fun preservesTheImportedM5TimeframeAndChecksItsOwnInterval() {
         val rows = (0 until 60).joinToString("\n") { i ->
             val time = 1_700_000_000L + i * 300L
