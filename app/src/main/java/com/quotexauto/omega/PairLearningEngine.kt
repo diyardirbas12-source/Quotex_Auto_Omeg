@@ -1053,7 +1053,12 @@ object PairLearningRepository {
         try {
             samples.forEachIndexed { index, sample ->
                 val values = ContentValues().apply {
-                    put("sample_key", sourcePrefix + "|" + index)
+                    // Re-importing the same M1 history must replace the sample
+                    // for the same candle timestamp, not inflate the training count.
+                    put(
+                        "sample_key",
+                        "CSV_M1|" + canonicalPair(sample.pair) + "|" + sample.createdAt
+                    )
                     put("pair", canonicalPair(sample.pair))
                     put("created_at", sample.createdAt)
                     put("technical", encodeArray(sample.features.technical))
@@ -1063,7 +1068,7 @@ object PairLearningRepository {
                     put("predicted_up", -1.0)
                     put("source", "CSV_M1")
                 }
-                db.insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_IGNORE)
+                db.insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }
             samples.map { canonicalPair(it.pair) }.distinct().forEach { trimPair(db, it) }
             db.setTransactionSuccessful()
