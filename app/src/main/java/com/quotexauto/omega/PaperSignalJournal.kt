@@ -306,9 +306,11 @@ object PaperSignalJournal {
                     val strategy = cursor.getString(6) ?: "Adaptive Strategy"
                     val label = when {
                         status == "PENDING" -> "معلّقة"
+                        status == "STALE" -> "مستبعدة"
                         outcome == "WIN" -> "نجاح"
                         outcome == "LOSS" -> "خسارة"
-                        else -> "تعادل"
+                        outcome == "DRAW" -> "تعادل"
+                        else -> "غير محسومة"
                     }
                     recent.add("$time · $pair · $direction · $strategy · قوة $strength/100 · $label")
                 }
