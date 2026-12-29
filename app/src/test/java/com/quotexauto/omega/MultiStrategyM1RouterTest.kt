@@ -66,6 +66,28 @@ class MultiStrategyM1RouterTest {
     }
 
     @Test
+    fun refusesFormingCandleWhenAnUnseenMinuteMayExistBeforeIt() {
+        val history = risingBars(60)
+        val forming = VisualCandle(62, 57.08, 57.30, 57.02, 57.25, true)
+        assertFalse(MultiStrategyM1Router.hasConsistentFormingCandleSpacing(history, forming))
+    }
+
+    @Test
+    fun acceptsFormingCandleImmediatelyAfterClosedSequence() {
+        val history = risingBars(60)
+        val last = history.last()
+        val forming = VisualCandle(
+            last.x + 1,
+            last.close,
+            last.close + 0.10,
+            last.close - 0.02,
+            last.close + 0.08,
+            true
+        )
+        assertTrue(MultiStrategyM1Router.hasConsistentFormingCandleSpacing(history, forming))
+    }
+
+    @Test
     fun acceptsUniformlySpacedVisibleCandles() {
         assertTrue(MultiStrategyM1Router.hasConsistentHorizontalCadence(risingBars(60)))
     }
