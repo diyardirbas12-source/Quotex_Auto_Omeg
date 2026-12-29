@@ -270,19 +270,25 @@ object MultiStrategyM1Router {
         direction: String
     ): Int? {
         if (history.isEmpty() || direction !in setOf("UP", "DOWN") || !valid(trigger)) return null
-        val previousClose = history.last().close
+        val sweepCandle = history.last()
+        val previousClose = sweepCandle.close
+        val sweepMidpoint = (sweepCandle.high + sweepCandle.low) / 2.0
         val atr = atr(history)
         if (!atr.isFinite() || atr <= 1e-9) return null
         val range = (trigger.high - trigger.low).coerceAtLeast(1e-9)
         val bodyRatio = abs(trigger.close - trigger.open) / range
         val closePosition = ((trigger.close - trigger.low) / range).coerceIn(0.0, 1.0)
         val rangeAtr = range / atr
-        if (rangeAtr !in 0.12..2.20 || bodyRatio < 0.20) return null
+        if (rangeAtr !in 0.12..1.90 || bodyRatio < 0.22) return null
 
+        // Require displacement through the midpoint of the failed-break candle,
+        // not merely a candle of the same colour with a marginal close.
         val up = direction == "UP" && trigger.close > trigger.open &&
-            trigger.close > previousClose && closePosition >= 0.62
+            trigger.close > previousClose && trigger.close >= sweepMidpoint &&
+            closePosition >= 0.62
         val down = direction == "DOWN" && trigger.close < trigger.open &&
-            trigger.close < previousClose && closePosition <= 0.38
+            trigger.close < previousClose && trigger.close <= sweepMidpoint &&
+            closePosition <= 0.38
         if (!up && !down) return null
 
         val directionalClose = if (up) closePosition else 1.0 - closePosition
