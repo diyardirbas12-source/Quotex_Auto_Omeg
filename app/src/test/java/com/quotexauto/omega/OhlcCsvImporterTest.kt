@@ -51,6 +51,15 @@ class OhlcCsvImporterTest {
     }
 
     @Test
+    fun usesNarrowTimestampToleranceRatherThanAcceptingHalfOrOneAndHalfIntervals() {
+        assertTrue(OhlcCsvImporter.matchesExpectedInterval(61_000L, 60_000L))
+        assertTrue(!OhlcCsvImporter.matchesExpectedInterval(30_000L, 60_000L))
+        assertTrue(!OhlcCsvImporter.matchesExpectedInterval(90_000L, 60_000L))
+        assertTrue(!OhlcCsvImporter.matchesExpectedInterval(120_000L, 60_000L))
+        assertTrue(OhlcCsvImporter.matchesExpectedInterval(303_000L, 300_000L))
+    }
+
+    @Test
     fun recognizesFourMinuteDataIntervalSeparatelyFromM1() {
         assertEquals(240_000L, OhlcCsvImporter.expectedIntervalMillis("M4"))
         assertEquals(60_000L, OhlcCsvImporter.expectedIntervalMillis("M1"))
