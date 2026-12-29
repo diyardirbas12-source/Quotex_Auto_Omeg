@@ -274,11 +274,11 @@ class ScreenAnalyzerService : Service() {
         lastCaptureLatencyMs = 0L
         maxCaptureLatencyMs = 0L
         missedOpportunityMinutes = 0
-        lastQualificationReason = "تحكيم M1 متعدد الاستراتيجيات؛ لا تُعتمد الإشارة عند وجود تعارض قوي، والتثبيت قبل الدخول بنحو خمس ثوانٍ."
+        lastQualificationReason = "محرك M1 بإعدادين فقط؛ تثبيت اتجاه القراءة قبل الدخول."
         quotexClock.reset()
         chartMinuteAlignmentGuard.reset()
         latchedDecision = MultiStrategyM1Router.waitDecision(
-            "اختر إطار M1؛ يحلل الموجّه اتجاه M4 ثم ينتقي استراتيجيات M1 المؤيدة.",
+            "اختر إطار M1؛ يفحص محرك M4 إعداد استمرار الاتجاه أو الاختراق الكاذب فقط.",
             0
         )
         lastFrameAt = 0L
@@ -420,7 +420,7 @@ class ScreenAnalyzerService : Service() {
                         visionResult.closedCandles.size
                     )
                     activeTimeframe != "M1" -> MultiStrategyM1Router.waitDecision(
-                        "اختر إطار M1 في Quotex؛ موجّه الاستراتيجيات المتعدد يعمل على شموع الدقيقة.",
+                        "اختر إطار M1 في Quotex؛ الإعدادان الوحيدان يعملان على شموع الدقيقة.",
                         visionResult.closedCandles.size
                     )
                     !quotexClockReady || syncedQuotexNow == null -> MultiStrategyM1Router.waitDecision(
@@ -432,7 +432,7 @@ class ScreenAnalyzerService : Service() {
                         visionResult.closedCandles.size
                     )
                     visionResult.diagnostics.visualFreezeFrames >= 7 -> MultiStrategyM1Router.waitDecision(
-                        "الرسم متجمّد؛ تم إيقاف جميع مرشحي الاستراتيجيات لمنع الإشارة من إطار قديم.",
+                        "الرسم متجمّد؛ تم إيقاف الإعدادين حتى تعود بيانات الشموع للتحديث.",
                         visionResult.closedCandles.size
                     )
                     else -> {
@@ -500,12 +500,12 @@ class ScreenAnalyzerService : Service() {
                         signal = "SCAN",
                         strengthScore = 0,
                         reason = when {
-                            activeTimeframe != "M1" -> "اختر إطار M1؛ موجّه الاستراتيجيات يعمل على شموع الدقيقة مباشرة."
+                            activeTimeframe != "M1" -> "اختر إطار M1؛ إعدادا الدخول يعملان على شموع الدقيقة مباشرة."
                             !quotexClockReady -> "بانتظار مزامنة توقيت UTC الظاهر في Quotex."
                             !chartMinuteAligned -> "ساعة UTC تقدمت لكن انتقال الشمعة على الرسم لم يتأكد بعد."
                             !historyReady -> "يلزم ظهور " + MultiStrategyM1Router.REQUIRED_CANDLES + " شمعة M1 مغلقة وقراءة شمعة جارية؛ وسّع الرسم للخلف إن لزم."
                             !visualReady -> "جودة قراءة الشموع غير كافية؛ أعد ضبط الرسم."
-                            else -> "لم تجتمع شروط الاستراتيجية المناسبة لنظام السوق بعد."
+                            else -> "لم تكتمل شروط Trend Pullback أو False Breakout بعد."
                         }
                     )
                     lastQualificationReason = consensusInput.reason
@@ -694,11 +694,11 @@ class ScreenAnalyzerService : Service() {
                         "مرشح فني قوي مكتمل الشروط؛ بانتظار نافذة تثبيت الدخول. لا تدخل قبل ظهور الإشارة المقفلة."
                     signalTimingGate.isDeadlineMissed(now) &&
                         !minuteLatch.isLockedFor(intervalId + 1L) ->
-                        "لم تتكوّن إشارة قوية من الاستراتيجية المناسبة؛ يستمر التحليل للدقيقة التالية."
+                        "لم يكتمل أحد الإعدادين؛ يستمر الفحص للدقيقة التالية."
                     stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
                         "إشارة الدقيقة " + entryClockText + " UTC؛ مدة الصفقة دقيقة واحدة."
                     else ->
-                        "تحليل تكيفي متعدد الاستراتيجيات؛ لا تدخل قبل ظهور إشارة مقفلة."
+                        "تحليل الإعدادين فقط؛ لا تدخل قبل ظهور إشارة مقفلة."
                 }
                 VisionStateStore.write(
                     this@ScreenAnalyzerService,
@@ -1236,7 +1236,7 @@ class ScreenAnalyzerService : Service() {
             hasSignal ->
                 "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."
             else ->
-                decision.reason + " لا تدخل الآن؛ تُحجب الإشارة عند تعارض الاستراتيجيات."
+                decision.reason + " لا تدخل الآن؛ الإعدادان لم يعطيا تأكيدًا صالحًا."
         } + " • العدّ: " + secondsToEntry + " ث"
 
         showOverlay()
