@@ -353,24 +353,33 @@ class ScreenAnalyzerService : Service() {
                 lastVisualFingerprint = fingerprint
                 maybeDetectScreenMetadata(bitmap, captureDeviceEpoch)
                 val detectedVision = ChartVisionAnalyzer.analyze(bitmap)
-                val visionResult = if (unchangedVisualFrames >= 7) {
+                val syncedQuotexNow = quotexClock.now(deviceNow)
+                val now = syncedQuotexNow ?: deviceNow
+                val quotexClockReady = quotexClock.isSynchronized(deviceNow)
+                // A quiet chart may legitimately render identical candle pixels.
+                // Treat it as frozen only after the visible UTC clock also stops
+                // providing a fresh, consistent synchronization sample.
+                val effectiveFreezeFrames = VisualFreezeGuard.diagnosticFrameCount(
+                    unchangedVisualFrames, quotexClockReady
+                )
+                val visionResult = if (VisualFreezeGuard.isFrozen(
+                        unchangedVisualFrames, quotexClockReady
+                    )
+                ) {
                     val frozen = MultiStrategyM1Router.waitDecision(
-                        "تكررت بصمة صورة الشاشة دون أي تغير لعدة إطارات؛ أوقفت التحليل لمنع استخدام رسم متجمّد أو صورة قديمة.",
+                        "لم تتغير صورة الرسم ولم تعد ساعة UTC الظاهرة تتقدم بصورة متزامنة؛ أُوقف التحليل لاحتمال تجمّد الالتقاط.",
                         detectedVision.closedCandles.size
                     )
                     detectedVision.copy(
                         decision = frozen,
                         preCloseDecision = frozen,
-                        diagnostics = detectedVision.diagnostics.copy(visualFreezeFrames = unchangedVisualFrames)
+                        diagnostics = detectedVision.diagnostics.copy(visualFreezeFrames = effectiveFreezeFrames)
                     )
                 } else {
                     detectedVision.copy(
-                        diagnostics = detectedVision.diagnostics.copy(visualFreezeFrames = unchangedVisualFrames)
+                        diagnostics = detectedVision.diagnostics.copy(visualFreezeFrames = effectiveFreezeFrames)
                     )
                 }
-                val syncedQuotexNow = quotexClock.now(deviceNow)
-                val now = syncedQuotexNow ?: deviceNow
-                val quotexClockReady = quotexClock.isSynchronized(deviceNow)
                 if (!quotexClockReady &&
                     (latchedDecision?.signal == "UP" || latchedDecision?.signal == "DOWN")
                 ) {
