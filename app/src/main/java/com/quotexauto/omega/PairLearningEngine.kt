@@ -743,13 +743,15 @@ object PairLearningRepository {
         val samples = ArrayList<PairModelSample>()
         for (targetIndex in 51 until cut) {
             if (!isContinuous(history, targetIndex)) continue
-            val previous = bars[targetIndex - 1]
-            val target = bars[targetIndex]
-            if (abs(target.close - previous.close) <= max(1e-10, (previous.high - previous.low) * 0.005)) continue
+            val target = history.bars[targetIndex]
+            val actualDirection = CandleOutcomeMath.direction(
+                target.open, target.high, target.low, target.close
+            ) ?: continue
+            if (actualDirection == 0) continue
             val features = PairMlFeatureExtractor.extract(bars.subList(0, targetIndex)) ?: continue
             samples.add(PairModelSample(
-                pair = canonicalPair(history.asset), createdAt = history.bars[targetIndex].timestampMillis,
-                features = features, label = if (target.close > previous.close) 1 else -1
+                pair = canonicalPair(history.asset), createdAt = target.timestampMillis,
+                features = features, label = actualDirection
             ))
         }
         if (samples.size < PairLearningEngine.MIN_TRAINING_SAMPLES) return PairModelTrainingReport(
@@ -763,13 +765,15 @@ object PairLearningRepository {
         val holdout = ArrayList<PairModelSample>()
         for (targetIndex in cut until bars.size) {
             if (!isContinuous(history, targetIndex)) continue
-            val previous = bars[targetIndex - 1]
-            val target = bars[targetIndex]
-            if (abs(target.close - previous.close) <= max(1e-10, (previous.high - previous.low) * 0.005)) continue
+            val target = history.bars[targetIndex]
+            val actualDirection = CandleOutcomeMath.direction(
+                target.open, target.high, target.low, target.close
+            ) ?: continue
+            if (actualDirection == 0) continue
             val features = PairMlFeatureExtractor.extract(bars.subList(0, targetIndex)) ?: continue
             holdout.add(PairModelSample(
-                pair = canonicalPair(history.asset), createdAt = history.bars[targetIndex].timestampMillis,
-                features = features, label = if (target.close > previous.close) 1 else -1
+                pair = canonicalPair(history.asset), createdAt = target.timestampMillis,
+                features = features, label = actualDirection
             ))
         }
         val external = PairLearningEngine.evaluateExternal(model, holdout)
