@@ -106,7 +106,7 @@ class MultiStrategyM1RouterTest {
 
     private fun flatBars(size: Int): List<VisualCandle> =
         (0 until size).map { index ->
-            candle(index, 100.0, 100.20, 99.80, 100.02)
+            candle(index, 100.0, 100.10, 99.90, 100.02)
         }
 
     private fun candle(index: Int, open: Double, high: Double, low: Double, close: Double) =
