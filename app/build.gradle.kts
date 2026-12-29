@@ -16,7 +16,8 @@ android {
     buildFeatures { compose = true }
     buildTypes {
         getByName("debug") {
-            // Shrink the installable debug APK too; keep the actual UI/capture code.
+            // The distributed APK is not a debugger build, allowing R8 to remove unused code.
+            isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
