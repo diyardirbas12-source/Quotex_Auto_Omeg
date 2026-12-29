@@ -645,7 +645,7 @@ object PairLearningRepository {
     private const val MODEL_PREFIX = "approved_model_"
     private const val DEGRADED_PREFIX = "degraded_"
     private const val MODEL_CONTRACT_PREFIX = "model_data_contract_"
-    private const val MODEL_DATA_CONTRACT_VERSION = 2
+    private const val MODEL_DATA_CONTRACT_VERSION = 3
     private const val MAX_SAMPLES_PER_PAIR = 10_000
     private val trainingExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "q-lens-pair-training").apply { isDaemon = true }
@@ -686,7 +686,7 @@ object PairLearningRepository {
             put("pattern", features.pattern)
             put("label", label)
             put("predicted_up", predictedProbabilityUp.takeIf { it.isFinite() && it in 0.0..1.0 } ?: -1.0)
-            put("source", "LIVE")
+            put("source", "LIVE_M1_V2")
         }
         val insertedId = try {
             val result = db.insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_IGNORE)
@@ -1015,7 +1015,7 @@ object PairLearningRepository {
     fun sampleCount(context: Context, pair: String): Int {
         val db = Database(context.applicationContext).readableDatabase
         val count = db.rawQuery(
-            "SELECT COUNT(DISTINCT created_at) FROM $TABLE WHERE pair=? AND source IN ('LIVE','CSV_M1')",
+            "SELECT COUNT(DISTINCT created_at) FROM $TABLE WHERE pair=? AND source IN ('LIVE_M1_V2','CSV_M1')",
             arrayOf(canonicalPair(pair))
         ).use {
             if (it.moveToFirst()) it.getInt(0) else 0
@@ -1029,7 +1029,7 @@ object PairLearningRepository {
         val result = mutableListOf<PairModelSample>()
         db.rawQuery(
             "SELECT created_at, technical, sequence, pattern, label, predicted_up FROM $TABLE " +
-                "WHERE pair=? AND source IN ('LIVE','CSV_M1') ORDER BY created_at ASC LIMIT ?",
+                "WHERE pair=? AND source IN ('LIVE_M1_V2','CSV_M1') ORDER BY created_at ASC LIMIT ?",
             arrayOf(canonicalPair(pair), MAX_SAMPLES_PER_PAIR.toString())
         ).use { cursor ->
             while (cursor.moveToNext()) {
@@ -1074,7 +1074,7 @@ object PairLearningRepository {
                 // Imported OHLC replaces a live row if they describe the same bar.
                 db.delete(
                     TABLE,
-                    "pair=? AND source='LIVE' AND created_at IN " +
+                    "pair=? AND source='LIVE_M1_V2' AND created_at IN " +
                         "(SELECT created_at FROM $TABLE WHERE pair=? AND source='CSV_M1')",
                     arrayOf(pair, pair)
                 )
@@ -1094,8 +1094,8 @@ object PairLearningRepository {
 
     private fun trimPair(db: SQLiteDatabase, pair: String) {
         db.execSQL(
-            "DELETE FROM $TABLE WHERE pair=? AND source IN ('LIVE','CSV_M1') AND id NOT IN " +
-                "(SELECT id FROM $TABLE WHERE pair=? AND source IN ('LIVE','CSV_M1') ORDER BY created_at DESC LIMIT ?)",
+            "DELETE FROM $TABLE WHERE pair=? AND source IN ('LIVE_M1_V2','CSV_M1') AND id NOT IN " +
+                "(SELECT id FROM $TABLE WHERE pair=? AND source IN ('LIVE_M1_V2','CSV_M1') ORDER BY created_at DESC LIMIT ?)",
             arrayOf(pair, pair, MAX_SAMPLES_PER_PAIR)
         )
     }
@@ -1104,7 +1104,7 @@ object PairLearningRepository {
         val db = Database(context).readableDatabase
         val probabilities = mutableListOf<Pair<Double, Int>>()
         db.rawQuery(
-            "SELECT predicted_up,label FROM $TABLE WHERE pair=? AND source='LIVE' AND predicted_up>=0 ORDER BY created_at DESC LIMIT 50",
+            "SELECT predicted_up,label FROM $TABLE WHERE pair=? AND source='LIVE_M1_V2' AND predicted_up>=0 ORDER BY created_at DESC LIMIT 50",
             arrayOf(pair)
         ).use {
             while (it.moveToNext()) probabilities.add(it.getDouble(0) to it.getInt(1))
