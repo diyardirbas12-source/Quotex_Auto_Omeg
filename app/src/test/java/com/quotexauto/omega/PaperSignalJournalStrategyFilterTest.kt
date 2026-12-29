@@ -8,18 +8,18 @@ import org.junit.Test
 
 class PaperSignalJournalStrategyFilterTest {
     @Test
-    fun includesTheLiveMultiStrategyRouterInOutcomeTracking() {
-        assertTrue(PaperSignalJournal.isTrackedStrategy(M1AlligatorStrategy.STRATEGY_NAME))
-        assertTrue(PaperSignalJournal.isTrackedStrategy(DonchianContinuation.NAME))
-        assertTrue(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router · Ichimoku Cloud"))
+    fun onlyTheTwoActiveSetupsAreIncludedInOutcomeTracking() {
+        assertTrue(PaperSignalJournal.isTrackedStrategy(MultiStrategyM1Router.TREND_PULLBACK_NAME))
+        assertTrue(PaperSignalJournal.isTrackedStrategy(MultiStrategyM1Router.FALSE_BREAKOUT_NAME))
+        assertEquals(2, MultiStrategyM1Router.ACTIVE_STRATEGY_COUNT)
     }
 
     @Test
-    fun newlyIntegratedRouterStrategiesAreIncludedInOutcomeTracking() {
-        assertTrue(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router · M1 Trend Continuation"))
-        assertTrue(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router · Candle Sequence Analysis"))
-        assertTrue(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router · False Breakout Filter"))
-        assertTrue(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router · Change of Character (CHoCH)"))
+    fun legacyStrategiesAreNoLongerTracked() {
+        assertFalse(PaperSignalJournal.isTrackedStrategy("Alligator Trend Continuation"))
+        assertFalse(PaperSignalJournal.isTrackedStrategy("Donchian Channel Breakout"))
+        assertFalse(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router · Ichimoku Cloud"))
+        assertFalse(PaperSignalJournal.isTrackedStrategy("Change of Character (CHoCH)"))
     }
 
     @Test
