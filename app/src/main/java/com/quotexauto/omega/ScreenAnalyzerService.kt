@@ -875,9 +875,11 @@ class ScreenAnalyzerService : Service() {
     }
 
     private fun resetPredictionForMarketChange(reason: String) {
-        // Candle track IDs are session-local and must not cross pair/timeframe
-        // changes or an OCR identity failure.
+        // Candle identities and freeze baselines are local to the current
+        // verified pair/timeframe and must not leak across a market change.
         ChartVisionAnalyzer.resetTracking()
+        lastVisualFingerprint = null
+        unchangedVisualFrames = 0
         consensusGate.reset()
         minuteLatch.reset()
         missedOpportunityMinutes = 0
