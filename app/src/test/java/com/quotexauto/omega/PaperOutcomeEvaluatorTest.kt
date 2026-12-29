@@ -29,6 +29,14 @@ class PaperOutcomeEvaluatorTest {
     }
 
     @Test
+    fun paperOutcomeRequiresTheExactTargetCandleToBecomeTheLatestClosedBar() {
+        assertTrue(PaperOutcomeEvaluator.isTargetCandleObserved(42L, 42L))
+        assertTrue(!PaperOutcomeEvaluator.isTargetCandleObserved(42L, 43L))
+        assertTrue(!PaperOutcomeEvaluator.isTargetCandleObserved(0L, 42L))
+        assertTrue(!PaperOutcomeEvaluator.isTargetCandleObserved(42L, 0L))
+    }
+
+    @Test
     fun invalidDirectionsAndNonFinitePricesCannotBecomeLosses() {
         assertEquals("INVALID", PaperOutcomeEvaluator.evaluate("SIDEWAYS", 50.0, 51.0))
         assertEquals("INVALID", PaperOutcomeEvaluator.evaluate("UP", Double.NaN, 51.0))
