@@ -208,7 +208,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                                 MetricRow("عدد الشموع الصالحة", history.bars.size.toString())
                                 MetricRow("فجوات زمنية في الملف", history.missingIntervalCount.toString())
                                 importedBacktest?.let { result ->
-                                    MetricRow("نمط التحقق", "Expanding Walk-Forward")
+                                    MetricRow("نمط التحقق", "Baseline Expanding Walk-Forward")
                                     MetricRow("عدد الطيات الزمنية", result.folds.toString())
                                     MetricRow("شموع الاختبار المتصلة زمنياً", result.holdoutSamples.toString())
                                     MetricRow("فجوات زمنية مستبعدة", result.excludedDataGaps.toString())
@@ -216,6 +216,11 @@ class AdvancedStatsActivity : ComponentActivity() {
                                     MetricRow("الدقة الاتجاهية", result.accuracyPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—")
                                     MetricRow("التغطية", result.coveragePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—")
                                     MetricRow("صحيحة / خاطئة / متعادلة / فائتة", result.wins.toString() + " / " + result.losses + " / " + result.draws + " / " + result.missed)
+                                    Text(
+                                        "تنبيه: هذا الاختبار التاريخي يشغّل محرك StrategyEngine الأساسي على الشموع المكتملة فقط، ويستبعد الإشارات الأقل من 82/100. لا يحاكي موجّه M4/M1 الحي أو الشمعة الجارية أو توقيت تثبيت الإشارة قبل الدخول؛ لذلك لا تقارنه مباشرة بنتائج سجل الإشارات الحية.",
+                                        color = Color(0xFFFFC56B),
+                                        fontSize = 10.sp
+                                    )
                                 }
                             }
                             modelReport?.let { report ->
