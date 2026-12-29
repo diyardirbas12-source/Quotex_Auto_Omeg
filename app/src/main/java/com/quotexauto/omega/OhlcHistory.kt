@@ -8,6 +8,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
+import kotlin.math.abs
 
 data class OhlcBar(
     val timestampMillis: Long,
@@ -32,7 +33,7 @@ data class OhlcHistory(
             val expected = expectedIntervalMillis ?: return 0
             return bars.zipWithNext().count { (previous, next) ->
                 val delta = next.timestampMillis - previous.timestampMillis
-                delta < expected * 0.5 || delta > expected * 1.5
+                !OhlcCsvImporter.matchesExpectedInterval(delta, expected)
             }
         }
 }
@@ -40,6 +41,16 @@ data class OhlcHistory(
 object OhlcCsvImporter {
     const val MAX_BARS = 10_000
     const val MIN_BARS = 60
+
+    /**
+     * Candle timestamps must represent one full interval. A wide 0.5x–1.5x
+     * range incorrectly accepted 30–90 second spacing as M1.
+     */
+    fun matchesExpectedInterval(actualMillis: Long, expectedMillis: Long): Boolean {
+        if (actualMillis <= 0L || expectedMillis <= 0L) return false
+        val tolerance = maxOf(2_000L, (expectedMillis * 0.01).toLong())
+        return abs(actualMillis - expectedMillis) <= tolerance
+    }
 
     fun expectedIntervalMillis(timeframe: String): Long? =
         when (timeframe.trim().uppercase(Locale.ROOT)) {
