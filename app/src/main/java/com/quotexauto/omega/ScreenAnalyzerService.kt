@@ -75,6 +75,8 @@ class ScreenAnalyzerService : Service() {
     private var pairCandidateHits = 0
     private var timeframeCandidate = ""
     private var timeframeCandidateHits = 0
+    @Volatile private var pairConfirmedForSession = false
+    @Volatile private var timeframeConfirmedForSession = false
     private var shuttingDown = false
 
     private var windowManager: WindowManager? = null
@@ -286,7 +288,12 @@ class ScreenAnalyzerService : Service() {
         pairCandidateHits = 0
         timeframeCandidate = ""
         timeframeCandidateHits = 0
-        MarketScreenMetadataStore.setStatus(this, "جارٍ التعرف تلقائياً على الزوج والإطار من شاشة الرسم")
+        pairConfirmedForSession = false
+        timeframeConfirmedForSession = false
+        PaperSignalJournal.invalidatePendingForPair(
+            this, PaperSignalJournal.activePair(this)
+        )
+        MarketScreenMetadataStore.setStatus(this, "جارٍ التحقق من الزوج والإطار الحاليين قبل السماح بالإشارات")
         VisionStateStore.reset(this, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
         VisionStateStore.setStatus(this, true, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
         showOverlay()
@@ -377,6 +384,14 @@ class ScreenAnalyzerService : Service() {
                 val activeTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
                 val selectedDecision = when {
+                    !pairConfirmedForSession -> MultiStrategyM1Router.waitDecision(
+                        "لم يتم تأكيد زوج التداول الظاهر في الرسم بقراءتين OCR؛ أُوقفت الإشارات لمنع تسجيلها على زوج خاطئ.",
+                        visionResult.closedCandles.size
+                    )
+                    !timeframeConfirmedForSession -> MultiStrategyM1Router.waitDecision(
+                        "لم يتم تأكيد إطار الرسم بقراءتين OCR؛ لن أتعامل مع شموع إطار غير معروف على أنها M1.",
+                        visionResult.closedCandles.size
+                    )
                     activeTimeframe != "M1" -> MultiStrategyM1Router.waitDecision(
                         "اختر إطار M1 في Quotex؛ موجّه الاستراتيجيات المتعدد يعمل على شموع الدقيقة.",
                         visionResult.closedCandles.size
@@ -510,6 +525,11 @@ class ScreenAnalyzerService : Service() {
                 val hasLiveCandidate =
                     rawAnalysis.decision.signal == "UP" || rawAnalysis.decision.signal == "DOWN"
                 val displayDecision = when {
+                    !pairConfirmedForSession || !timeframeConfirmedForSession ->
+                        MultiStrategyM1Router.waitDecision(
+                            "الزوج أو الإطار الحالي غير مؤكدين من الشاشة؛ لا توجد إشارة دخول صالحة.",
+                            rawAnalysis.closedCandles.size
+                        )
                     !quotexClockReady -> MultiStrategyM1Router.waitDecision(
                         "ساعة Quotex UTC غير متزامنة؛ لا أعرض إشارة دخول قبل قراءتين حديثتين ومتوافقتين من الشاشة.",
                         rawAnalysis.closedCandles.size
@@ -533,7 +553,9 @@ class ScreenAnalyzerService : Service() {
 
                 // Journal a new paper signal only once at the lock event, never on
                 // every changing internal frame.
-                if (quotexClockReady) {
+                if (quotexClockReady && pairConfirmedForSession &&
+                    timeframeConfirmedForSession && activeTimeframe == "M1"
+                ) {
                     PaperSignalJournal.onAnalysis(
                         applicationContext,
                         stableDecision,
@@ -564,6 +586,10 @@ class ScreenAnalyzerService : Service() {
                 val status = when {
                     diagnostics.visualFreezeFrames >= 7 ->
                         "الرسم متجمّد؛ حرّك الرسم أو أعد تشغيل الالتقاط."
+                    !pairConfirmedForSession ->
+                        "بانتظار تأكيد زوج التداول الحالي من قراءتين OCR."
+                    !timeframeConfirmedForSession ->
+                        "بانتظار تأكيد إطار الرسم من قراءتين OCR."
                     activeTimeframe != "M1" ->
                         "اختر إطار M1 في Quotex؛ التحليل يعتمد 50 شمعة M1 مغلقة."
                     !quotexClockReady ->
@@ -675,80 +701,115 @@ class ScreenAnalyzerService : Service() {
                         )
                     }
                     val parsed = MarketScreenMetadataDetector.parse(recognized.text)
-                    val pairToApply = parsed.uniquePair?.let { detected ->
+                    val storedPair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
+                    val storedTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
+                    val pairWasConfirmed = pairConfirmedForSession
+                    val timeframeWasConfirmed = timeframeConfirmedForSession
+
+                    val pairToApply: String?
+                    if (parsed.uniquePair != null) {
+                        val detected = parsed.uniquePair
                         if (pairCandidate == detected) pairCandidateHits++ else {
                             pairCandidate = detected
                             pairCandidateHits = 1
                         }
-                        if (pairCandidateHits >= 2 &&
-                            detected != PaperSignalJournal.activePair(this@ScreenAnalyzerService)
-                        ) detected else null
-                    } ?: run {
-                        if (parsed.ambiguousPair) {
-                            pairCandidate = ""
-                            pairCandidateHits = 0
-                            MarketScreenMetadataStore.setStatus(
-                                this@ScreenAnalyzerService,
-                                "عُثر على عدة أزواج في الشاشة؛ لم أغيّر الزوج تلقائياً."
-                            )
-                        } else if (parsed.pairCandidates.isEmpty()) {
-                            pairCandidate = ""
-                            pairCandidateHits = 0
+                        pairToApply = if (pairCandidateHits >= 2 && detected != storedPair) {
+                            pairConfirmedForSession = false
+                            detected
+                        } else {
+                            pairConfirmedForSession = pairCandidateHits >= 2 && detected == storedPair
+                            null
                         }
-                        null
+                    } else {
+                        pairCandidate = ""
+                        pairCandidateHits = 0
+                        pairConfirmedForSession = false
+                        pairToApply = null
                     }
-                    val timeframeToApply = parsed.uniqueTimeframe?.let { detected ->
+
+                    val timeframeToApply: String?
+                    if (parsed.uniqueTimeframe != null) {
+                        val detected = parsed.uniqueTimeframe
                         if (timeframeCandidate == detected) timeframeCandidateHits++ else {
                             timeframeCandidate = detected
                             timeframeCandidateHits = 1
                         }
-                        if (timeframeCandidateHits >= 2 &&
-                            detected != MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
-                        ) detected else null
-                    } ?: run {
-                        if (parsed.ambiguousTimeframe) {
-                            timeframeCandidate = ""
-                            timeframeCandidateHits = 0
-                            MarketScreenMetadataStore.setStatus(
-                                this@ScreenAnalyzerService,
-                                "عُثر على عدة إطارات زمنية في الشاشة؛ لم أغيّر الإطار تلقائياً."
-                            )
-                        } else if (parsed.timeframeCandidates.isEmpty()) {
-                            timeframeCandidate = ""
-                            timeframeCandidateHits = 0
+                        timeframeToApply = if (timeframeCandidateHits >= 2 && detected != storedTimeframe) {
+                            timeframeConfirmedForSession = false
+                            detected
+                        } else {
+                            timeframeConfirmedForSession = timeframeCandidateHits >= 2 && detected == storedTimeframe
+                            null
                         }
-                        null
+                    } else {
+                        timeframeCandidate = ""
+                        timeframeCandidateHits = 0
+                        timeframeConfirmedForSession = false
+                        timeframeToApply = null
+                    }
+
+                    if ((pairWasConfirmed && !pairConfirmedForSession) ||
+                        (timeframeWasConfirmed && !timeframeConfirmedForSession)
+                    ) {
+                        workerHandler?.post {
+                            resetPredictionForMarketChange(
+                                "تعذر تأكيد هوية الزوج أو إطار الرسم الحالي؛ تم إلغاء الإشارة المعلّقة."
+                            )
+                        }
                     }
 
                     if (pairToApply != null || timeframeToApply != null) {
                         workerHandler?.post {
                             try {
                                 if (pairToApply != null) {
-                                    val old = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
-                                    val saved = PaperSignalJournal.setActivePair(this@ScreenAnalyzerService, pairToApply)
-                                    if (saved != old) resetPredictionForMarketChange("تغيّر الزوج المكتشف من " + old + " إلى " + saved)
+                                    val oldPair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
+                                    val savedPair = PaperSignalJournal.setActivePair(this@ScreenAnalyzerService, pairToApply)
+                                    if (savedPair != oldPair) {
+                                        resetPredictionForMarketChange("تغيّر الزوج المكتشف من " + oldPair + " إلى " + savedPair)
+                                    }
+                                    pairConfirmedForSession = true
                                 }
                                 if (timeframeToApply != null) {
                                     MarketScreenMetadataStore.setTimeframe(this@ScreenAnalyzerService, timeframeToApply)
                                     resetPredictionForMarketChange("تغيّر إطار الرسم المكتشف إلى " + timeframeToApply)
+                                    timeframeConfirmedForSession = true
                                 }
-                                val pairNow = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
-                                val timeframeNow = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
-                                MarketScreenMetadataStore.setStatus(
-                                    this@ScreenAnalyzerService,
-                                    "تم تأكيد الزوج " + pairNow + " والإطار " + timeframeNow + " بعد قراءتين مستقلتين."
-                                )
+                                if (pairConfirmedForSession && timeframeConfirmedForSession) {
+                                    val pairNow = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
+                                    val timeframeNow = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
+                                    MarketScreenMetadataStore.setStatus(
+                                        this@ScreenAnalyzerService,
+                                        "تم تأكيد الزوج " + pairNow + " والإطار " + timeframeNow + " بعد قراءتين مستقلتين."
+                                    )
+                                }
                             } catch (error: Exception) {
+                                if (pairToApply != null) pairConfirmedForSession = false
+                                if (timeframeToApply != null) timeframeConfirmedForSession = false
                                 MarketScreenMetadataStore.setStatus(
                                     this@ScreenAnalyzerService,
                                     error.message ?: "تعذر حفظ الزوج أو الإطار المكتشف."
                                 )
                             }
                         }
+                    } else if (pairConfirmedForSession && timeframeConfirmedForSession) {
+                        MarketScreenMetadataStore.setStatus(
+                            this@ScreenAnalyzerService,
+                            "تم التحقق من الزوج والإطار الحاليين بقراءتين منفصلتين."
+                        )
+                    } else if (parsed.ambiguousPair || parsed.ambiguousTimeframe) {
+                        MarketScreenMetadataStore.setStatus(
+                            this@ScreenAnalyzerService,
+                            "بيانات الزوج أو الإطار ملتبسة؛ أُوقفت الإشارات حتى يظهر اختيار واحد واضح."
+                        )
                     } else if (parsed.uniquePair != null || parsed.uniqueTimeframe != null) {
                         MarketScreenMetadataStore.setStatus(
                             this@ScreenAnalyzerService,
-                            "تُراجع قراءة الزوج والإطار؛ يلزم تطابق قراءتين قبل تغيير الإعدادات."
+                            "تُراجع قراءة الزوج والإطار؛ يلزم تطابق قراءتين قبل السماح بالإشارات."
+                        )
+                    } else {
+                        MarketScreenMetadataStore.setStatus(
+                            this@ScreenAnalyzerService,
+                            "لم تُقرأ هوية الزوج والإطار من الشاشة؛ لا تُصدر إشارة على بيانات غير مؤكدة."
                         )
                     }
                 }
