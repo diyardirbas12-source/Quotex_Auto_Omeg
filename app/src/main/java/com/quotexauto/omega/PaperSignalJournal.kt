@@ -304,7 +304,14 @@ object PaperSignalJournal {
             helper.close()
         }
         learnedOutcomes.forEach { (strategy, pair, outcome) ->
-            BollingerMaAdaptiveLearner.recordOutcome(context, strategy, pair, outcome)
+            val setupKey = when (strategy) {
+                MovingAverageOnlyStrategy.NAME -> MovingAverageOnlyStrategy.SETUP_KEY
+                BollingerBandsOnlyStrategy.NAME -> BollingerBandsOnlyStrategy.SETUP_KEY
+                else -> null
+            }
+            if (setupKey != null) {
+                BollingerMaAdaptiveLearner.recordOutcome(context, setupKey, pair, outcome)
+            }
         }
     }
 
