@@ -54,6 +54,15 @@ class ChartMinuteAlignmentGuardTest {
     }
 
     @Test
+    fun invalidatesAlignmentIfTheNewestClosedTrackChangesMidMinute() {
+        val guard = ChartMinuteAlignmentGuard()
+        assertFalse(guard.observe(55L, 499L, 500L))
+        assertTrue(guard.observe(56L, 500L, 501L))
+        assertFalse(guard.observe(56L, 502L, 501L))
+        assertFalse(guard.isAlignedFor(56L))
+    }
+
+    @Test
     fun resetRequiresANewVerifiedRollover() {
         val guard = ChartMinuteAlignmentGuard()
         assertFalse(guard.observe(60L, 499L, 500L))
