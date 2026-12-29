@@ -1051,6 +1051,13 @@ object PairLearningRepository {
         val db = Database(context).writableDatabase
         db.beginTransaction()
         try {
+            val importedPairs = samples.map { canonicalPair(it.pair) }.distinct()
+            // Treat the latest imported CSV as the authoritative CSV sample set
+            // for each pair. A shorter/corrected re-import must not leave orphaned
+            // labels from an older file in the same model-training pool.
+            importedPairs.forEach { pair ->
+                db.delete(TABLE, "pair=? AND source='CSV_M1'", arrayOf(pair))
+            }
             samples.forEach { sample ->
                 val values = ContentValues().apply {
                     // Re-importing the same M1 history must replace the sample
