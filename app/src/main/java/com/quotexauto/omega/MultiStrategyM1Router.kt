@@ -430,7 +430,8 @@ object MultiStrategyM1Router {
                 "تم حجب الصفقة بسبب تعارض حقيقي: عائلة أدلة مستقلة قوية في نظام السوق الحالي تؤيد الاتجاه المعاكس.",
                 count,
                 matrix.regime.label,
-                "M4=" + m4.signal + "؛ أفضل استراتيجية مؤيدة=" + selected.name +
+                "M4=" + m4.signal + "؛ الاستراتيجيات المؤيدة=" +
+                    aligned.joinToString(" + ") { it.name } +
                     "؛ مجموعات المعارضة القوية=" + opposingGroups.size +
                     "؛ متوسط المعارضة=" + opposingMean.roundToInt() + "/100. | " + fiveStrategyStatus
             )
