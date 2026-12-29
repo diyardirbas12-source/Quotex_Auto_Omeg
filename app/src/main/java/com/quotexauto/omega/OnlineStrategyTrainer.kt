@@ -79,8 +79,9 @@ object StrategyWeightMath {
 object OnlineStrategyTrainer {
     const val MIN_ACTIVE_EXAMPLES = 25
     private const val PREFS = "q_lens_online_trainer"
-    private fun pairKey(pair: String): String = pair.trim().uppercase(java.util.Locale.ROOT)
-        .map { if (it.isLetterOrDigit()) it else '_' }.joinToString("").ifBlank { "GLOBAL" }
+    private fun pairKey(pair: String): String = AssetDataKey.of(
+        pair.trim().uppercase(java.util.Locale.ROOT).ifBlank { "GLOBAL" }
+    )
     private fun pref(name: String, pair: String): String = name + "_" + pairKey(pair)
 
     @Synchronized
