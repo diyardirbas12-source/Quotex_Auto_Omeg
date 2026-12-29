@@ -3,9 +3,9 @@ package com.quotexauto.omega
 /**
  * Rolling signal confirmation.
  *
- * A confirmation requires the same direction AND the same selected strategy
- * name across the required number of observations. This prevents a changing
- * router choice from being presented as one stable recommendation.
+ * The direction must remain stable. The selected strategy name may change
+ * because the router adapts to the market regime; identity changes alone are
+ * not disagreement and must not suppress a valid directional consensus.
  */
 class SignalConsensusGate(
     private val windowSize: Int = 3,
@@ -20,12 +20,6 @@ class SignalConsensusGate(
         require(minimumScore in 0..100)
     }
 
-    private fun strategyKey(decision: IndicatorDecision): String =
-        decision.strategyName.trim().ifBlank { "UNSPECIFIED" }
-
-    private fun voteKey(decision: IndicatorDecision): Pair<String, String> =
-        decision.signal to strategyKey(decision)
-
     @Synchronized
     fun observe(candidate: IndicatorDecision): IndicatorDecision? {
         val accepted = candidate.takeIf {
@@ -34,39 +28,39 @@ class SignalConsensusGate(
         history.add(accepted)
         while (history.size > windowSize) history.removeAt(0)
 
-        val groups = history.filterNotNull().groupBy(::voteKey)
-        val winner = groups.entries
-            .filter { it.value.size >= requiredMatches }
-            .maxWithOrNull(
-                compareBy<Map.Entry<Pair<String, String>, List<IndicatorDecision>>> { it.value.size }
-                    .thenBy { group -> group.value.map { it.strengthScore }.average() }
-            ) ?: return null
+        val groups = history.filterNotNull().groupBy { it.signal }
+        val ranked = groups.entries.sortedWith(
+            compareByDescending<Map.Entry<String, List<IndicatorDecision>>> { it.value.size }
+                .thenByDescending { group -> group.value.map { it.strengthScore }.average() }
+        )
+        val winner = ranked.firstOrNull { it.value.size >= requiredMatches } ?: return null
+        val runnerUp = ranked.getOrNull(1)
+        if (runnerUp != null && runnerUp.value.size == winner.value.size) {
+            val scoreGap = kotlin.math.abs(
+                winner.value.map { it.strengthScore }.average() -
+                    runnerUp.value.map { it.strengthScore }.average()
+            )
+            if (scoreGap < 5.0) return null
+        }
 
-        val direction = winner.key.first
-        val strategy = winner.key.second
+        val direction = winner.key
         val matching = winner.value
         val opposing = history.count { it != null && it.signal != direction }
-        val strategySwitches = history.count {
-            it != null && it.signal == direction && strategyKey(it) != strategy
-        }
         val meanScore = matching.map { it.strengthScore }.average().toInt()
-        val confirmedScore = (meanScore - opposing * 3 - strategySwitches * 2).coerceIn(0, 100)
-        val best = matching.maxByOrNull { it.strengthScore } ?: return null
+        val confirmedScore = (meanScore - opposing * 4).coerceIn(0, 100)
+        val latest = matching.lastOrNull() ?: return null
 
-        return best.copy(
+        return latest.copy(
             strengthScore = confirmedScore,
-            reason = best.reason +
-                " • ثبات الاتجاه والاستراتيجية: $direction / $strategy في " +
-                "${matching.size}/$windowSize قراءات؛ متوسط القوة ${meanScore}/100" +
-                if (opposing > 0 || strategySwitches > 0) {
-                    "؛ قراءات متعارضة/متبدلة: ${opposing + strategySwitches}."
-                } else "."
+            reason = latest.reason +
+                " • ثبات الاتجاه: $direction في ${matching.size}/$windowSize قراءات؛ " +
+                "متوسط القوة ${meanScore}/100. اختيار الاستراتيجية يتكيف مع حالة السوق."
         )
     }
 
     /**
-     * Conservative deadline check. The fallback still requires the requested
-     * number of observations for the same direction and same strategy.
+     * Deadline fallback: use the direction with the clearest majority. A changing
+     * strategy label is allowed, but a tied directional window remains ambiguous.
      */
     @Synchronized
     fun bestAvailable(minimumMatches: Int = 1): IndicatorDecision? {
@@ -74,11 +68,10 @@ class SignalConsensusGate(
         val valid = history.filterNotNull()
         if (valid.isEmpty()) return null
 
-        val groups = valid.groupBy(::voteKey).entries
-            .sortedWith(
-                compareByDescending<Map.Entry<Pair<String, String>, List<IndicatorDecision>>> { it.value.size }
-                    .thenByDescending { group -> group.value.map { it.strengthScore }.average() }
-            )
+        val groups = valid.groupBy { it.signal }.entries.sortedWith(
+            compareByDescending<Map.Entry<String, List<IndicatorDecision>>> { it.value.size }
+                .thenByDescending { group -> group.value.map { it.strengthScore }.average() }
+        )
         val winner = groups.firstOrNull() ?: return null
         if (winner.value.size < minimumMatches) return null
 
@@ -91,24 +84,20 @@ class SignalConsensusGate(
             if (scoreGap < 5.0) return null
         }
 
-        val direction = winner.key.first
-        val strategy = winner.key.second
+        val direction = winner.key
         val selected = winner.value
         val otherDirections = valid.count { it.signal != direction }
-        val otherStrategies = valid.count {
-            it.signal == direction && strategyKey(it) != strategy
-        }
         val meanScore = selected.map { it.strengthScore }.average().toInt()
-        val samplePenalty = (requiredMatches - selected.size).coerceAtLeast(0) * 4
+        val samplePenalty = (minimumMatches - selected.size).coerceAtLeast(0) * 3
         val confirmedScore = (
-            meanScore - samplePenalty - otherDirections * 3 - otherStrategies * 2 - 6
+            meanScore - samplePenalty - otherDirections * 4 - 4
         ).coerceIn(0, 100)
 
-        return selected.maxByOrNull { it.strengthScore }?.copy(
+        return selected.lastOrNull()?.copy(
             strengthScore = confirmedScore,
             reason = selected.last().reason +
-                " • تثبيت الموعد: أغلبية $direction للاستراتيجية $strategy في " +
-                "${selected.size}/$windowSize قراءات؛ متوسطها $meanScore/100."
+                " • تثبيت الاتجاه: أغلبية $direction في " +
+                "${selected.size}/$windowSize قراءات؛ الاستراتيجية تتكيف تلقائياً مع السوق."
         )
     }
 

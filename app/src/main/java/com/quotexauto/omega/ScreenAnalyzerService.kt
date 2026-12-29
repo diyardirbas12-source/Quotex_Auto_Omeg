@@ -91,9 +91,9 @@ class ScreenAnalyzerService : Service() {
 
     private val signalTimingGate = CandleCloseSignalGate()
     private val consensusGate = SignalConsensusGate(
-        windowSize = 7,
-        requiredMatches = 5,
-        minimumScore = MultiStrategyM1Router.MIN_SCORE
+        windowSize = 5,
+        requiredMatches = 3,
+        minimumScore = MultiStrategyM1Router.MIN_FINAL_SCORE
     )
     private val minuteClock = MonotonicMinuteClock()
     private val quotexClock = QuotexClockSynchronizer()
@@ -499,7 +499,7 @@ class ScreenAnalyzerService : Service() {
                     quotexClockReady &&
                         chartMinuteAligned &&
                         hasDirection &&
-                        liveCandidate.strengthScore >= MultiStrategyM1Router.MIN_SCORE &&
+                        liveCandidate.strengthScore >= MultiStrategyM1Router.MIN_FINAL_SCORE &&
                         historyReady &&
                         visualReady
 
@@ -522,11 +522,10 @@ class ScreenAnalyzerService : Service() {
                     if (signalTimingGate.isFinalizationTime(now)) {
                         val finalCandidate = confirmedCandidate?.takeIf {
                             candidateQualified &&
-                                it.signal == liveCandidate.signal &&
-                                it.strategyName == liveCandidate.strategyName
+                                it.signal == liveCandidate.signal
                         }
                         if (finalCandidate != null &&
-                            finalCandidate.strengthScore >= MultiStrategyM1Router.MIN_SCORE) {
+                            finalCandidate.strengthScore >= MultiStrategyM1Router.MIN_FINAL_SCORE) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
                                     " الإشارة تثبت قبل موعد الدخول بخمس ثوانٍ بتوقيت UTC المقروء من Quotex."
@@ -539,7 +538,7 @@ class ScreenAnalyzerService : Service() {
                             }
                         } else {
                             lastQualificationReason =
-                                "لم تكتمل شروط الاستراتيجية المنتقاة أو لم تتزامن ساعة Quotex؛ لن نصدر إشارة متأخرة."
+                                "لم يثبت اتجاه M1 في ثلاث قراءات متوافقة أو لم تتزامن ساعة Quotex؛ لن نصدر إشارة متأخرة."
                         }
                     }
                 } else if (signalTimingGate.isDeadlineMissed(now) &&

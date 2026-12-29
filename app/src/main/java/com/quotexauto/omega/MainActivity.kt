@@ -108,9 +108,9 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 18.4  |  FIVE STRATEGIES", color = accent, fontSize = 23.sp)
-                        Text("FIVE M1 STRATEGIES • 50 CANDLES • M4 FILTER • 5-SECOND LEAD", color = Color.LightGray, fontSize = 10.sp)
-                        Text("يستخدم خمس استراتيجيات فقط: Alligator، Trend Continuation مع Candle Sequence، Donchian، False Breakout، وCHoCH؛ وتُستخدم M4 لتصفية السياق.", color = Color.LightGray, fontSize = 10.sp)
+                        Text("Q-LENS 18.5  |  AUTO STRATEGY SELECTION", color = accent, fontSize = 23.sp)
+                        Text("AUTO M1 STRATEGIES • 50 CANDLES • M4 CONTEXT • 3/5 DIRECTION CONFIRMATION", color = Color.LightGray, fontSize = 10.sp)
+                        Text("يختار تلقائياً الاستراتيجية الملائمة من الخمس حسب نظام السوق؛ يكفي إعداد قوي واحد متوافق مع اتجاه M4، ثم يثبت الاتجاه بثلاث قراءات من خمس.", color = Color.LightGray, fontSize = 10.sp)
                         Text("يتبع الأصل المفتوح حالياً على مخطط Quotex؛ غيّر الأصل من المنصة لتطبيق الاستراتيجية نفسها عليه.", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
