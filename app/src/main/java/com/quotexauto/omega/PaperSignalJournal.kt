@@ -78,18 +78,19 @@ object PaperSignalJournal {
     private const val DB_VERSION = 7
     private const val TABLE = "paper_signals"
     private const val SETTINGS = "q_lens_journal_settings"
-    private const val ACTIVE_STRATEGY_NAME = M1AlligatorStrategy.STRATEGY_NAME
-    private const val MULTI_ROUTER_PREFIX = "Adaptive · M1 Router · "
-    private const val MULTI_ROUTER_LIKE = "Adaptive · M1 Router · %"
+    private const val ACTIVE_STRATEGY_NAME = MultiStrategyM1Router.TREND_PULLBACK_NAME
+    private const val SECONDARY_STRATEGY_NAME = MultiStrategyM1Router.FALSE_BREAKOUT_NAME
+    private const val TWO_STRATEGY_PREFIX = "Professional M1 · "
+    private const val TWO_STRATEGY_LIKE = "Professional M1 · %"
     private const val TRACKED_STRATEGY_FILTER = "(strategy_name = ? OR strategy_name = ? OR strategy_name LIKE ?)"
 
     private fun trackedStrategyArgs() =
-        arrayOf(ACTIVE_STRATEGY_NAME, DonchianContinuation.NAME, MULTI_ROUTER_LIKE)
+        arrayOf(ACTIVE_STRATEGY_NAME, SECONDARY_STRATEGY_NAME, TWO_STRATEGY_LIKE)
 
     internal fun isTrackedStrategy(strategyName: String): Boolean =
         strategyName == ACTIVE_STRATEGY_NAME ||
-            strategyName == DonchianContinuation.NAME ||
-            strategyName.startsWith(MULTI_ROUTER_PREFIX)
+            strategyName == SECONDARY_STRATEGY_NAME ||
+            strategyName.startsWith(TWO_STRATEGY_PREFIX)
 
     fun activePair(context: Context): String = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
         .getString("active_pair", "غير محدد") ?: "غير محدد"
@@ -176,7 +177,6 @@ object PaperSignalJournal {
         val safeEntryValue = (entryValue ?: latestValue).takeIf { it.isFinite() }
         val helper = JournalDb(context.applicationContext)
         val db = helper.writableDatabase
-        val maturedForTraining = mutableListOf<Pair<PendingRecord, String>>()
         db.beginTransaction()
         try {
             val pending = db.rawQuery(
@@ -258,9 +258,6 @@ object PaperSignalJournal {
                             }
                         }
                         db.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
-                        if (outcome == "WIN" || outcome == "LOSS") {
-                            maturedForTraining.add(record to outcome)
-                        }
                     } else if (!withinTargetCandleGrace) {
                         // Do not leave an unobservable/missing target candle pending forever.
                         val values = ContentValues().apply {
@@ -307,26 +304,7 @@ object PaperSignalJournal {
             helper.close()
         }
 
-        maturedForTraining.forEach { (record, outcome) ->
-            // The generic four-feature trainer is calibrated only from legacy
-            // engines whose stored features are genuine feature-group values.
-            // Router strategy outcomes are tracked separately, not fed synthetic votes.
-            if (record.strategy == ACTIVE_STRATEGY_NAME || record.strategy == DonchianContinuation.NAME) {
-                runCatching {
-                    OnlineStrategyTrainer.recordOutcome(
-                        context = context.applicationContext,
-                        trend = record.trend,
-                        momentum = record.momentum,
-                        priceAction = record.priceAction,
-                        secondary = record.secondary,
-                        outcome = outcome,
-                        predictedDirection = record.direction,
-                        pair = if (record.strategy == DonchianContinuation.NAME) record.pair + "|Donchian" else record.pair
-                    )
-                }
-            }
-        }
-    }
+
 
 
     @Synchronized
