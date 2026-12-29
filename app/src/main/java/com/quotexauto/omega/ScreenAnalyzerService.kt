@@ -694,17 +694,20 @@ class ScreenAnalyzerService : Service() {
         if (metadataScanInFlight || now - lastMetadataScanAt < 5_000L) return
         lastMetadataScanAt = now
         metadataScanInFlight = true
+        var inputBitmap: Bitmap? = null
+        try {
         val maxDimension = 1_280
         val scale = minOf(1.0, maxDimension.toDouble() / maxOf(bitmap.width, bitmap.height))
         val targetWidth = maxOf(320, (bitmap.width * scale).toInt())
         val targetHeight = maxOf(320, (bitmap.height * scale).toInt())
         val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
-        val inputBitmap = if (scaled === bitmap) bitmap.copy(Bitmap.Config.ARGB_8888, false) else scaled
+        inputBitmap = if (scaled === bitmap) bitmap.copy(Bitmap.Config.ARGB_8888, false) else scaled
+        val bitmapForRecognition = inputBitmap
+            ?: throw IllegalStateException("تعذر تجهيز صورة OCR")
         val recognizer = metadataRecognizer ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             .also { metadataRecognizer = it }
         val executor = ContextCompat.getMainExecutor(this)
-        try {
-            recognizer.process(InputImage.fromBitmap(inputBitmap, 0))
+            recognizer.process(InputImage.fromBitmap(bitmapForRecognition, 0))
                 .addOnSuccessListener(executor) { recognized ->
                     if (projection == null || shuttingDown) return@addOnSuccessListener
                     val clockSynced = quotexClock.observe(recognized.text, now)
@@ -845,11 +848,15 @@ class ScreenAnalyzerService : Service() {
                     )
                 }
                 .addOnCompleteListener(executor) {
-                    if (!inputBitmap.isRecycled) inputBitmap.recycle()
+                    inputBitmap?.let { captured ->
+                        if (!captured.isRecycled) captured.recycle()
+                    }
                     metadataScanInFlight = false
                 }
         } catch (error: Exception) {
-            if (!inputBitmap.isRecycled) inputBitmap.recycle()
+            inputBitmap?.let { captured ->
+                if (!captured.isRecycled) captured.recycle()
+            }
             metadataScanInFlight = false
             MarketScreenMetadataStore.setStatus(
                 this,
