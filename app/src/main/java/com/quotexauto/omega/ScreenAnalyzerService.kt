@@ -332,6 +332,10 @@ class ScreenAnalyzerService : Service() {
             recordCaptureLatency(image.timestamp, receiveElapsedNanos)
             val elapsedNow = SystemClock.elapsedRealtime()
             val deviceNow = minuteClock.now(elapsedNow)
+            val captureElapsedMillis = image.timestamp / 1_000_000L
+            val captureDeviceEpoch = if (image.timestamp > 0L) {
+                runCatching { minuteClock.now(captureElapsedMillis) }.getOrDefault(deviceNow)
+            } else deviceNow
             val wallNow = System.currentTimeMillis()
             val clockOffsetMillis = minuteClock.wallClockOffsetMillis(wallNow, elapsedNow)
             lastFrameAt = deviceNow
@@ -347,7 +351,7 @@ class ScreenAnalyzerService : Service() {
                 if (lastVisualFingerprint == fingerprint) unchangedVisualFrames++
                 else unchangedVisualFrames = 0
                 lastVisualFingerprint = fingerprint
-                maybeDetectScreenMetadata(bitmap, deviceNow)
+                maybeDetectScreenMetadata(bitmap, captureDeviceEpoch)
                 val detectedVision = ChartVisionAnalyzer.analyze(bitmap)
                 val visionResult = if (unchangedVisualFrames >= 7) {
                     val frozen = MultiStrategyM1Router.waitDecision(
