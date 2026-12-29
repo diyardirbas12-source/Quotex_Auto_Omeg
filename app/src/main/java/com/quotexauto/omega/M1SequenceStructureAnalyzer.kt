@@ -20,13 +20,18 @@ internal data class M1FalseBreakoutAssessment(
 )
 
 /**
- * Price-action specialists used by the M1 router.
- *
- * Inputs are image-derived OHLC only. Completed history is used for sequences,
- * swing structure and failed-break detection; the still-forming candle is used
- * only as the final continuation trigger.
+ * The two and only two price-action setups in the live engine.
+ * Calculations use image-derived candles; completed candles define structure,
+ * while the currently forming candle is only an entry confirmation.
  */
 internal object M1SequenceStructureAnalyzer {
+
+    /**
+     * Trend pullback continuation:
+     * EMA 9 > EMA 21 > EMA 34 (or the reverse), directional EMA21 slope,
+     * a recent impulse, a pullback into the EMA21 area, then an M1 candle
+     * resuming the direction without excessive extension.
+     */
     fun trendContinuation(
         history: List<VisualCandle>,
         trigger: VisualCandle,
@@ -71,61 +76,16 @@ internal object M1SequenceStructureAnalyzer {
         return M1PatternVote(
             direction = direction,
             score = score,
-            name = "M1 Trend Continuation",
-            reason = "ترتيب EMA9/21/34 وميل EMA21 يؤكدان الاتجاه؛ حدثت إعادة اختبار للمتوسط ثم استئناف بإغلاق M1 قوي دون مطاردة امتداد سعري مفرط."
-        )
-    }
-
-    fun candleSequence(
-        history: List<VisualCandle>,
-        trigger: VisualCandle,
-        direction: String
-    ): M1PatternVote? {
-        if (history.size < 8 || direction !in setOf("UP", "DOWN") ||
-            !history.all(::valid) || !valid(trigger)
-        ) return null
-
-        val sequence = history.takeLast(4)
-        val atr = atr(history).coerceAtLeast(1e-9)
-        val upCount = sequence.count { it.close > it.open }
-        val downCount = sequence.count { it.close < it.open }
-        val higherLows = (1 until sequence.size).count {
-            sequence[it].low >= sequence[it - 1].low - atr * 0.10
-        }
-        val lowerHighs = (1 until sequence.size).count {
-            sequence[it].high <= sequence[it - 1].high + atr * 0.10
-        }
-        val upwardProgress = sequence.last().close - sequence.first().close
-        val downwardProgress = sequence.first().close - sequence.last().close
-        val body = bodyRatio(trigger)
-        val closePosition = closePosition(trigger)
-
-        val up = direction == "UP" && upCount >= 3 && higherLows >= 2 &&
-            upwardProgress >= atr * 0.28 && trigger.close > trigger.open &&
-            trigger.close > sequence.last().high && body >= 0.22 &&
-            closePosition >= 0.66
-        val down = direction == "DOWN" && downCount >= 3 && lowerHighs >= 2 &&
-            downwardProgress >= atr * 0.28 && trigger.close < trigger.open &&
-            trigger.close < sequence.last().low && body >= 0.22 &&
-            closePosition <= 0.34
-        if (!up && !down) return null
-
-        val progress = if (up) upwardProgress else downwardProgress
-        val quality = if (up) closePosition else 1.0 - closePosition
-        val score = (82.0 + body * 7.0 + quality * 5.0 +
-            (progress / atr / 2.0).coerceIn(0.0, 0.8) * 5.0)
-            .roundToInt().coerceIn(82, 96)
-        return M1PatternVote(
-            direction = direction,
-            score = score,
-            name = "Candle Sequence Analysis",
-            reason = "تسلسل أربع شموع مغلقة يُظهر تقدماً واتساقاً في القمم/القيعان، ثم تجاوزت شمعة M1 الجارية حد التسلسل بإغلاق اتجاهي قوي."
+            name = "M1 Trend Pullback Continuation",
+            reason = "ترتيب EMA9/21/34 وميل EMA21 يحددان الاتجاه؛ عاد السعر إلى منطقة EMA21 ثم استأنف الحركة بإغلاق M1 قوي دون مطاردة امتداد سعري مفرط."
         )
     }
 
     /**
-     * Confirms a failed break using the last completed candle against the prior
-     * 20-bar range. An unfinished candle never triggers this safety filter.
+     * Failed breakout reversal:
+     * the last completed candle trades beyond the prior 20-bar high/low,
+     * closes back inside the range and leaves a rejection wick.
+     * The router requires the next forming M1 candle to confirm follow-through.
      */
     fun falseBreakoutFilter(history: List<VisualCandle>): M1FalseBreakoutAssessment? {
         if (history.size < 22 || !history.all(::valid)) return null
@@ -158,43 +118,28 @@ internal object M1SequenceStructureAnalyzer {
             wick.coerceIn(0.0, 1.0) * 18.0 + (if (reversedBody) 5.0 else 0.0))
             .roundToInt().coerceIn(74, 96)
         val label = if (failedUp) {
-            "اختراق صاعد كاذب؛ إغلاق الشمعة المغلقة عاد أسفل قمة النطاق"
+            "اختراق صاعد كاذب؛ عاد إغلاق الشمعة المغلقة أسفل قمة النطاق"
         } else {
-            "اختراق هابط كاذب؛ إغلاق الشمعة المغلقة عاد أعلى قاع النطاق"
+            "اختراق هابط كاذب؛ عاد إغلاق الشمعة المغلقة أعلى قاع النطاق"
         }
         return M1FalseBreakoutAssessment(
             direction = direction,
             score = score,
             label = label,
-            reason = "فشل تجاوز حد آخر 20 شمعة مغلقة، وعاد الإغلاق داخل النطاق مع ظل رفض واضح؛ درجة قوة الدليل=$score/100."
-        )
-    }
-
-    /**
-     * Uses MarketStructure's confirmed two-sided pivots on closed M1 bars only.
-     * CHoCH is a structure-shift vote, not an ordinary momentum continuation.
-     */
-    fun changeOfCharacter(history: List<VisualCandle>): M1PatternVote? {
-        val structure = MarketStructure.evaluate(history)
-        val direction = when (structure.event) {
-            "CHoCH UP" -> "UP"
-            "CHoCH DOWN" -> "DOWN"
-            else -> return null
-        }
-        val score = (82.0 + abs(structure.score) * 12.0).roundToInt().coerceIn(82, 96)
-        return M1PatternVote(
-            direction = direction,
-            score = score,
-            name = "Change of Character (CHoCH)",
-            reason = "كُسر آخر مستوى هيكلي مؤكد في اتجاه معاكس للبنية السابقة؛ الإشارة مبنية على شموع M1 مغلقة ونقاط ارتكاز مؤكدة."
+            reason = "فشل تجاوز حد آخر 20 شمعة مغلقة، وعاد الإغلاق داخل النطاق مع ظل رفض واضح."
         )
     }
 
     private fun atr(bars: List<VisualCandle>): Double {
         val ranges = bars.mapIndexed { index, candle ->
             if (index == 0) candle.high - candle.low
-            else max(candle.high - candle.low,
-                max(abs(candle.high - bars[index - 1].close), abs(candle.low - bars[index - 1].close)))
+            else max(
+                candle.high - candle.low,
+                max(
+                    abs(candle.high - bars[index - 1].close),
+                    abs(candle.low - bars[index - 1].close)
+                )
+            )
         }
         return ranges.takeLast(14).average()
     }
