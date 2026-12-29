@@ -499,7 +499,7 @@ object IndicatorEngine {
             emaTrend = trend,
             macdTrend = "غير مستخدم",
             reason = "استخراج الشموع بصرياً اكتمل؛ القرار الاتجاهي يصدر حصراً من Bollinger Bands + EMA20/EMA40.",
-            closedCandles = candles.size,
+            closedCandles = if (candles.isEmpty()) safeCloses.size else candles.size,
             directionBias = "بانتظار اكتمال شروط BB/MA",
             strengthScore = 0,
             instantTrend = trend,
