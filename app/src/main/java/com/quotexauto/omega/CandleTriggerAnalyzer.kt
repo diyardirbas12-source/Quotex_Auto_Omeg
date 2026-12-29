@@ -61,14 +61,21 @@ internal object CandleTriggerAnalyzer {
         val priorLow = reference.minOf { it.low }
         val brokeUp = trigger.close > priorHigh + atr * 0.04
         val brokeDown = trigger.close < priorLow - atr * 0.04
-        val brokeBoundary = if (direction == "UP") brokeUp else brokeDown
+        val recentSequence = history.takeLast(4)
+        val sequenceBreakUp = trigger.close > recentSequence.maxOf { it.high } + atr * 0.02
+        val sequenceBreakDown = trigger.close < recentSequence.minOf { it.low } - atr * 0.02
+        val brokeBoundary = if (direction == "UP") {
+            brokeUp || sequenceBreakUp
+        } else {
+            brokeDown || sequenceBreakDown
+        }
 
         val insideExpansion = if (history.size >= 2) {
             val mother = history[history.lastIndex - 1]
             val inside = history.last()
             inside.high <= mother.high && inside.low >= mother.low &&
-                if (direction == "UP") brokeUp && upCandle && bodyRatio >= 0.25 && closePosition >= 0.68
-                else brokeDown && downCandle && bodyRatio >= 0.25 && closePosition <= 0.32
+                if (direction == "UP") brokeBoundary && upCandle && bodyRatio >= 0.22 && closePosition >= 0.62
+                else brokeBoundary && downCandle && bodyRatio >= 0.22 && closePosition <= 0.38
         } else false
 
         val nearSupport = trigger.low <= priorLow + atr * 0.35
@@ -78,14 +85,14 @@ internal object CandleTriggerAnalyzer {
         val alignedPin = if (direction == "UP") bullishPin else bearishPin
         val reversalPattern = alignedEngulfing || alignedPin
         val directionalImpulse = if (direction == "UP") {
-            upCandle && bodyRatio >= 0.28 && closePosition >= 0.66
+            upCandle && bodyRatio >= 0.22 && closePosition >= 0.62
         } else {
-            downCandle && bodyRatio >= 0.28 && closePosition <= 0.34
+            downCandle && bodyRatio >= 0.22 && closePosition <= 0.38
         }
         val directionalClose = if (direction == "UP") {
-            upCandle && closePosition >= 0.58
+            upCandle && closePosition >= 0.54
         } else {
-            downCandle && closePosition <= 0.42
+            downCandle && closePosition <= 0.46
         }
 
         val pattern = when {
@@ -93,18 +100,19 @@ internal object CandleTriggerAnalyzer {
             alignedPin -> if (direction == "UP") "مطرقة صاعدة" else "شمعة رفض هابطة"
             insideExpansion -> "كسر نطاق شمعة داخلية"
             brokeBoundary && directionalImpulse -> "شمعة اختراق/دفع مؤكدة"
+            brokeBoundary && directionalClose -> "إغلاق اتجاهي بعد كسر الحد/التسلسل"
             directionalImpulse -> "شمعة زخم قوية"
             else -> "نموذج غير مكتمل"
         }
 
         val failures = mutableListOf<String>()
-        if (bodyRatio < 0.13) failures.add("جسم الشمعة ضعيف أو دوجي؛ لا يوجد حسم سعري.")
-        if (rangeAtr < 0.18) failures.add("مدى الشمعة أصغر من أن يثبت حركة قابلة للقياس.")
-        if (rangeAtr > 2.40 && !brokeBoundary) failures.add("مدى الشمعة مفرط مقارنة بـ ATR دون اختراق مؤكد.")
+        if (bodyRatio < 0.10) failures.add("جسم الشمعة ضعيف أو دوجي؛ لا يوجد حسم سعري.")
+        if (rangeAtr < 0.12) failures.add("مدى الشمعة أصغر من أن يثبت حركة قابلة للقياس.")
+        if (rangeAtr > 2.80 && !brokeBoundary) failures.add("مدى الشمعة مفرط مقارنة بـ ATR دون اختراق مؤكد.")
         val opposingRejection = if (direction == "UP") {
-            upperWick >= 0.48 && closePosition < 0.60
+            upperWick >= 0.62 && closePosition < 0.52
         } else {
-            lowerWick >= 0.48 && closePosition > 0.40
+            lowerWick >= 0.62 && closePosition > 0.48
         }
         if (opposingRejection) failures.add("ظل معاكس طويل يدل على رفض سعري ضد اتجاه الإشارة.")
         if (!directionalClose && !reversalPattern) {
@@ -112,11 +120,12 @@ internal object CandleTriggerAnalyzer {
         }
 
         val regimeSuitable = when (regime) {
-            M1AdvancedStrategyMatrix.Regime.TREND -> directionalImpulse || reversalPattern
-            M1AdvancedStrategyMatrix.Regime.COMPRESSION -> brokeBoundary && directionalImpulse || insideExpansion
+            M1AdvancedStrategyMatrix.Regime.TREND -> directionalClose || reversalPattern
+            M1AdvancedStrategyMatrix.Regime.COMPRESSION ->
+                brokeBoundary && directionalClose || insideExpansion
             M1AdvancedStrategyMatrix.Regime.RANGE -> atReversalBoundary && reversalPattern
             M1AdvancedStrategyMatrix.Regime.TRANSITION ->
-                brokeBoundary && directionalImpulse || atReversalBoundary && reversalPattern
+                brokeBoundary && directionalClose || atReversalBoundary && reversalPattern
             M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY,
             M1AdvancedStrategyMatrix.Regime.INSUFFICIENT -> false
         }
@@ -130,7 +139,7 @@ internal object CandleTriggerAnalyzer {
                     M1AdvancedStrategyMatrix.Regime.RANGE ->
                         "نموذج الانعكاس ليس عند حد النطاق؛ لا تُستخدم استراتيجية ارتداد في وسطه."
                     M1AdvancedStrategyMatrix.Regime.TRANSITION ->
-                        "السوق انتقالي؛ يلزم اختراق حاسم أو انعكاس واضح عند حد سعري."
+                        "السوق انتقالي؛ يلزم إغلاق اتجاهي بعد كسر تسلسل/نطاق أو رفض واضح عند حد سعري."
                     else -> "حالة السوق الحالية لا تسمح بإشارة."
                 }
             )

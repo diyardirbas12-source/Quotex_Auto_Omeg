@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
  */
 object M1AlligatorStrategy {
     const val REQUIRED_CANDLES = 50
-    const val MIN_SCORE = 82
+    const val MIN_SCORE = 76
     const val STRATEGY_NAME = "Alligator Trend Continuation"
 
     private const val RSI_PERIOD = 14

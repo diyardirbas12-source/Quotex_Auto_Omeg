@@ -38,7 +38,7 @@ object DonchianContinuation {
         val momentum = body.coerceIn(0.0,1.0)
         val secondary = (1.0-abs(1.0-ratio)).coerceIn(0.0,1.0)
         val score = (62 + 14*trend + 15*momentum + 9*secondary).roundToInt().coerceIn(0,100)
-        if (score < 82) return scan()
+        if (score < M1AlligatorStrategy.MIN_SCORE) return scan()
         val sign = if (direction == "UP") 1.0 else -1.0
         val w = weights.takeIf { StrategyWeightMath.areValid(it) } ?: StrategyWeights.DEFAULT
         val d = StrategyWeights.DEFAULT
@@ -47,7 +47,7 @@ object DonchianContinuation {
             (d.trend*trend + d.momentum*momentum + d.priceAction*body + d.secondary*secondary)
         )).roundToInt().coerceIn(-5,5) else 0
         val adjusted = (score+delta).coerceIn(0,100)
-        if (adjusted < 82) return scan()
+        if (adjusted < M1AlligatorStrategy.MIN_SCORE) return scan()
         return base.copy(signal=direction, strengthScore=adjusted, strategyName=NAME,
             directionBias=direction, closedCandles=bars.size, volatilityRatio=ratio,
             trendFeature=sign*trend, momentumFeature=sign*momentum,
