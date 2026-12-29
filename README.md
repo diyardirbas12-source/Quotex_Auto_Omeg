@@ -50,7 +50,7 @@ To reduce memory usage, capture is capped at 900×1800 pixels, the image buffer 
 - Android package: com.quotexauto.vision
 - Version: 20.0.0 (versionCode 49)
 - Debug and release builds enable R8 code shrinking and resource shrinking.
-- The unused advanced-statistics screen, extended Material icon dependency and Compose debug tooling dependency were removed.
+- The unused advanced-statistics screen, extended Material icon dependency and Compose debug tooling dependency were removed. The packaged native OCR libraries are restricted to ARM64 to exclude x86 and 32-bit copies.
 - GitHub Actions builds the debug APK and runs unit tests after each push.
 
 ## Important limitations
