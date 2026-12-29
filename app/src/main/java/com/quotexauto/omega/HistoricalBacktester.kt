@@ -130,8 +130,7 @@ object HistoricalBacktester {
                 val continuityStart = (targetIndex - 50).coerceAtLeast(1)
                 val hasGapInWindow = (continuityStart..targetIndex).any { index ->
                     val elapsed = timestamps[index] - timestamps[index - 1]
-                    elapsed < expectedIntervalMillis * 0.5 ||
-                        elapsed > expectedIntervalMillis * 1.5
+                    !OhlcCsvImporter.matchesExpectedInterval(elapsed, expectedIntervalMillis)
                 }
                 if (hasGapInWindow) {
                     excludedDataGaps++
