@@ -98,6 +98,25 @@ class PaperSignalJournalStrategyFilterTest {
     }
 
     @Test
+    fun paperOutcomeUsesTargetCandleOpenAndCloseFromTheSameScale() {
+        val bullish = VisualCandle(10, 50.0, 54.0, 49.0, 53.0, true, trackId = 52L)
+        val bearish = VisualCandle(10, 53.0, 54.0, 49.0, 50.0, false, trackId = 53L)
+        assertEquals("WIN", PaperOutcomeEvaluator.evaluateTargetCandle("UP", bullish))
+        assertEquals("LOSS", PaperOutcomeEvaluator.evaluateTargetCandle("DOWN", bullish))
+        assertEquals("WIN", PaperOutcomeEvaluator.evaluateTargetCandle("DOWN", bearish))
+        assertEquals("LOSS", PaperOutcomeEvaluator.evaluateTargetCandle("UP", bearish))
+    }
+
+    @Test
+    fun targetCandleDojiAndMalformedOhlcAreNotWinsOrLosses() {
+        val doji = VisualCandle(10, 50.0, 54.0, 49.0, 50.1, true, trackId = 52L)
+        val invalid = VisualCandle(10, 50.0, 49.0, 51.0, 52.0, true, trackId = 53L)
+        assertEquals("DRAW", PaperOutcomeEvaluator.evaluateTargetCandle("UP", doji))
+        assertEquals("INVALID", PaperOutcomeEvaluator.evaluateTargetCandle("DOWN", invalid))
+        assertEquals("INVALID", PaperOutcomeEvaluator.evaluateTargetCandle("SIDEWAYS", doji))
+    }
+
+    @Test
     fun rejectsNonSignalAndUnrelatedStrategiesFromOutcomeTracking() {
         assertFalse(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router"))
         assertFalse(PaperSignalJournal.isTrackedStrategy("Random diagnostic"))
