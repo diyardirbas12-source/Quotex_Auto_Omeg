@@ -149,7 +149,9 @@ class AdvancedStatsActivity : ComponentActivity() {
                     detectedTimeframe = MarketScreenMetadataStore.timeframe(this@AdvancedStatsActivity)
                     val archivePair = PaperSignalJournal.activePair(this@AdvancedStatsActivity)
                     if (archivePair != "غير محدد") {
-                        archivedBars = PairLearningRepository.archiveCount(this@AdvancedStatsActivity, archivePair)
+                        archivedBars = PairLearningRepository.archiveCount(
+                            this@AdvancedStatsActivity, archivePair, displayedImportedTimeframe
+                        )
                         csvArchivedBars = PairLearningRepository.archiveCount(
                             this@AdvancedStatsActivity, archivePair, displayedImportedTimeframe, "CSV_IMPORT"
                         )
@@ -234,7 +236,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                                 color = Color(0xFFFFC56B), fontSize = 10.sp
                             )
                             Text(
-                                "ملفات CSV التي اجتازت فحص OHLC والتوقيت هي المصدر الوحيد لتدريب التاريخ المستورد واختباره؛ أما سجل الشاشة فيُحتفظ به لتراكم بيانات الرصد فقط.",
+                                "تُختبر ملفات CSV حسب إطارها المستورد؛ تدريب نموذج M1 يقتصر على ملفات M1 فقط. أما سجل الشاشة فيُحتفظ به لتراكم بيانات الرصد ولا يُستخدم كتاريخ OHLC وسيط.",
                                 color = Color.LightGray, fontSize = 10.sp
                             )
                         }
