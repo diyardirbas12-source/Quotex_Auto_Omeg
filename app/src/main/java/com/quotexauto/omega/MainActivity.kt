@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 18.5  |  AUTO STRATEGY SELECTION", color = accent, fontSize = 23.sp)
+                        Text("Q-LENS 18.6.1  |  AUTO STRATEGY SELECTION", color = accent, fontSize = 23.sp)
                         Text("AUTO M1 STRATEGIES • 50 CANDLES • M4 CONTEXT • 3/5 DIRECTION CONFIRMATION", color = Color.LightGray, fontSize = 10.sp)
                         Text("يختار تلقائياً الاستراتيجية الملائمة من الخمس حسب نظام السوق؛ يكفي إعداد قوي واحد متوافق مع اتجاه M4، ثم يثبت الاتجاه بثلاث قراءات من خمس.", color = Color.LightGray, fontSize = 10.sp)
                         Text("يتبع الأصل المفتوح حالياً على مخطط Quotex؛ غيّر الأصل من المنصة لتطبيق الاستراتيجية نفسها عليه.", color = Color.LightGray, fontSize = 10.sp)
