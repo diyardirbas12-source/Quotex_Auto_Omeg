@@ -97,6 +97,7 @@ class ScreenAnalyzerService : Service() {
     )
     private val minuteClock = MonotonicMinuteClock()
     private val quotexClock = QuotexClockSynchronizer()
+    private val chartMinuteAlignmentGuard = ChartMinuteAlignmentGuard()
     private var activeIntervalId = Long.MIN_VALUE
     private val minuteLatch = MinuteSignalLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
@@ -275,6 +276,7 @@ class ScreenAnalyzerService : Service() {
         missedOpportunityMinutes = 0
         lastQualificationReason = "تحكيم M1 متعدد الاستراتيجيات؛ لا تُعتمد الإشارة عند وجود تعارض قوي، والتثبيت قبل الدخول بنحو خمس ثوانٍ."
         quotexClock.reset()
+        chartMinuteAlignmentGuard.reset()
         latchedDecision = MultiStrategyM1Router.waitDecision(
             "اختر إطار M1؛ يحلل الموجّه اتجاه M4 ثم ينتقي استراتيجيات M1 المؤيدة.",
             0
@@ -399,6 +401,14 @@ class ScreenAnalyzerService : Service() {
                 }
                 val activePair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
                 val activeTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
+                val intervalId = signalTimingGate.intervalId(now)
+                val chartMinuteAligned = quotexClockReady && syncedQuotexNow != null &&
+                    pairConfirmedForSession && timeframeConfirmedForSession && activeTimeframe == "M1" &&
+                    chartMinuteAlignmentGuard.observe(
+                        intervalId = intervalId,
+                        latestClosedTrackId = visionResult.closedCandles.lastOrNull()?.trackId ?: 0L,
+                        currentFormingTrackId = visionResult.allCandles.lastOrNull()?.trackId ?: 0L
+                    )
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
                 val selectedDecision = when {
                     !pairConfirmedForSession -> MultiStrategyM1Router.waitDecision(
@@ -415,6 +425,10 @@ class ScreenAnalyzerService : Service() {
                     )
                     !quotexClockReady || syncedQuotexNow == null -> MultiStrategyM1Router.waitDecision(
                         "بانتظار مزامنة ساعة Quotex UTC قبل محاذاة M1 مع سياق M4.",
+                        visionResult.closedCandles.size
+                    )
+                    !chartMinuteAligned -> MultiStrategyM1Router.waitDecision(
+                        "ساعة UTC تقدمت، لكن الشارت لم يؤكد بعد انتقال الشمعة السابقة إلى مغلقة وظهور شمعة دقيقة جديدة؛ تم تعليق الإشارة.",
                         visionResult.closedCandles.size
                     )
                     visionResult.diagnostics.visualFreezeFrames >= 7 -> MultiStrategyM1Router.waitDecision(
@@ -450,7 +464,6 @@ class ScreenAnalyzerService : Service() {
                     lastFrameAt = wallNow,
                     analyzedFrameNumber = analyzedFrameNumber
                 )
-                val intervalId = signalTimingGate.intervalId(now)
                 if (intervalId != activeIntervalId) {
                     activeIntervalId = intervalId
                     consensusGate.reset()
@@ -484,6 +497,7 @@ class ScreenAnalyzerService : Service() {
                         diagnostics.geometryQuality >= 0.55
                 val candidateQualified =
                     quotexClockReady &&
+                        chartMinuteAligned &&
                         hasDirection &&
                         liveCandidate.strengthScore >= MultiStrategyM1Router.MIN_SCORE &&
                         historyReady &&
@@ -554,6 +568,13 @@ class ScreenAnalyzerService : Service() {
                         marketRegime = rawAnalysis.decision.marketRegime,
                         strategyConsensus = rawAnalysis.decision.strategyConsensus
                     )
+                    !chartMinuteAligned -> MultiStrategyM1Router.waitDecision(
+                        "توقيت الشاشة تحرّك، لكن هوية الشمعة المغلقة والجارية لم تتطابق بعد مع الدقيقة الحالية؛ لا أعرض إشارة متأخرة.",
+                        rawAnalysis.closedCandles.size
+                    ).copy(
+                        marketRegime = rawAnalysis.decision.marketRegime,
+                        strategyConsensus = rawAnalysis.decision.strategyConsensus
+                    )
                     hasLockedSignal -> stableDecision
                     hasLiveCandidate -> rawAnalysis.decision.copy(
                         signal = "SCAN",
@@ -571,6 +592,7 @@ class ScreenAnalyzerService : Service() {
                 // Resolve or create paper outcomes only when the visible M1 history
                 // is complete, evenly spaced, fresh and image-quality checked.
                 val journalInputValid = quotexClockReady && syncedQuotexNow != null &&
+                    chartMinuteAligned &&
                     pairConfirmedForSession && timeframeConfirmedForSession &&
                     activeTimeframe == "M1" &&
                     diagnostics.visualFreezeFrames < 7 &&
@@ -664,6 +686,8 @@ class ScreenAnalyzerService : Service() {
                         "اختر إطار M1 في Quotex؛ التحليل يعتمد 50 شمعة M1 مغلقة."
                     !quotexClockReady ->
                         "بانتظار قراءتين متطابقتين لساعة UTC في Quotex."
+                    !chartMinuteAligned ->
+                        "بانتظار تأكيد انتقال الشمعة على الرسم مع الدقيقة UTC الحالية."
                     visionResult.closedCandles.size < MultiStrategyM1Router.REQUIRED_CANDLES ->
                         "شموع M1 المغلقة: " + visionResult.closedCandles.size + "/" + MultiStrategyM1Router.REQUIRED_CANDLES +
                             "؛ وسّع الرسم لإظهار 50 شمعة على الأقل."
@@ -942,6 +966,7 @@ class ScreenAnalyzerService : Service() {
         // Candle identities and freeze baselines are local to the current
         // verified pair/timeframe and must not leak across a market change.
         ChartVisionAnalyzer.resetTracking()
+        chartMinuteAlignmentGuard.reset()
         lastVisualFingerprint = null
         unchangedVisualFrames = 0
         lastObservedClosedTrackId = 0L
