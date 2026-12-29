@@ -18,6 +18,7 @@ data class HistoricalBacktestResult(
     val folds: Int = 0,
     val dataSource: String = "لقطات الشاشة",
     val asset: String = "غير محدد",
+    val timeframe: String = "M1",
     val firstTimestamp: Long = 0L,
     val lastTimestamp: Long = 0L
 ) {
@@ -74,7 +75,8 @@ object HistoricalBacktester {
             history.bars.takeLast(HistoricalBacktestResult.MAX_HISTORY_CANDLES)
                 .map { it.timestampMillis },
             HistoricalBacktestResult.MIN_OHLC_WARMUP_CANDLES,
-            history.expectedIntervalMillis
+            history.expectedIntervalMillis,
+            history.timeframe
         )
     }
 
@@ -94,7 +96,8 @@ object HistoricalBacktester {
         asset: String,
         timestamps: List<Long>?,
         requiredWarmup: Int,
-        expectedIntervalMillis: Long? = null
+        expectedIntervalMillis: Long? = null,
+        timeframe: String = "M1"
     ): HistoricalBacktestResult {
         val minimum = requiredWarmup + HistoricalBacktestResult.MIN_HOLDOUT_SAMPLES
         if (bars.size < minimum) {
@@ -102,6 +105,7 @@ object HistoricalBacktester {
                 historyCandles = bars.size,
                 dataSource = dataSource,
                 asset = asset,
+                timeframe = timeframe,
                 firstTimestamp = timestamps?.firstOrNull() ?: 0L,
                 lastTimestamp = timestamps?.lastOrNull() ?: 0L
             )
@@ -167,6 +171,7 @@ object HistoricalBacktester {
             folds = foldCount,
             dataSource = dataSource,
             asset = asset,
+            timeframe = timeframe,
             firstTimestamp = timestamps?.firstOrNull() ?: 0L,
             lastTimestamp = timestamps?.lastOrNull() ?: 0L
         )
