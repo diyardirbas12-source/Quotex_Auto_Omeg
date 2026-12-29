@@ -54,21 +54,21 @@ object BollingerMaAdaptiveLearner {
     }
 
     fun sampleCount(context: Context, pair: String): Int =
-        readHistory(context, BollingerMaEngine.TREND_SETUP_NAME, pair).length +
-            readHistory(context, BollingerMaEngine.RANGE_SETUP_NAME, pair).length
+        readHistory(context, MovingAverageOnlyStrategy.SETUP_KEY, pair).length +
+            readHistory(context, BollingerBandsOnlyStrategy.SETUP_KEY, pair).length
 
     fun isAdaptationActive(context: Context, pair: String): Boolean =
-        readHistory(context, BollingerMaEngine.TREND_SETUP_NAME, pair).length >= MIN_SAMPLES_FOR_ADAPTATION ||
-            readHistory(context, BollingerMaEngine.RANGE_SETUP_NAME, pair).length >= MIN_SAMPLES_FOR_ADAPTATION
+        readHistory(context, MovingAverageOnlyStrategy.SETUP_KEY, pair).length >= MIN_SAMPLES_FOR_ADAPTATION ||
+            readHistory(context, BollingerBandsOnlyStrategy.SETUP_KEY, pair).length >= MIN_SAMPLES_FOR_ADAPTATION
 
     fun describe(context: Context, pair: String): String {
-        val trend = tuning(context, BollingerMaEngine.TREND_SETUP_NAME, pair)
-        val range = tuning(context, BollingerMaEngine.RANGE_SETUP_NAME, pair)
+        val trend = tuning(context, MovingAverageOnlyStrategy.SETUP_KEY, pair)
+        val range = tuning(context, BollingerBandsOnlyStrategy.SETUP_KEY, pair)
         val total = trend.examples + range.examples
         return if (total == 0) {
-            "التعلّم المحلي جاهز؛ ينتظر نتائج ورقية موثقة من الشموع المرئية."
+            "المعايرة المحلية مستقلة لكل محرك؛ تنتظر نتائج ورقية موثقة."
         } else {
-            "عينات محكومة لهذا الأصل: ${total}؛ اتجاه ${trend.examples}، ارتداد النطاق ${range.examples}؛ " +
+            "عينات محكومة لهذا الأصل: ${total}؛ استراتيجية MA: ${trend.examples}، استراتيجية BB: ${range.examples}؛ " +
                 if (isAdaptationActive(context, pair)) "تعديل الحدود مفعّل ضمن نطاق آمن."
                 else "جمع البيانات فقط؛ لم يبلغ الحد الأدنى للتكيّف بعد."
         }
