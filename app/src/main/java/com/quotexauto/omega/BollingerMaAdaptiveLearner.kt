@@ -58,8 +58,8 @@ object BollingerMaAdaptiveLearner {
             readHistory(context, BollingerMaEngine.RANGE_SETUP_NAME, pair).length
 
     fun isAdaptationActive(context: Context, pair: String): Boolean =
-        readHistory(context, TREND_SETUP_NAME, pair).length >= MIN_SAMPLES_FOR_ADAPTATION ||
-            readHistory(context, RANGE_SETUP_NAME, pair).length >= MIN_SAMPLES_FOR_ADAPTATION
+        readHistory(context, BollingerMaEngine.TREND_SETUP_NAME, pair).length >= MIN_SAMPLES_FOR_ADAPTATION ||
+            readHistory(context, BollingerMaEngine.RANGE_SETUP_NAME, pair).length >= MIN_SAMPLES_FOR_ADAPTATION
 
     fun describe(context: Context, pair: String): String {
         val trend = tuning(context, BollingerMaEngine.TREND_SETUP_NAME, pair)
