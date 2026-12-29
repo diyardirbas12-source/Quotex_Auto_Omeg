@@ -15,9 +15,9 @@ import kotlin.math.roundToInt
  */
 object MultiStrategyM1Router {
     const val REQUIRED_CANDLES = 50
-    const val MIN_SCORE = 76
+    const val MIN_SCORE = 72
     const val MIN_FINAL_SCORE = 70
-    const val MIN_M4_CONTEXT_SCORE = 62
+    const val MIN_M4_CONTEXT_SCORE = 58
     const val MIN_MATCHING_STRATEGIES = 1
     const val OPPOSING_VETO_SCORE = 88
     const val ACTIVE_STRATEGY_COUNT = 5
@@ -126,95 +126,128 @@ object MultiStrategyM1Router {
             formingCandle = formingCandle,
             diagnosticBase = base
         )
-        if (m4.signal !in setOf("UP", "DOWN") ||
-            m4.strengthScore < MIN_M4_CONTEXT_SCORE
-        ) {
-            return waitDecision(
-                "تحليل الأربع دقائق لم يثبت اتجاهاً واضحاً بدرجة كافية؛ " +
-                    "اتجاه M4=" + m4.signal + "، الدرجة=" + m4.strengthScore +
-                    "/100. تستمر المراقبة دون فرض اتجاه للدقيقة التالية.",
-                count,
-                m4.marketRegime,
-                m4.strategyConsensus
-            ).copy(
-                rsi = base.rsi,
-                macdLine = base.macdLine,
-                macdSignal = base.macdSignal,
-                macdHistogram = base.macdHistogram,
-                volatilityRatio = base.volatilityRatio
-            )
-        }
 
         val analysisBars = closed + formingCandle
         val marketContext = AdvancedMarketAnalytics.evaluate(analysisBars)
-        // Pivots, CHoCH and failed-break decisions are based on completed candles only.
+        // Pivots, CHoCH and failed-break decisions use completed candles only.
         val closedStructure = MarketStructure.evaluate(closed)
         val falseBreakoutAssessment = M1SequenceStructureAnalyzer.falseBreakoutFilter(closed)
         val matrix = M1AdvancedStrategyMatrix.evaluate(analysisBars)
-        if (matrix.regime == M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY) {
+        val contextRegime = normalizeContextRegime(marketContext.regime)
+        val routingRegime = resolveRoutingRegime(
+            matrix.regime, contextRegime, marketContext.fusedStrength
+        )
+
+        if (routingRegime == M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY ||
+            routingRegime == M1AdvancedStrategyMatrix.Regime.INSUFFICIENT
+        ) {
             return waitDecision(
-                "تم حجب الدخول مؤقتاً: التذبذب الحالي أعلى بكثير من خطه المرجعي؛ قد تكون حركة M1 غير مستقرة.",
+                "تم تعليق الدخول بسبب تذبذب غير اعتيادي أو بيانات تصنيف غير مكتملة؛ لا تُفعّل الاستراتيجيات الخمس في ظروف غير مستقرة.",
                 count,
-                matrix.regime.label,
-                "نسبة ATR القصير/المرجعي=" + String.format(java.util.Locale.US, "%.2f", matrix.atrRatio) +
-                    "؛ لا تُفعّل استراتيجيات الاتجاه أو الارتداد أثناء الاندفاع غير الطبيعي."
+                routingRegime.label,
+                "ATR ratio M1=" + String.format(java.util.Locale.US, "%.2f", matrix.atrRatio) +
+                    "؛ ATR ratio التحليل المستقل=" +
+                    String.format(java.util.Locale.US, "%.2f", marketContext.volatilityRatio)
             )
         }
 
-        // Two independent classifiers inspect the same price series. If one sees
-        // a mature trend while the other sees a range (or vice versa), directional
-        // candidates are not mixed until the disagreement resolves.
-        val contextRegime = normalizeContextRegime(marketContext.regime)
-        if (hasMaterialRegimeConflict(matrix.regime, contextRegime, marketContext.fusedStrength)) {
-            return waitDecision(
-                "تم تعليق الإشارة: تصنيف حالة السوق غير متفق بين محرك M1 الأساسي والتحليل المستقل.",
-                count,
-                matrix.regime.label,
-                "تصنيف المصفوفة=" + matrix.regime.label +
-                    "؛ تصنيف التحليل المستقل=" + marketContext.regime +
-                    "؛ قوة اختلاف التصنيف=" + (marketContext.fusedStrength * 100.0).roundToInt() +
-                    "/100. يلزم استقرار التصنيف قبل اختيار الاستراتيجية."
-            )
-        }
-        // Treat independent directional context as a hard safety gate, not another vote.
+        val m4Direction = m4.signal.takeIf { it == "UP" || it == "DOWN" }
+        val tradeDirection = resolveTradeDirection(
+            m4Direction = m4Direction,
+            m4Score = m4.strengthScore,
+            marketDirection = marketContext.fusedDirection,
+            marketStrength = marketContext.fusedStrength,
+            structureDirection = closedStructure.direction,
+            structureStrength = abs(closedStructure.score),
+            falseBreakoutDirection = falseBreakoutAssessment?.direction,
+            falseBreakoutScore = falseBreakoutAssessment?.score ?: 0,
+            regime = routingRegime
+        ) ?: return waitDecision(
+            "لم يتكوّن اتجاه قابل للتداول بعد دمج سياق M4 وتحليل حالة السوق وبنية السعر؛ تستمر الاستراتيجيات الملائمة في الفحص.",
+            count,
+            routingRegime.label,
+            "M4=" + (m4Direction ?: "محايد") + " (" + m4.strengthScore +
+                "/100)؛ التحليل المستقل=" + (marketContext.fusedDirection ?: "محايد") +
+                " (" + (marketContext.fusedStrength * 100.0).roundToInt() +
+                "/100)؛ البنية=" + closedStructure.direction +
+                " (" + (abs(closedStructure.score) * 100.0).roundToInt() + "/100)؛ " +
+                (falseBreakoutAssessment?.label ?: "لا يوجد اختراق كاذب مؤكد")
+        )
+
+        val directionContextScore = listOf(
+            if (m4Direction == tradeDirection) m4.strengthScore else 0,
+            if (marketContext.fusedDirection == tradeDirection) {
+                (marketContext.fusedStrength * 100.0).roundToInt()
+            } else 0,
+            if (closedStructure.direction == tradeDirection) {
+                (abs(closedStructure.score) * 100.0).roundToInt()
+            } else 0,
+            if (falseBreakoutAssessment?.direction == tradeDirection) {
+                falseBreakoutAssessment.score
+            } else 0
+        ).maxOrNull()?.coerceIn(0, 100) ?: 0
+
+        // Classifier disagreement downgrades the regime to TRANSITION instead of
+        // disabling all strategies; only a very strong opposing direction vetoes.
         if (hasStrongDirectionConflict(
-                marketContext.fusedDirection, m4.signal, marketContext.fusedStrength, 0.86
+                marketContext.fusedDirection, tradeDirection, marketContext.fusedStrength, 0.88
             )
         ) {
             return waitDecision(
-                "تم حجب الإشارة: التحليل المستقل للسوق يدعم الاتجاه المعاكس بقوة.",
+                "تم حجب الإشارة: التحليل المستقل يدعم الاتجاه المعاكس بقوة شديدة.",
                 count,
-                matrix.regime.label,
-                "M4=" + m4.signal + "؛ Advanced Market Analytics=" +
-                    marketContext.fusedDirection + "؛ قوة الاتجاه المعاكس=" +
+                routingRegime.label,
+                "الاتجاه المختار=" + tradeDirection + "؛ Advanced Market Analytics=" +
+                    marketContext.fusedDirection + "؛ قوة المعارضة=" +
                     (marketContext.fusedStrength * 100.0).roundToInt() + "/100."
             )
         }
         if (hasStrongDirectionConflict(
-                closedStructure.direction, m4.signal, abs(closedStructure.score), 0.82
+                closedStructure.direction, tradeDirection, abs(closedStructure.score), 0.90
             )
         ) {
             return waitDecision(
-                "تم حجب الإشارة: بنية القمم والقيعان المؤكدة على شموع M1 المغلقة تعارض اتجاه M4.",
+                "تم حجب الإشارة: بنية القمم والقيعان المغلقة تعارض الاتجاه المختار بقوة شديدة.",
                 count,
-                matrix.regime.label,
-                "M4=" + m4.signal + "؛ اتجاه البنية المغلقة=" + closedStructure.direction +
-                    "؛ قوة البنية=" + (abs(closedStructure.score) * 100.0).roundToInt() + "/100."
+                routingRegime.label,
+                "الاتجاه المختار=" + tradeDirection + "؛ اتجاه البنية=" +
+                    closedStructure.direction + "؛ قوة البنية=" +
+                    (abs(closedStructure.score) * 100.0).roundToInt() + "/100."
             )
         }
 
         val triggerAssessment = CandleTriggerAnalyzer.evaluate(
             history = closed,
             trigger = formingCandle,
-            direction = m4.signal,
-            regime = matrix.regime
+            direction = tradeDirection,
+            regime = routingRegime
         )
-        if (!triggerAssessment.accepted) {
+        val triggerCloseAligned = if (tradeDirection == "UP") {
+            formingCandle.close > formingCandle.open &&
+                triggerAssessment.closePosition >= 0.52
+        } else {
+            formingCandle.close < formingCandle.open &&
+                triggerAssessment.closePosition <= 0.48
+        }
+        val dangerousOpposingWick = if (tradeDirection == "UP") {
+            triggerAssessment.upperWickRatio >= 0.62 &&
+                triggerAssessment.closePosition < 0.52
+        } else {
+            triggerAssessment.lowerWickRatio >= 0.62 &&
+                triggerAssessment.closePosition > 0.48
+        }
+        val softTriggerAccepted =
+            routingRegime != M1AdvancedStrategyMatrix.Regime.RANGE &&
+                triggerAssessment.score >= 62 &&
+                triggerAssessment.bodyRatio >= 0.12 &&
+                triggerAssessment.rangeAtr in 0.12..2.80 &&
+                triggerCloseAligned && !dangerousOpposingWick
+        if (!triggerAssessment.accepted && !softTriggerAccepted) {
             return waitDecision(
-                "لم تجتز شمعة الدخول بوابة جودة الشموع: " + triggerAssessment.reason,
+                "لم تجتز شمعة الدخول الحد الأدنى لتأكيد الاتجاه: " + triggerAssessment.reason,
                 count,
-                matrix.regime.label,
-                "تم تحديد نظام السوق أولاً؛ لا تُفعّل استراتيجية لا يلائمها شكل الشمعة أو موضع إغلاقها."
+                routingRegime.label,
+                "لا يُشترط نموذج شموع واحد بعينه، لكن لا تُقبل شمعة ضعيفة أو ذات رفض سعري معاكس قوي."
             ).copy(
                 rsi = base.rsi,
                 macdLine = base.macdLine,
@@ -230,7 +263,7 @@ object MultiStrategyM1Router {
         // 1) Alligator: trend-only. Its evidence is correlated with EMA trend
         // continuation, so canonicalEvidenceFamily collapses both to one vote.
         var alligatorState = "غير مناسب لنظام السوق"
-        if (matrix.regime == M1AdvancedStrategyMatrix.Regime.TREND) {
+        if (routingRegime == M1AdvancedStrategyMatrix.Regime.TREND) {
             val alligator = M1AlligatorStrategy.evaluate(
                 visibleClosedCandles = closed,
                 diagnosticBase = base,
@@ -239,7 +272,7 @@ object MultiStrategyM1Router {
             )
             addDecisionCandidate(
                 candidates, alligator, "Alligator Trend Continuation", MIN_SCORE,
-                "ALLIGATOR", matrix.regime.key
+                "ALLIGATOR", routingRegime.key
             )
             alligatorState = if (alligator.signal in setOf("UP", "DOWN")) {
                 alligator.signal + " " + alligator.strengthScore + "/100"
@@ -251,15 +284,15 @@ object MultiStrategyM1Router {
         // continuation and candle-sequence confirmation must agree. In
         // transition/compression, the sequence setup is the available variant.
         val trendContinuationVote =
-            if (matrix.regime == M1AdvancedStrategyMatrix.Regime.TREND) {
-                M1SequenceStructureAnalyzer.trendContinuation(closed, formingCandle, m4.signal)
+            if (routingRegime == M1AdvancedStrategyMatrix.Regime.TREND) {
+                M1SequenceStructureAnalyzer.trendContinuation(closed, formingCandle, tradeDirection)
             } else null
-        val sequenceVote = if (matrix.regime in setOf(
+        val sequenceVote = if (routingRegime in setOf(
                 M1AdvancedStrategyMatrix.Regime.TREND,
                 M1AdvancedStrategyMatrix.Regime.TRANSITION,
                 M1AdvancedStrategyMatrix.Regime.COMPRESSION
             )
-        ) M1SequenceStructureAnalyzer.candleSequence(closed, formingCandle, m4.signal) else null
+        ) M1SequenceStructureAnalyzer.candleSequence(closed, formingCandle, tradeDirection) else null
 
         val continuationVote = when {
             trendContinuationVote != null && sequenceVote != null &&
@@ -289,11 +322,11 @@ object MultiStrategyM1Router {
                 strategyName = "Trend Continuation + Candle Sequence", reason = vote.reason,
                 directionBias = vote.direction, trendFeature = sign * 0.72,
                 momentumFeature = sign * 0.64, priceActionFeature = sign * 0.82,
-                secondaryFeature = sign * 0.50, marketRegime = matrix.regime.label
+                secondaryFeature = sign * 0.50, marketRegime = routingRegime.label
             )
             addDecisionCandidate(
                 candidates, decision, "Trend Continuation + Candle Sequence", MIN_SCORE,
-                "TREND_STRUCTURE", matrix.regime.key
+                "TREND_STRUCTURE", routingRegime.key
             )
         }
         val continuationState = when {
@@ -306,7 +339,7 @@ object MultiStrategyM1Router {
                 "استمرار الاتجاه " + trendContinuationVote.direction + "؛ لا توجد قراءة تسلسل مستقلة"
             sequenceVote != null ->
                 sequenceVote.direction + " " + sequenceVote.score + "/100"
-            matrix.regime in setOf(
+            routingRegime in setOf(
                 M1AdvancedStrategyMatrix.Regime.TREND,
                 M1AdvancedStrategyMatrix.Regime.TRANSITION,
                 M1AdvancedStrategyMatrix.Regime.COMPRESSION
@@ -317,13 +350,13 @@ object MultiStrategyM1Router {
 
         // 3) Donchian: breakout family, excluded from a mature range.
         var donchianState = "غير مناسب للسوق العرضي"
-        if (matrix.regime != M1AdvancedStrategyMatrix.Regime.RANGE) {
+        if (routingRegime != M1AdvancedStrategyMatrix.Regime.RANGE) {
             val donchian = DonchianContinuation.evaluate(
                 closed, formingCandle, base, donchianWeights
             )
             addDecisionCandidate(
                 candidates, donchian, DonchianContinuation.NAME, MIN_SCORE,
-                "BREAKOUT_STRUCTURE", matrix.regime.key
+                "BREAKOUT_STRUCTURE", routingRegime.key
             )
             donchianState = if (donchian.signal in setOf("UP", "DOWN")) {
                 donchian.signal + " " + donchian.strengthScore + "/100"
@@ -333,7 +366,7 @@ object MultiStrategyM1Router {
 
         // 4) False breakout: only a range/transition reversal setup.
         val falseBreakout = falseBreakoutAssessment
-        val falseBreakoutApplicable = matrix.regime in setOf(
+        val falseBreakoutApplicable = routingRegime in setOf(
             M1AdvancedStrategyMatrix.Regime.RANGE,
             M1AdvancedStrategyMatrix.Regime.TRANSITION
         )
@@ -343,8 +376,7 @@ object MultiStrategyM1Router {
             else -> falseBreakout.direction + " " + falseBreakout.score + "/100"
         }
         if (falseBreakoutApplicable && falseBreakout != null &&
-            falseBreakout.score >= MIN_SCORE &&
-            falseBreakout.direction == m4.signal
+            falseBreakout.score >= MIN_SCORE
         ) {
             val sign = if (falseBreakout.direction == "UP") 1.0 else -1.0
             val decision = base.copy(
@@ -352,19 +384,19 @@ object MultiStrategyM1Router {
                 strategyName = "False Breakout Filter", reason = falseBreakout.reason,
                 directionBias = falseBreakout.direction, trendFeature = sign * 0.50,
                 momentumFeature = sign * 0.55, priceActionFeature = sign * 0.86,
-                secondaryFeature = sign * 0.42, marketRegime = matrix.regime.label,
+                secondaryFeature = sign * 0.42, marketRegime = routingRegime.label,
                 falseBreakout = falseBreakout.label
             )
             addDecisionCandidate(
                 candidates, decision, "False Breakout Filter", MIN_SCORE,
-                "LEVEL_REVERSAL", matrix.regime.key
+                "LEVEL_REVERSAL", routingRegime.key
             )
         }
         strategyStates += "FalseBreakout=" + falseBreakoutState
 
         // 5) CHoCH: completed-candle structure-shift setup; a strong opposing
         // vote is preserved and blocks the entry during arbitration below.
-        val chochVote = if (matrix.regime !in setOf(
+        val chochVote = if (routingRegime !in setOf(
                 M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY,
                 M1AdvancedStrategyMatrix.Regime.INSUFFICIENT
             )
@@ -376,11 +408,11 @@ object MultiStrategyM1Router {
                 strategyName = "CHoCH Structure Shift", reason = vote.reason,
                 directionBias = vote.direction, trendFeature = sign * 0.58,
                 momentumFeature = sign * 0.60, priceActionFeature = sign * 0.84,
-                secondaryFeature = sign * 0.42, marketRegime = matrix.regime.label
+                secondaryFeature = sign * 0.42, marketRegime = routingRegime.label
             )
             addDecisionCandidate(
                 candidates, decision, "CHoCH Structure Shift", MIN_SCORE,
-                "STRUCTURE_SHIFT", matrix.regime.key
+                "STRUCTURE_SHIFT", routingRegime.key
             )
         }
         strategyStates += "CHoCH=" + (
@@ -392,7 +424,7 @@ object MultiStrategyM1Router {
         // candle is deliberately excluded from this reversal veto.
         if (falseBreakoutApplicable && falseBreakout != null &&
             falseBreakout.score >= OPPOSING_VETO_SCORE &&
-            falseBreakout.direction != m4.signal
+            falseBreakout.direction != tradeDirection
         ) {
             return waitDecision(
                 "تم حجب الإشارة: فلتر الاختراق الكاذب على شمعة M1 مغلقة يعارض اتجاه M4: " +
@@ -404,10 +436,10 @@ object MultiStrategyM1Router {
                     "/100؛ لا تُحتسب الشمعة الجارية كتأكيد. | " + fiveStrategyStatus
             )
         }
-        val regimeCandidates = candidates.filter { it.regime == matrix.regime.key }
+        val regimeCandidates = candidates.filter { it.regime == routingRegime.key }
             .distinctBy { it.name }
-        val alignedRaw = regimeCandidates.filter { it.direction == m4.signal }
-        val opposingRaw = regimeCandidates.filter { it.direction != m4.signal }
+        val alignedRaw = regimeCandidates.filter { it.direction == tradeDirection }
+        val opposingRaw = regimeCandidates.filter { it.direction != tradeDirection }
 
         // Keep composite engines for ranking/diagnostics, but never let a
         // composite count as an independent confirmation of its own components.
@@ -429,7 +461,7 @@ object MultiStrategyM1Router {
             return waitDecision(
                 "تم حجب الصفقة بسبب تعارض حقيقي: عائلة أدلة مستقلة قوية في نظام السوق الحالي تؤيد الاتجاه المعاكس.",
                 count,
-                matrix.regime.label,
+                routingRegime.label,
                 "M4=" + m4.signal + "؛ الاستراتيجيات المؤيدة=" +
                     aligned.joinToString(" + ") { it.name } +
                     "؛ مجموعات المعارضة القوية=" + opposingGroups.size +
@@ -438,12 +470,12 @@ object MultiStrategyM1Router {
         }
         if (aligned.size < MIN_MATCHING_STRATEGIES) {
             return waitDecision(
-                "اتجاه M4 هو " + m4.signal + "، لكن لم تظهر استراتيجية M1 ملائمة تؤيده بدرجة كافية؛ يستمر الانتقاء التلقائي.",
+                "الاتجاه " + tradeDirection + " لم يحصل على تأييد M1 كافٍ من استراتيجية ملائمة؛ يستمر الانتقاء التلقائي.",
                 count,
                 m4.marketRegime,
                 "M4=" + m4.signal + " بدرجة " + m4.strengthScore +
                     "؛ مجموعات الأدلة المستقلة المؤيدة=" + aligned.size +
-                    "؛ نظام السوق=" + matrix.regime.label +
+                    "؛ نظام السوق=" + routingRegime.label +
                     "؛ الاستراتيجيات الفعالة=" + ACTIVE_STRATEGY_COUNT +
                     "؛ " + fiveStrategyStatus
             )
@@ -459,7 +491,7 @@ object MultiStrategyM1Router {
         // The selected strategy is the primary score. M4 and candle quality
         // refine it; they do not dilute a valid single-strategy setup excessively.
         val consensusScore = (
-            selected.score * 0.72 + m4.strengthScore * 0.18 +
+            selected.score * 0.72 + directionContextScore * 0.18 +
                 triggerAssessment.score * 0.10 + extraAgreement - conflictPenalty
         ).roundToInt().coerceIn(0, 100)
 
@@ -475,18 +507,19 @@ object MultiStrategyM1Router {
             )
         }
 
-        val directionLabel = if (m4.signal == "UP") "صعود UP" else "هبوط DOWN"
+        val directionLabel = if (tradeDirection == "UP") "صعود UP" else "هبوط DOWN"
         val names = ranked.joinToString(" + ") { it.name + " " + it.score + "/100" }
         return selected.decision.copy(
-            signal = m4.signal,
-            directionBias = directionLabel + " — سياق الأربع دقائق مؤيد",
+            signal = tradeDirection,
+            directionBias = directionLabel + " — سياق متعدد الأطر مؤيد",
             strengthScore = consensusScore,
             instantTrend = directionLabel + " — إشارة M1",
-            overallTrend = m4.overallTrend,
-            marketRegime = matrix.regime.label + " • " + m4.marketRegime,
+            overallTrend = if (m4Direction != null) m4.overallTrend
+                else "سياق M4 غير اتجاهي؛ دعم الاتجاه من بنية M1/التحليل المستقل",
+            marketRegime = routingRegime.label + " • " + m4.marketRegime,
             strategyName = "M1 5-Strategy Router · " + selected.name,
             strategyConsensus = "M4=" + m4.signal + " (" + m4.strengthScore +
-                "/100؛ " + m4.marketRegime + ") | نظام M1=" + matrix.regime.label +
+                "/100؛ " + m4.marketRegime + ") | نظام M1=" + routingRegime.label +
                 " | المؤيدة المستقلة: " + names +
                 " | مجموعات التأييد=" + aligned.size +
                 " | مجموعات المعارضة القوية=" + opposingGroups.size +
@@ -494,7 +527,7 @@ object MultiStrategyM1Router {
                 "\nشمعة التأكيد=" + triggerAssessment.pattern +
                 " (" + triggerAssessment.score + "/100)",
             reason = directionLabel + " — اختيرت «" + selected.name +
-                "» لأنها ملائمة لنظام السوق الحالي ومتوافقة مع M4. " +
+                "» لأنها ملائمة لنظام السوق الحالي ومدعومة بالسياق المتاح. " +
                 "مجموعات الأدلة المستقلة المؤيدة: " + names +
                 ". شمعة التأكيد: " + triggerAssessment.pattern +
                 " بجودة " + triggerAssessment.score + "/100. عدد الاستراتيجيات الفعالة=" +
@@ -596,6 +629,56 @@ object MultiStrategyM1Router {
         label.contains("اختراق صاعد") -> "DOWN"
         label.contains("اختراق هابط") -> "UP"
         else -> null
+    }
+
+    internal fun resolveRoutingRegime(
+        matrixRegime: M1AdvancedStrategyMatrix.Regime,
+        contextRegime: M1AdvancedStrategyMatrix.Regime?,
+        contextStrength: Double
+    ): M1AdvancedStrategyMatrix.Regime = when {
+        matrixRegime == M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY ||
+            contextRegime == M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY ->
+            M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY
+        matrixRegime == M1AdvancedStrategyMatrix.Regime.INSUFFICIENT ->
+            M1AdvancedStrategyMatrix.Regime.INSUFFICIENT
+        hasMaterialRegimeConflict(matrixRegime, contextRegime, contextStrength) ->
+            M1AdvancedStrategyMatrix.Regime.TRANSITION
+        else -> matrixRegime
+    }
+
+    internal fun resolveTradeDirection(
+        m4Direction: String?,
+        m4Score: Int,
+        marketDirection: String?,
+        marketStrength: Double,
+        structureDirection: String?,
+        structureStrength: Double,
+        falseBreakoutDirection: String?,
+        falseBreakoutScore: Int,
+        regime: M1AdvancedStrategyMatrix.Regime
+    ): String? {
+        fun valid(direction: String?) = direction == "UP" || direction == "DOWN"
+        val m4Valid = valid(m4Direction)
+        val marketValid = valid(marketDirection) &&
+            marketStrength.isFinite() && marketStrength in 0.0..1.0
+        val structureValid = valid(structureDirection) &&
+            structureStrength.isFinite() && structureStrength in 0.0..1.0
+        val falseBreakoutValid = valid(falseBreakoutDirection)
+
+        if (m4Valid && m4Score >= MIN_M4_CONTEXT_SCORE) return m4Direction
+        if (falseBreakoutValid && falseBreakoutScore >= 82 &&
+            regime in setOf(
+                M1AdvancedStrategyMatrix.Regime.RANGE,
+                M1AdvancedStrategyMatrix.Regime.TRANSITION
+            )
+        ) return falseBreakoutDirection
+        if (marketValid && marketStrength >= 0.66) return marketDirection
+        if (structureValid && structureStrength >= 0.62) return structureDirection
+        if (m4Valid && m4Score >= 56) return m4Direction
+        if (falseBreakoutValid && falseBreakoutScore >= 88) return falseBreakoutDirection
+        if (marketValid && marketStrength >= 0.58) return marketDirection
+        if (structureValid && structureStrength >= 0.55) return structureDirection
+        return null
     }
 
     internal fun normalizeContextRegime(label: String): M1AdvancedStrategyMatrix.Regime? =
