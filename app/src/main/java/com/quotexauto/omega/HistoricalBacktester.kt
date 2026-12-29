@@ -1,6 +1,5 @@
 package com.quotexauto.omega
 
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -42,8 +41,8 @@ data class HistoricalBacktestResult(
 /**
  * Expanding-window walk-forward validation. For each target index, the
  * prediction receives bars [0, targetIndex) only. The target candle is used
- * solely to score the already-made prediction; no target or later OHLC values
- * are passed to StrategyEngine.
+ * solely to score the already-made prediction by the target candle's own
+ * open-to-close body; no target or later OHLC values are passed to StrategyEngine.
  */
 object HistoricalBacktester {
     fun evaluate(visibleCandles: List<VisualCandle>): HistoricalBacktestResult {
@@ -144,7 +143,6 @@ object HistoricalBacktester {
             }
             eligibleHoldoutSamples++
             val prediction = predictUsingPastOnly(bars, targetIndex)
-            val previous = bars[targetIndex - 1]
             val target = bars[targetIndex]
             val actualDirection = CandleOutcomeMath.direction(
                 target.open, target.high, target.low, target.close
