@@ -125,8 +125,15 @@ object HistoricalBacktester {
 
         for (targetIndex in holdoutStart until bars.size) {
             if (timestamps != null && expectedIntervalMillis != null) {
-                val elapsed = timestamps[targetIndex] - timestamps[targetIndex - 1]
-                if (elapsed < expectedIntervalMillis * 0.5 || elapsed > expectedIntervalMillis * 1.5) {
+                // Indicators use a continuous candle sequence. A sample is not
+                // eligible while any gap remains inside its 50-bar warm-up window.
+                val continuityStart = (targetIndex - 50).coerceAtLeast(1)
+                val hasGapInWindow = (continuityStart..targetIndex).any { index ->
+                    val elapsed = timestamps[index] - timestamps[index - 1]
+                    elapsed < expectedIntervalMillis * 0.5 ||
+                        elapsed > expectedIntervalMillis * 1.5
+                }
+                if (hasGapInWindow) {
                     excludedDataGaps++
                     continue
                 }
