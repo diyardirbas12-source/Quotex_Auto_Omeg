@@ -75,22 +75,21 @@ object PaperOutcomeEvaluator {
  */
 object PaperSignalJournal {
     private const val DB_NAME = "q_lens_paper_journal.db"
-    private const val DB_VERSION = 7
+    private const val DB_VERSION = 8
     private const val TABLE = "paper_signals"
     private const val SETTINGS = "q_lens_journal_settings"
-    private const val ACTIVE_STRATEGY_NAME = MultiStrategyM1Router.TREND_PULLBACK_NAME
-    private const val SECONDARY_STRATEGY_NAME = MultiStrategyM1Router.FALSE_BREAKOUT_NAME
-    private const val TWO_STRATEGY_PREFIX = "Professional M1 · "
-    private const val TWO_STRATEGY_LIKE = "Professional M1 · %"
-    private const val TRACKED_STRATEGY_FILTER = "(strategy_name = ? OR strategy_name = ? OR strategy_name LIKE ?)"
+    private const val ACTIVE_STRATEGY_NAME = BollingerMaEngine.TREND_SETUP_NAME
+    private const val SECONDARY_STRATEGY_NAME = BollingerMaEngine.RANGE_SETUP_NAME
+    private const val BBMA_PREFIX = "BBMA · "
+    private const val TRACKED_STRATEGY_FILTER = "(strategy_name = ? OR strategy_name = ?)"
 
     private fun trackedStrategyArgs() =
-        arrayOf(ACTIVE_STRATEGY_NAME, SECONDARY_STRATEGY_NAME, TWO_STRATEGY_LIKE)
+        arrayOf(ACTIVE_STRATEGY_NAME, SECONDARY_STRATEGY_NAME)
 
     internal fun isTrackedStrategy(strategyName: String): Boolean =
         strategyName == ACTIVE_STRATEGY_NAME ||
             strategyName == SECONDARY_STRATEGY_NAME ||
-            strategyName.startsWith(TWO_STRATEGY_PREFIX)
+            strategyName.startsWith(BBMA_PREFIX)
 
     fun activePair(context: Context): String = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
         .getString("active_pair", "غير محدد") ?: "غير محدد"
@@ -172,6 +171,7 @@ object PaperSignalJournal {
         if (closedCloses.size < 2 || closedCloses.any { !it.isFinite() }) return
         val selectedPair = activePair(context.applicationContext)
         val mlFeatureJson = ""
+        val learnedOutcomes = mutableListOf<Triple<String, String, String>>()
         val latestValue = closedCloses.last()
         val key = candleKey(closedCloses, closedCandles)
         val safeEntryValue = (entryValue ?: latestValue).takeIf { it.isFinite() }
@@ -257,7 +257,10 @@ object PaperSignalJournal {
                                 put("resolved_at", displayNow)
                             }
                         }
-                        db.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
+                        val changed = db.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
+                        if (changed > 0 && (outcome == "WIN" || outcome == "LOSS")) {
+                            learnedOutcomes += Triple(record.strategy, record.pair, outcome)
+                        }
                     } else if (!withinTargetCandleGrace) {
                         // Do not leave an unobservable/missing target candle pending forever.
                         val values = ContentValues().apply {
@@ -302,6 +305,9 @@ object PaperSignalJournal {
         } finally {
             db.endTransaction()
             helper.close()
+        }
+        learnedOutcomes.forEach { (strategy, pair, outcome) ->
+            BollingerMaAdaptiveLearner.recordOutcome(context, strategy, pair, outcome)
         }
     }
 
@@ -355,7 +361,7 @@ object PaperSignalJournal {
                     val outcome = cursor.getString(4) ?: "قيد الانتظار"
                     val time = java.text.SimpleDateFormat("HH:mm:ss", Locale.getDefault())
                         .format(java.util.Date(cursor.getLong(5)))
-                    val strategy = cursor.getString(6) ?: MultiStrategyM1Router.STRATEGY_NAME
+                    val strategy = cursor.getString(6) ?: BollingerMaEngine.STRATEGY_NAME
                     val label = when {
                         status == "PENDING" -> "معلّقة"
                         status == "STALE" -> "مستبعدة"
@@ -379,7 +385,7 @@ object PaperSignalJournal {
                 trackedStrategyArgs()
             ).use { cursor ->
                 while (cursor.moveToNext()) {
-                    val name = cursor.getString(0) ?: MultiStrategyM1Router.STRATEGY_NAME
+                    val name = cursor.getString(0) ?: BollingerMaEngine.STRATEGY_NAME
                     val count = cursor.getInt(1)
                     val strategyWins = cursor.getInt(2)
                     val strategyLosses = cursor.getInt(3)
@@ -450,8 +456,8 @@ object PaperSignalJournal {
                 pairRows = pairRows,
                 performancePoints = performancePoints,
                 activePair = trainingPair,
-                trainedExamples = 0,
-                adaptiveWeightsActive = false
+                trainedExamples = BollingerMaAdaptiveLearner.sampleCount(app, trainingPair),
+                adaptiveWeightsActive = BollingerMaAdaptiveLearner.isAdaptationActive(app, trainingPair)
             )
         } finally {
             helper.close()
@@ -545,6 +551,10 @@ object PaperSignalJournal {
                 // Version 6 stored the pre-entry forming candle as the target ID.
                 // That identity is not the next-minute candle; invalidate such rows.
                 db.execSQL("UPDATE $TABLE SET status='STALE', outcome=NULL WHERE status='PENDING'")
+            }
+            if (oldVersion < 8) {
+                // Older strategy outcomes cannot train the new BB/MA engine.
+                db.delete(TABLE, null, null)
             }
         }
     }
