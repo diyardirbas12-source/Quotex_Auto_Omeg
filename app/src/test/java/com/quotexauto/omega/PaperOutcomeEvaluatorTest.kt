@@ -29,6 +29,13 @@ class PaperOutcomeEvaluatorTest {
     }
 
     @Test
+    fun invalidDirectionsAndNonFinitePricesCannotBecomeLosses() {
+        assertEquals("INVALID", PaperOutcomeEvaluator.evaluate("SIDEWAYS", 50.0, 51.0))
+        assertEquals("INVALID", PaperOutcomeEvaluator.evaluate("UP", Double.NaN, 51.0))
+        assertEquals("INVALID", PaperOutcomeEvaluator.evaluate("DOWN", 50.0, Double.POSITIVE_INFINITY))
+    }
+
+    @Test
     fun unchangedNextCloseIsDraw() {
         assertEquals("DRAW", PaperOutcomeEvaluator.evaluate("UP", 50.0, 50.0))
     }
