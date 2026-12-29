@@ -125,9 +125,10 @@ object HistoricalBacktester {
 
         for (targetIndex in holdoutStart until bars.size) {
             if (timestamps != null && expectedIntervalMillis != null) {
-                // Indicators use a continuous candle sequence. A sample is not
-                // eligible while any gap remains inside its 50-bar warm-up window.
-                val continuityStart = (targetIndex - 50).coerceAtLeast(1)
+                // The strategy and optional feature stack can inspect up to
+                // 180 preceding bars. Exclude a sample if any part of that
+                // available lookback crosses a missing or irregular interval.
+                val continuityStart = (targetIndex - 180).coerceAtLeast(1)
                 val hasGapInWindow = (continuityStart..targetIndex).any { index ->
                     val elapsed = timestamps[index] - timestamps[index - 1]
                     !OhlcCsvImporter.matchesExpectedInterval(elapsed, expectedIntervalMillis)
