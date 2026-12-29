@@ -14,6 +14,46 @@ class MarketScreenMetadataDetectorTest {
     }
 
     @Test
+    fun ignoresQlensOverlayMetadataInsteadOfTreatingItAsBrokerSelection() {
+        val overlayOnly = """
+            Q-LENS
+            نظام السوق: بانتظار تحليل M4 • الاستراتيجية: M1 Five-Strategy Router
+            M1: 88 شموع • Router
+            الأصل: EUR/NZD OTC • لا يوجد دخول بعد
+            الاستراتيجيات الخمس وحالتها:
+            موجّه M4/M1 يجمع الأدلة من الاستراتيجيات السابقة والجديدة
+        """.trimIndent()
+
+        val result = MarketScreenMetadataDetector.parse(overlayOnly)
+
+        assertNull(result.uniquePair)
+        assertNull(result.uniqueTimeframe)
+        assertFalse(result.ambiguousPair)
+        assertFalse(result.ambiguousTimeframe)
+        assertTrue(MarketScreenMetadataDetector.containsOwnOverlayMetadata(overlayOnly))
+    }
+
+    @Test
+    fun readsBrokerMetadataWhenItAppearsAlongsideQlensOverlay() {
+        val combined = """
+            Q-LENS
+            نظام السوق: بانتظار تحليل M4 • الاستراتيجية: M1 Five-Strategy Router
+            M1: 88 شموع • Router
+            الأصل: EUR/NZD OTC • لا يوجد دخول بعد
+            الاستراتيجيات الخمس وحالتها:
+            EUR/NZD OTC
+            M1
+        """.trimIndent()
+
+        val result = MarketScreenMetadataDetector.parse(combined)
+
+        assertEquals("EUR/NZD OTC", result.uniquePair)
+        assertEquals("M1", result.uniqueTimeframe)
+        assertFalse(result.ambiguousPair)
+        assertFalse(result.ambiguousTimeframe)
+    }
+
+    @Test
     fun refusesToChooseFromWatchlistWithSeveralPairs() {
         val result = MarketScreenMetadataDetector.parse(
             "EUR/USD OTC\nGBP/USD OTC\nUSD/JPY OTC\nM1"
