@@ -48,8 +48,10 @@ class ScreenAnalyzerService : Service() {
         const val EXTRA_DATA = "projection_result_data"
         private const val NOTIFICATION_ID = 9421
         private const val CHANNEL_ID = "quotex_vision_capture"
-        private const val FRAME_INTERVAL_MS = 500L
+        private const val FRAME_INTERVAL_MS = 650L
         private const val FRAME_STALE_MS = 5500L
+        private const val MAX_CAPTURE_WIDTH = 900
+        private const val MAX_CAPTURE_HEIGHT = 1800
     }
 
     private var projection: MediaProjection? = null
@@ -225,14 +227,26 @@ class ScreenAnalyzerService : Service() {
         }
     }
 
+    private fun scaledCaptureSize(width: Int, height: Int): Pair<Int, Int> {
+        if (width <= 0 || height <= 0) return 1 to 1
+        val scale = minOf(
+            1.0,
+            MAX_CAPTURE_WIDTH.toDouble() / width,
+            MAX_CAPTURE_HEIGHT.toDouble() / height
+        )
+        return (width * scale).toInt().coerceAtLeast(1) to
+            (height * scale).toInt().coerceAtLeast(1)
+    }
+
     private fun beginCapture(resultCode: Int, data: Intent) {
         if (!Settings.canDrawOverlays(this)) {
             throw IllegalStateException("امنح إذن الظهور فوق التطبيقات أولاً")
         }
 
         val metrics = resources.displayMetrics
-        val width = metrics.widthPixels
-        val height = metrics.heightPixels
+        val sourceWidth = metrics.widthPixels
+        val sourceHeight = metrics.heightPixels
+        val (width, height) = scaledCaptureSize(sourceWidth, sourceHeight)
         val density = metrics.densityDpi
         if (width <= 0 || height <= 0) throw IllegalStateException("تعذر تحديد أبعاد الشاشة")
 
@@ -251,7 +265,7 @@ class ScreenAnalyzerService : Service() {
         minuteClock.start(System.currentTimeMillis(), SystemClock.elapsedRealtime())
         captureStartedAt = minuteClock.now(SystemClock.elapsedRealtime())
 
-        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
         imageReader?.setOnImageAvailableListener({ reader -> processLatestImage(reader) }, workerHandler)
 
         virtualDisplay = newProjection.createVirtualDisplay(
@@ -312,7 +326,7 @@ class ScreenAnalyzerService : Service() {
         try {
             val density = resources.displayMetrics.densityDpi
             val oldReader = imageReader
-            imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3)
+            imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
             imageReader?.setOnImageAvailableListener({ reader -> processLatestImage(reader) }, workerHandler)
             virtualDisplay?.resize(width, height, density)
             virtualDisplay?.setSurface(imageReader?.surface)
@@ -420,11 +434,11 @@ class ScreenAnalyzerService : Service() {
                         visionResult.closedCandles.size
                     )
                     activeTimeframe != "M1" -> BollingerMaEngine.waitDecision(
-                        "اختر إطار M1 في Quotex؛ إعداد BB/MA الوحيدان يعملان على شموع الدقيقة.",
+                        "اختر إطار M1 في Quotex؛ استراتيجية BB/MA تعمل على شموع الدقيقة.",
                         visionResult.closedCandles.size
                     )
                     !quotexClockReady || syncedQuotexNow == null -> BollingerMaEngine.waitDecision(
-                        "بانتظار مزامنة ساعة Quotex UTC قبل محاذاة M1 مع سياق M4.",
+                        "بانتظار مزامنة ساعة Quotex UTC قبل محاذاة شموع M1 مع الدقيقة الحالية.",
                         visionResult.closedCandles.size
                     )
                     !chartMinuteAligned -> BollingerMaEngine.waitDecision(
@@ -432,7 +446,7 @@ class ScreenAnalyzerService : Service() {
                         visionResult.closedCandles.size
                     )
                     visionResult.diagnostics.visualFreezeFrames >= 7 -> BollingerMaEngine.waitDecision(
-                        "الرسم متجمّد؛ تم إيقاف الإعدادين حتى تعود بيانات الشموع للتحديث.",
+                        "الرسم متجمّد؛ تم إيقاف تحليل BB/MA حتى تعود بيانات الشموع للتحديث.",
                         visionResult.closedCandles.size
                     )
                     else -> {
@@ -696,11 +710,11 @@ class ScreenAnalyzerService : Service() {
                         "مرشح فني قوي مكتمل الشروط؛ بانتظار نافذة تثبيت الدخول. لا تدخل قبل ظهور الإشارة المقفلة."
                     signalTimingGate.isDeadlineMissed(now) &&
                         !minuteLatch.isLockedFor(intervalId + 1L) ->
-                        "لم يكتمل أحد الإعدادين؛ يستمر الفحص للدقيقة التالية."
+                        "لم يكتمل إعداد BB/MA؛ يستمر الفحص للدقيقة التالية."
                     stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
                         "إشارة الدقيقة " + entryClockText + " UTC؛ مدة الصفقة دقيقة واحدة."
                     else ->
-                        "تحليل الإعدادين فقط؛ لا تدخل قبل ظهور إشارة مقفلة."
+                        "تحليل BB/MA فقط؛ لا تدخل قبل ظهور إشارة مقفلة."
                 }
                 VisionStateStore.write(
                     this@ScreenAnalyzerService,
