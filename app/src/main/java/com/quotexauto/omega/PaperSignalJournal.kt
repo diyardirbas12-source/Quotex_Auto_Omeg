@@ -14,6 +14,7 @@ data class PaperJournalSummary(
     val losses: Int = 0,
     val draws: Int = 0,
     val pending: Int = 0,
+    val stale: Int = 0,
     val winRatePercent: Double? = null,
     val recentRows: List<String> = emptyList(),
     val strategyRows: List<String> = emptyList(),
@@ -268,6 +269,7 @@ object PaperSignalJournal {
             var losses = 0
             var draws = 0
             var pending = 0
+            var stale = 0
 
             db.rawQuery(
                 "SELECT COUNT(*), " +
@@ -275,7 +277,8 @@ object PaperSignalJournal {
                     "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
                     "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END), " +
-                    "SUM(CASE WHEN status='PENDING' THEN 1 ELSE 0 END) " +
+                    "SUM(CASE WHEN status='PENDING' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN status='STALE' THEN 1 ELSE 0 END) " +
                     "FROM $TABLE WHERE $TRACKED_STRATEGY_FILTER",
                 trackedStrategyArgs()
             ).use { cursor ->
@@ -286,6 +289,7 @@ object PaperSignalJournal {
                     losses = cursor.getInt(3)
                     draws = cursor.getInt(4)
                     pending = cursor.getInt(5)
+                    stale = cursor.getInt(6)
                 }
             }
 
@@ -392,6 +396,7 @@ object PaperSignalJournal {
                 losses = losses,
                 draws = draws,
                 pending = pending,
+                stale = stale,
                 winRatePercent = if (decisive > 0) wins * 100.0 / decisive else null,
                 recentRows = recent,
                 strategyRows = strategyRows,
