@@ -64,9 +64,11 @@ No volume-dependent strategy is represented as volume-confirmed because the visi
 - Screen metadata recognizes M1–M30, H1, H4 and D1. A chart on M4/H4/D1 is not silently treated as M1.
 - Visible M1 candles must have consistent horizontal spacing, including the forming candle. Missing or irregularly spaced candles are not assigned invented consecutive timestamps and cannot feed M4 aggregation.
 - Static chart pixels alone do not declare a freeze. The capture is classified as frozen only when the image remains unchanged and the visible Quotex UTC clock also stops synchronizing.
-- Imported OHLC files are stored independently by asset and timeframe. Unsupported timeframes and raw/history mismatches are rejected. Legacy unlabelled per-asset files are not silently assumed to be M1; re-import them with an explicit timeframe.
-- Walk-forward results are kept separately by asset/timeframe, and samples whose 50-candle lookback crosses a timestamp gap are excluded.
-- Imported ML training is restricted to M1, matching the live model input. Legacy CSV training rows and models without the M1 data-contract marker are not used; approved models must be retrained from eligible M1/live samples.
+- CSV import requires an explicit file timeframe; the visible Quotex chart timeframe is shown as a reference but is not silently imposed on the imported file. Imported OHLC files are stored independently by asset and timeframe. Unsupported timeframes and raw/history mismatches are rejected. Legacy unlabelled per-asset files are not silently assumed to be M1; re-import them with an explicit timeframe.
+- Asset-specific file, model and statistics keys include a stable SHA-256 identity suffix to prevent different symbols that sanitize to the same readable text from sharing storage.
+- Timestamp continuity uses a narrow tolerance (the greater of 2 seconds or 1% of the timeframe). Walk-forward and training samples are excluded if any gap falls inside their 180-candle lookback.
+- Re-imported M1 samples are deduplicated by asset and candle timestamp; the imported CSV sample replaces a live sample for the same candle.
+- Imported ML training is restricted to M1, matching the live model input. Legacy CSV/live training rows and models without the current M1 data-contract marker are excluded; only eligible M1 CSV and newly versioned M1 live samples can train a model.
 - Paper outcomes with non-finite prices, invalid directions, stale target candles or unverified market metadata are not recorded as wins/losses.
 
 ## Timing, data and limitations
