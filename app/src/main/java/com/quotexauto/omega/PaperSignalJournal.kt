@@ -303,9 +303,7 @@ object PaperSignalJournal {
             db.endTransaction()
             helper.close()
         }
-
-
-
+    }
 
     @Synchronized
     fun readSummary(context: Context): PaperJournalSummary {
