@@ -35,6 +35,7 @@ data class HistoricalBacktestResult(
         const val MIN_HOLDOUT_SAMPLES = 10
         const val MAX_HISTORY_CANDLES = 5_000
         const val TARGET_FOLDS = 5
+        const val MIN_BASELINE_SIGNAL_SCORE = 82
     }
 }
 
@@ -84,6 +85,9 @@ object HistoricalBacktester {
      * Test seam for the anti-lookahead invariant. The implementation never
      * reads index targetIndex or anything after it while building a prediction.
      */
+    internal fun qualifiesBaselinePrediction(signal: String, strengthScore: Int): Boolean =
+        signal in setOf("UP", "DOWN") && strengthScore >= HistoricalBacktestResult.MIN_BASELINE_SIGNAL_SCORE
+
     fun predictUsingPastOnly(bars: List<VisualCandle>, targetIndex: Int): StrategyResult {
         require(targetIndex in 1 until bars.size) { "targetIndex must have a previous candle and a target" }
         val prefix = bars.subList(0, targetIndex)
@@ -151,7 +155,7 @@ object HistoricalBacktester {
                 draws++
                 continue
             }
-            if (prediction.signal != "UP" && prediction.signal != "DOWN") {
+            if (!qualifiesBaselinePrediction(prediction.signal, prediction.strengthScore)) {
                 missed++
                 continue
             }
