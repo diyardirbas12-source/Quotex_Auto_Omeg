@@ -158,7 +158,7 @@ object OhlcCsvImporter {
         val value = raw.trim().trim('"')
         // Some exporters use a timezone-less compact calendar stamp
         // (yyyyMMddHHmmss), not a Unix epoch. Interpret it explicitly as UTC.
-        if (value.length == 14 && value.all(Char::isDigit)) {
+        if (value.length == 14 && value.all { it.isDigit() }) {
             try {
                 return LocalDateTime.parse(
                     value, DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
