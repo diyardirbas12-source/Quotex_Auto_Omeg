@@ -73,6 +73,14 @@ class PairLearningEngineTest {
     }
 
     @Test
+    fun modelTrainingAcceptsOnlyTheM1TimeframeUsedByLiveSignals() {
+        assertTrue(PairLearningEngine.canTrainImportedHistory("M1"))
+        assertTrue(!PairLearningEngine.canTrainImportedHistory("M4"))
+        assertTrue(!PairLearningEngine.canTrainImportedHistory("M5"))
+        assertTrue(!PairLearningEngine.canTrainImportedHistory("H1"))
+    }
+
+    @Test
     fun shortHistoryCannotProduceLearningFeatures() {
         assertNull(PairMlFeatureExtractor.extract(bars(4, 20)))
     }
