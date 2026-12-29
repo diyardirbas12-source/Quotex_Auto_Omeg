@@ -1015,7 +1015,7 @@ object PairLearningRepository {
     fun sampleCount(context: Context, pair: String): Int {
         val db = Database(context.applicationContext).readableDatabase
         val count = db.rawQuery(
-            "SELECT COUNT(*) FROM $TABLE WHERE pair=? AND source IN ('LIVE','CSV_M1')",
+            "SELECT COUNT(DISTINCT created_at) FROM $TABLE WHERE pair=? AND source IN ('LIVE','CSV_M1')",
             arrayOf(canonicalPair(pair))
         ).use {
             if (it.moveToFirst()) it.getInt(0) else 0
@@ -1069,7 +1069,22 @@ object PairLearningRepository {
                 }
                 db.insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }
-            samples.map { canonicalPair(it.pair) }.distinct().forEach { trimPair(db, it) }
+            samples.map { canonicalPair(it.pair) }.distinct().forEach { pair ->
+                // Keep one authoritative M1 sample for each candle timestamp.
+                // Imported OHLC replaces a live row if they describe the same bar.
+                db.delete(
+                    TABLE,
+                    "pair=? AND source='LIVE' AND created_at IN " +
+                        "(SELECT created_at FROM $TABLE WHERE pair=? AND source='CSV_M1')",
+                    arrayOf(pair, pair)
+                )
+                db.execSQL(
+                    "DELETE FROM $TABLE WHERE pair=? AND source='CSV_M1' AND id NOT IN " +
+                        "(SELECT MAX(id) FROM $TABLE WHERE pair=? AND source='CSV_M1' GROUP BY created_at)",
+                    arrayOf(pair, pair)
+                )
+                trimPair(db, pair)
+            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
