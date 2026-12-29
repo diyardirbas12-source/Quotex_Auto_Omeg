@@ -230,7 +230,7 @@ object PaperSignalJournal {
                     db.update(
                         TABLE,
                         ContentValues().apply { put("target_track_id", observedTargetTrack) },
-                        "id=? AND status='PENDING' AND target_track_id=0",
+                        "id=? AND status='PENDING' AND target_track_id<0",
                         arrayOf(record.id.toString())
                     )
                 }
