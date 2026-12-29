@@ -108,9 +108,9 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 18.6.1  |  AUTO STRATEGY SELECTION", color = accent, fontSize = 23.sp)
-                        Text("AUTO M1 STRATEGIES • 50 CANDLES • M4 CONTEXT • 3/5 DIRECTION CONFIRMATION", color = Color.LightGray, fontSize = 10.sp)
-                        Text("يختار تلقائياً الاستراتيجية الملائمة من الخمس حسب نظام السوق؛ يكفي إعداد قوي واحد متوافق مع اتجاه M4، ثم يثبت الاتجاه بثلاث قراءات من خمس.", color = Color.LightGray, fontSize = 10.sp)
+                        Text("Q-LENS 19.0.0  |  TWO PRICE-ACTION SETUPS", color = accent, fontSize = 23.sp)
+                        Text("M1 ENTRY • M4 CONTEXT • 40 CLOSED CANDLES • 2/3 STABILITY CHECK", color = Color.LightGray, fontSize = 10.sp)
+                        Text("إعدادان فقط: استمرار الاتجاه بعد تصحيح، أو انعكاس بعد اختراق كاذب مؤكد. لا توجد مؤشرات تصويت إضافية أو أوزان تعلم آلي في قرار الدخول.", color = Color.LightGray, fontSize = 10.sp)
                         Text("يتبع الأصل المفتوح حالياً على مخطط Quotex؛ غيّر الأصل من المنصة لتطبيق الاستراتيجية نفسها عليه.", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("FIVE-STRATEGY M1 ROUTER", color = accent, fontSize = 11.sp)
+                                Text("TWO-SETUP M1 ENGINE", color = accent, fontSize = 11.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text(snapshot.signal, color = signalColor, fontSize = 34.sp)
                                     Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 26.sp)
@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
                                     fontSize = 12.sp
                                 )
                                 Text("حالة السوق: " + snapshot.marketRegime + " | ATR ratio: " + snapshot.volatilityRatio, color = Color.White, fontSize = 12.sp)
-                                Text("الاستراتيجيات الخمس: Alligator؛ Trend Continuation + Candle Sequence؛ Donchian؛ False Breakout؛ CHoCH.", color = Color.White, fontSize = 11.sp)
+                                Text("الإعداد 1: Trend Pullback Continuation — اتجاه M4 واضح، ترتيب EMA9/21/34، تصحيح إلى EMA21، ثم استئناف M1.\nالإعداد 2: False Breakout Reversal — تجاوز قمة/قاع آخر 20 شمعة ثم إغلاق داخل النطاق وظل رفض، وتأكيد الشمعة التالية.", color = Color.White, fontSize = 11.sp)
                                 Text("محرك القرار: " + snapshot.strategyConsensus, color = Color.LightGray, fontSize = 10.sp)
                                 Text(snapshot.reason, color = Color.White, fontSize = 12.sp)
                                 Text(snapshot.status, color = Color(0xFFB8C6D8), fontSize = 11.sp)
@@ -145,11 +145,10 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("M4 CONTEXT FILTER + FIVE M1 STRATEGIES", color = accent, fontSize = 11.sp)
+                                Text("M4 MARKET CONTEXT + TWO M1 SETUPS", color = accent, fontSize = 11.sp)
                                 Text("تأكيد نافذة الأربع دقائق: " + snapshot.instantTrend, color = Color.White, fontSize = 14.sp)
                                 Text("نظام السوق المختار: " + snapshot.overallTrend, color = Color.White, fontSize = 14.sp)
                                 Text(snapshot.ema, color = Color.LightGray, fontSize = 12.sp)
-                                Text("RSI(14): " + snapshot.rsi, color = Color.White, fontSize = 14.sp)
                             }
                         }
 
@@ -158,12 +157,12 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("M1 MOMENTUM — AWESOME OSCILLATOR (5/34)", color = accent, fontSize = 11.sp)
-                                Text("AO current: " + snapshot.macdLine, color = Color.White, fontSize = 14.sp)
-                                Text("AO two bars earlier: " + snapshot.macdSignal, color = Color.White, fontSize = 14.sp)
-                                Text("AO change: " + snapshot.macdHistogram, color = Color.White, fontSize = 14.sp)
-                                Text(snapshot.macd, color = Color.LightGray, fontSize = 12.sp)
-                                Text("الوحدات نسبية إلى ارتفاع الرسم (0–100)، وليست أسعار Quotex الأصلية.", color = Color(0xFFFFC56B), fontSize = 10.sp)
+                                Text("ONLY TWO ACTIVE SETUPS", color = accent, fontSize = 11.sp)
+                                Text("1. Trend Pullback Continuation", color = Color.White, fontSize = 14.sp)
+                                Text("يعمل في سوق M4 الاتجاهي فقط. يشترط ترتيب EMA9/21/34، ميل EMA21، حركة اتجاهية سابقة، تصحيح إلى منطقة EMA21، ثم شمعة M1 تستأنف الاتجاه.", color = Color.LightGray, fontSize = 11.sp)
+                                Text("2. False Breakout Reversal", color = Color.White, fontSize = 14.sp)
+                                Text("يعمل عند النطاق أو الانتقال، أو عندما يتوافق الانعكاس مع اتجاه M4. يشترط تجاوز مستوى آخر 20 شمعة، إغلاقًا عائدًا داخل النطاق، ظل رفض، ثم تأكيد الشمعة التالية.", color = Color.LightGray, fontSize = 11.sp)
+                                Text("إذا لم تكتمل الشروط فلا تظهر إشارة. درجة الجودة ليست احتمال ربح.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                             }
                         }
 
@@ -234,11 +233,10 @@ class MainActivity : ComponentActivity() {
                                 Text("المحسومة: " + paper.resolved + " | نجاح: " + paper.wins + " | خسارة: " + paper.losses + " | تعادل: " + paper.draws, color = Color.LightGray, fontSize = 12.sp)
                                 Text("نسبة النجاح بين الصفقات المحسومة غير المتعادلة: " + winRate, color = Color.White, fontSize = 13.sp)
                                 Text(
-                                    "التعلم لكل زوج: " + paper.trainedExamples + " نتيجة WIN/LOSS؛ " +
-                                        if (paper.adaptiveWeightsActive) "الأوزان التكيفية نشطة" else "التعلّم يجمع العينات؛ التفعيل بعد 25 نتيجة",
+                                    "سجل نتائج ورقي: " + paper.trainedExamples + " عينة تعلم قديمة؛ التعلم الآلي متوقف في هذا الإصدار.",
                                     color = accent, fontSize = 12.sp
                                 )
-                                Text("يسجل السجل أداء الاستراتيجيات الخمس الفعالة؛ وتبقى فلاتر M4 والسوق وجودة الشمعة شروط قبول وليست استراتيجيات إضافية.", color = accent, fontSize = 11.sp)
+                                Text("يسجل هذا القسم نتائج الإعدادين الجديدين فقط. لا تُستخدم سجلات الإصدارات السابقة لتعديل شروط الاستراتيجيتين.", color = accent, fontSize = 11.sp)
                                 if (paper.strategyRows.isEmpty()) {
                                     Text("لا توجد نتائج ورقية محسومة كافية للاستراتيجية الحالية بعد.", color = Color.LightGray, fontSize = 11.sp)
                                 } else {
