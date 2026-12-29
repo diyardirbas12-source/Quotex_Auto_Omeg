@@ -1,4 +1,4 @@
-# Q-LENS 18.3.1 — M4 Context + M1 Data Integrity
+# Q-LENS 18.3.2 — M4 Context + M1 Data Integrity
 
 Android visual-chart analyzer for the currently selected Quotex chart. It reads visible candle OHLC through Android MediaProjection and chart-image processing. It does not place orders and does not claim access to official broker OHLC or settlement data.
 
@@ -74,6 +74,7 @@ No volume-dependent strategy is represented as volume-confirmed because the visi
 - CSV Walk-Forward results are a **baseline diagnostic**: they run the completed-candle StrategyEngine prefix and count only directions meeting the 82/100 baseline threshold. They do not execute the full live M4/M1 candidate router, forming-candle trigger, clock-rollover guard or five-second publication timing. Do not compare this accuracy directly with live paper-journal outcomes.
 - Paper outcomes are bound first to the pre-entry candle, then to a distinct forming-candle track observed inside the exact target M1 minute. A missing or ambiguous target identity is marked stale rather than scored.
 - Target-candle outcomes compare that candle's own open and close from the same captured frame, reducing false results caused by chart autoscaling between screenshots. These remain visual paper estimates, not broker settlement.
+- Imported M1 model labels, CSV Walk-Forward scoring and the live paper journal now share the same target-bar direction rule: compare the target candle's open and close in that bar, classify bodies within 3% of its range as DRAW, and never use the previous candle close as the target entry.
 - Pending rows from older journal versions that cannot prove the correct target candle are invalidated during migration.
 - Paper outcomes with non-finite or geometrically invalid OHLC, invalid directions, stale target candles or unverified market metadata are not recorded as wins/losses.
 
@@ -86,7 +87,7 @@ No volume-dependent strategy is represented as volume-confirmed because the visi
 
 ## Build
 
-Version: `18.3.1` (versionCode 42)  
+Version: `18.3.2` (versionCode 43)  
 Package: `com.quotexauto.vision`
 
 GitHub Actions builds the debug APK and runs unit tests for every push to this branch.
