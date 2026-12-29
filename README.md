@@ -1,4 +1,4 @@
-# Q-LENS 18.3.2 — M4 Context + M1 Data Integrity
+# Q-LENS 18.4.0 — Five M1 Strategies + M4 Context
 
 Android visual-chart analyzer for the currently selected Quotex chart. It reads visible candle OHLC through Android MediaProjection and chart-image processing. It does not place orders and does not claim access to official broker OHLC or settlement data.
 

@@ -386,7 +386,6 @@ object MultiStrategyM1Router {
 
         // Only a completed M1 candle can confirm a failed breakout. The still-forming
         // candle is deliberately excluded from this reversal veto.
-        val falseBreakout = falseBreakoutAssessment
         if (falseBreakout != null &&
             falseBreakout.score >= 78 &&
             falseBreakout.direction != m4.signal

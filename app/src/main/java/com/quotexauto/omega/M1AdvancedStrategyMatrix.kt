@@ -61,6 +61,7 @@ internal object M1AdvancedStrategyMatrix {
         val shortAtr = atr(history.takeLast(8), 7).coerceAtLeast(1e-9)
         val baselineAtr = atr(history.takeLast(30), 29).coerceAtLeast(1e-9)
         val atrRatio = shortAtr / baselineAtr
+        val atr = atr(history, 14).coerceAtLeast(1e-9)
         val efficiency = efficiency(closes, 10)
         val dmi = dmi(history, 14)
         val e9 = ema(closes, 9)
