@@ -54,6 +54,10 @@ class AdvancedStatsActivity : ComponentActivity() {
             var pairInput by remember { mutableStateOf(PaperSignalJournal.activePair(this@AdvancedStatsActivity).takeUnless { it == "غير محدد" } ?: "") }
             var message by remember { mutableStateOf("كل إشارة جديدة ستُسجل تحت الزوج المختار هنا.") }
             var importedHistory by remember { mutableStateOf<OhlcHistory?>(null) }
+            var importTimeframe by remember {
+                mutableStateOf(MarketScreenMetadataStore.timeframe(this@AdvancedStatsActivity))
+            }
+            var displayedImportedTimeframe by remember { mutableStateOf("M1") }
             var importedBacktest by remember { mutableStateOf<HistoricalBacktestResult?>(null) }
             var pairWalkForward by remember { mutableStateOf(PairBacktestStore.readAll(this@AdvancedStatsActivity)) }
             var historyMessage by remember { mutableStateOf("استورد CSV بأعمدة Time,Open,High,Low,Close. يتطلب Walk-Forward 60 شمعة، بينما يتطلب تدريب ML نحو 420 شمعة أو أكثر بعد استبعاد الفجوات والعينات غير الصالحة.") }
@@ -87,7 +91,11 @@ class AdvancedStatsActivity : ComponentActivity() {
                             pairInput = selectedAsset
                             journal = PaperSignalJournal.readSummary(this@AdvancedStatsActivity)
                             val parsed = withContext(Dispatchers.Default) {
-                                OhlcCsvImporter.parse(rawCsv, selectedAsset, "M1")
+                                OhlcCsvImporter.parse(
+                                    rawCsv,
+                                    selectedAsset,
+                                    importTimeframe.trim().uppercase(Locale.ROOT)
+                                )
                             }
                             withContext(Dispatchers.IO) { OhlcHistoryStore.save(this@AdvancedStatsActivity, rawCsv, parsed) }
                             val tested = withContext(Dispatchers.Default) {
@@ -98,6 +106,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                             }
                             PairBacktestStore.save(this@AdvancedStatsActivity, tested)
                             importedHistory = parsed
+                            displayedImportedTimeframe = parsed.timeframe
                             importedBacktest = tested
                             modelReport = fitted
                             archivedBars = PairLearningRepository.archiveCount(this@AdvancedStatsActivity, parsed.asset, parsed.timeframe)
@@ -105,7 +114,7 @@ class AdvancedStatsActivity : ComponentActivity() {
                             screenArchivedBars = PairLearningRepository.archiveCount(this@AdvancedStatsActivity, parsed.asset, "M1", "SCREEN_ESTIMATED_M1")
                             pairWalkForward = PairBacktestStore.readAll(this@AdvancedStatsActivity)
                             historyMessage = "تم استيراد " + parsed.bars.size + " شمعة للزوج " + parsed.asset +
-                                "؛ Walk-Forward: " + (tested.accuracyPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "غير كافٍ") +
+                                " على إطار " + parsed.timeframe + "؛ Walk-Forward: " + (tested.accuracyPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "غير كافٍ") +
                                 "؛ اعتماد نموذج ML: " + if (fitted.approved) "اجتاز" else "لم يجتز"
                         } catch (error: Exception) {
                             historyMessage = error.message ?: "فشل استيراد ملف OHLC."
@@ -118,6 +127,14 @@ class AdvancedStatsActivity : ComponentActivity() {
                 val savedHistory = withContext(Dispatchers.IO) { OhlcHistoryStore.load(this@AdvancedStatsActivity) }
                 if (savedHistory != null) {
                     importedHistory = savedHistory
+                    importTimeframe = savedHistory.timeframe
+                    displayedImportedTimeframe = savedHistory.timeframe
+                    archivedBars = PairLearningRepository.archiveCount(
+                        this@AdvancedStatsActivity, savedHistory.asset, savedHistory.timeframe
+                    )
+                    csvArchivedBars = PairLearningRepository.archiveCount(
+                        this@AdvancedStatsActivity, savedHistory.asset, savedHistory.timeframe, "CSV_IMPORT"
+                    )
                     importedBacktest = withContext(Dispatchers.Default) {
                         HistoricalBacktester.evaluateImported(savedHistory)
                     }
@@ -133,7 +150,9 @@ class AdvancedStatsActivity : ComponentActivity() {
                     val archivePair = PaperSignalJournal.activePair(this@AdvancedStatsActivity)
                     if (archivePair != "غير محدد") {
                         archivedBars = PairLearningRepository.archiveCount(this@AdvancedStatsActivity, archivePair)
-                        csvArchivedBars = PairLearningRepository.archiveCount(this@AdvancedStatsActivity, archivePair, "M1", "CSV_IMPORT")
+                        csvArchivedBars = PairLearningRepository.archiveCount(
+                            this@AdvancedStatsActivity, archivePair, displayedImportedTimeframe, "CSV_IMPORT"
+                        )
                         screenArchivedBars = PairLearningRepository.archiveCount(this@AdvancedStatsActivity, archivePair, "M1", "SCREEN_ESTIMATED_M1")
                     }
                     delay(1_000L)
@@ -158,6 +177,19 @@ class AdvancedStatsActivity : ComponentActivity() {
                         Text("إحصاءات محلية من سجل الإشارات الورقية المحسومة، وليست نتائج تنفيذ حقيقية لدى الوسيط.", color = Color.LightGray, fontSize = 11.sp)
 
                         StatsCard("OHLC CSV IMPORT • التاريخ والتحقق") {
+                            OutlinedTextField(
+                                value = importTimeframe,
+                                onValueChange = { importTimeframe = it.trim().uppercase(Locale.ROOT) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("إطار بيانات ملف CSV (M1 / M5 / H1 ...)") }
+                            )
+                            Text(
+                                "إطار الرسم الذي قرأه التطبيق من Quotex: " + detectedTimeframe +
+                                    ". اختر إطار الملف نفسه؛ لا يُفترض أنه مطابق لإطار الرسم.",
+                                color = Color(0xFFFFC56B),
+                                fontSize = 10.sp
+                            )
                             Button(
                                 onClick = { csvPicker.launch(arrayOf("text/*", "text/csv", "application/vnd.ms-excel")) },
                                 modifier = Modifier.fillMaxWidth()
