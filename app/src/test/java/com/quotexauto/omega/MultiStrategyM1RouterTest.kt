@@ -118,7 +118,7 @@ class MultiStrategyM1RouterTest {
     }
 
     @Test
-    fun specialistStrategyFamiliesAreAddedWithoutDeletingLegacyEngines() {
+    fun legacyEnginesRemainAvailableButAreNotAdditionalLiveRouterStrategies() {
         assertEquals(6, M1SpecialistFamilyCount.count)
         assertEquals(50, M1AlligatorStrategy.REQUIRED_CANDLES)
         assertEquals(50, AdaptiveM1Strategy.REQUIRED_CANDLES)
@@ -134,13 +134,17 @@ class MultiStrategyM1RouterTest {
     }
 
     @Test
-    fun twentyAdditionalStrategiesAreRegisteredAndMarketRegimeIsDetected() {
-        assertEquals(20, M1AdvancedStrategyMatrix.STRATEGY_COUNT)
-        assertEquals(20, M1AdvancedStrategyMatrix.STRATEGY_NAMES.size)
-        assertEquals(
-            M1AdvancedStrategyMatrix.Regime.TREND,
-            M1AdvancedStrategyMatrix.evaluate(risingBars(60)).regime
-        )
+    fun exactlyFiveNamedStrategiesAreActiveAndMatrixOnlyClassifiesRegime() {
+        assertEquals(5, MultiStrategyM1Router.ACTIVE_STRATEGY_COUNT)
+        assertEquals(5, MultiStrategyM1Router.ACTIVE_STRATEGY_NAMES.size)
+        assertTrue(MultiStrategyM1Router.ACTIVE_STRATEGY_NAMES.contains("Alligator Trend Continuation"))
+        assertTrue(MultiStrategyM1Router.ACTIVE_STRATEGY_NAMES.contains("Trend Continuation + Candle Sequence"))
+        assertTrue(MultiStrategyM1Router.ACTIVE_STRATEGY_NAMES.contains("False Breakout Filter"))
+        assertTrue(MultiStrategyM1Router.ACTIVE_STRATEGY_NAMES.contains("CHoCH Structure Shift"))
+        val analysis = M1AdvancedStrategyMatrix.evaluate(risingBars(60))
+        assertEquals(M1AdvancedStrategyMatrix.Regime.TREND, analysis.regime)
+        assertTrue(analysis.votes.isEmpty())
+        assertEquals(0, analysis.evaluatedStrategies)
     }
 
     @Test

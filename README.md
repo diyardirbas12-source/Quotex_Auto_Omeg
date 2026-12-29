@@ -4,40 +4,15 @@ Android visual-chart analyzer for the currently selected Quotex chart. It reads 
 
 ## M1 strategy system
 
-The 20-strategy matrix classifies the M1 market regime before evaluating candidates. It does not run every strategy as an unconditional vote.
+The live M1 router uses **exactly five strategies**. It first classifies the market regime, then admits only setups compatible with that regime. Candle Sequence is part of the Trend Continuation strategy and is not counted as a sixth independent vote.
 
-### Trend regime
-1. EMA Ribbon Pullback (EMA 9/21/34).
-2. MACD Zero-Line Continuation.
-3. DMI/ADX Directional Drive.
-4. ATR SuperTrend Continuation.
-5. ROC Acceleration Continuation.
+1. **Alligator Trend Continuation** — Bill Williams SMMA (13/8/5), Awesome Oscillator and RSI confirmation. Used only in a clearly classified trend.
+2. **Trend Continuation + Candle Sequence** — EMA pullback continuation plus candle-sequence confirmation. In a mature trend both must agree; in transition/compression the sequence setup is the available continuation variant.
+3. **Donchian ATR Breakout** — confirmed channel break with ATR quality checks; excluded from a mature range.
+4. **False Breakout Filter** — completed-candle failure of a prior level with rejection back inside the range; used only in range/transition conditions.
+5. **CHoCH Structure Shift** — change of character from completed-candle swing structure. A strong opposing result blocks entry.
 
-### Compression / transition regime
-6. Donchian 20 Breakout.
-7. Bollinger Squeeze Breakout.
-8. Keltner Channel Expansion.
-9. ATR Expansion Breakout.
-10. NR7 Range Expansion.
-
-### Range regime
-11. Bollinger Band Re-entry.
-12. RSI-2 Mean Reversion.
-13. Williams %R Reversal.
-14. CCI ±100 Re-entry.
-15. Stochastic 14-3 Reversal.
-16. Rolling Pivot Rejection.
-17. Swing Pin-Bar Rejection.
-18. Three-Candle Star Reversal.
-19. Double Top/Bottom Neckline.
-20. Liquidity Sweep Reversal.
-
-The previous Adaptive M1 engine, multi-horizon analytics, Alligator strategy and six specialist setups remain active where their assumptions fit. The following price-action specialists are now integrated into the same router:
-
-- **M1 Trend Continuation:** EMA9/21/34 alignment, EMA21 slope, a recent pullback toward EMA21, and a non-extended M1 continuation trigger. It is eligible only in the M1 trend regime and shares the existing trend-structure evidence family.
-- **Candle Sequence Analysis:** reads four completed M1 candles for directional progress and higher-lows/lower-highs, then requires the forming M1 candle to break the sequence boundary with a strong close. It is used in trend, transition and compression conditions, not in the middle of a range.
-- **False Breakout Filter:** confirms a failed break of the prior 20 completed M1 candles, with a close back inside the range and a rejection wick. It uses completed candles only; the active candle cannot prematurely trigger the filter. Its evidence is merged with the price-level/liquidity-reversal family so the same sweep is not counted twice.
-- **Change of Character (CHoCH):** detects a break against the preceding swing structure using confirmed pivots and completed M1 bars. A strong opposing CHoCH is retained as opposing evidence and blocks an entry rather than being ignored.
+The former 20-strategy matrix is now a **market-regime classifier only**. Its dormant strategy functions do not cast votes or enter the live candidate pool. The previous adaptive blend, multi-horizon composite and specialist library are not additional live router strategies.
 
 No volume-dependent strategy is represented as volume-confirmed because the visible chart feed does not supply reliable volume data.
 
@@ -51,8 +26,8 @@ No volume-dependent strategy is represented as volume-confirmed because the visi
 
 ## Conflict arbitration and result journal
 
-- Only strategies applicable to the currently classified M1 regime are admitted to the candidate pool.
-- Similar indicators share canonical evidence families. Trend Continuation is grouped with existing trend-structure engines; failed breakouts share the price-level/liquidity family; composites cannot count as independent confirmation of their own components.
+- Only the five named strategies are admitted to the live candidate pool, and only when their market-regime assumptions fit.
+- Trend Continuation and its Candle Sequence confirmation are one strategy. Alligator and Trend Continuation are collapsed into one trend-structure evidence family for independent-confirmation counting; related evidence cannot inflate confluence.
 - At least two independent M1 evidence families must support the M4 direction. Any strong, regime-applicable independent family supporting the opposite direction blocks the setup.
 - A strong disagreement between independent market-regime classifiers, M4 direction/context and completed-candle structure blocks the signal until the evidence aligns.
 - The score threshold remains 82/100. It is a technical-confluence score, not a probability of winning.

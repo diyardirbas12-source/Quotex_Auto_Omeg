@@ -108,9 +108,9 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 17.0  |  TWO STRATEGIES", color = accent, fontSize = 23.sp)
-                        Text("ONE STRATEGY • 50 M1 CANDLES • M4 FILTER • 5-SECOND LEAD", color = Color.LightGray, fontSize = 10.sp)
-                        Text("يختار بين Alligator وDonchian حسب حالة السوق؛ سياق الأربع دقائق مرشح اتجاه، والإشارة قبل الدخول بنحو خمس ثوانٍ.", color = Color.LightGray, fontSize = 10.sp)
+                        Text("Q-LENS 18.4  |  FIVE STRATEGIES", color = accent, fontSize = 23.sp)
+                        Text("FIVE M1 STRATEGIES • 50 CANDLES • M4 FILTER • 5-SECOND LEAD", color = Color.LightGray, fontSize = 10.sp)
+                        Text("يستخدم خمس استراتيجيات فقط: Alligator، Trend Continuation مع Candle Sequence، Donchian، False Breakout، وCHoCH؛ وتُستخدم M4 لتصفية السياق.", color = Color.LightGray, fontSize = 10.sp)
                         Text("يتبع الأصل المفتوح حالياً على مخطط Quotex؛ غيّر الأصل من المنصة لتطبيق الاستراتيجية نفسها عليه.", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("ALLIGATOR / DONCHIAN BREAKOUT", color = accent, fontSize = 11.sp)
+                                Text("FIVE-STRATEGY M1 ROUTER", color = accent, fontSize = 11.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text(snapshot.signal, color = signalColor, fontSize = 34.sp)
                                     Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 26.sp)
@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
                                     fontSize = 12.sp
                                 )
                                 Text("حالة السوق: " + snapshot.marketRegime + " | ATR ratio: " + snapshot.volatilityRatio, color = Color.White, fontSize = 12.sp)
-                                Text("Alligator لاستمرار الاتجاه؛ Donchian + ATR لاختراق النطاق.", color = Color.White, fontSize = 11.sp)
+                                Text("الاستراتيجيات الخمس: Alligator؛ Trend Continuation + Candle Sequence؛ Donchian؛ False Breakout؛ CHoCH.", color = Color.White, fontSize = 11.sp)
                                 Text("محرك القرار: " + snapshot.strategyConsensus, color = Color.LightGray, fontSize = 10.sp)
                                 Text(snapshot.reason, color = Color.White, fontSize = 12.sp)
                                 Text(snapshot.status, color = Color(0xFFB8C6D8), fontSize = 11.sp)
@@ -145,7 +145,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("M4 CONTEXT FILTER + M1 ALLIGATOR", color = accent, fontSize = 11.sp)
+                                Text("M4 CONTEXT FILTER + FIVE M1 STRATEGIES", color = accent, fontSize = 11.sp)
                                 Text("تأكيد نافذة الأربع دقائق: " + snapshot.instantTrend, color = Color.White, fontSize = 14.sp)
                                 Text("نظام السوق المختار: " + snapshot.overallTrend, color = Color.White, fontSize = 14.sp)
                                 Text(snapshot.ema, color = Color.LightGray, fontSize = 12.sp)
@@ -238,7 +238,7 @@ class MainActivity : ComponentActivity() {
                                         if (paper.adaptiveWeightsActive) "الأوزان التكيفية نشطة" else "التعلّم يجمع العينات؛ التفعيل بعد 25 نتيجة",
                                     color = accent, fontSize = 12.sp
                                 )
-                                Text("أداء الاستراتيجيتين يظهر في السجل؛ أوزان التعلم مستقلة لكل زوج واستراتيجية.", color = accent, fontSize = 11.sp)
+                                Text("يسجل السجل أداء الاستراتيجيات الخمس الفعالة؛ وتبقى فلاتر M4 والسوق وجودة الشمعة شروط قبول وليست استراتيجيات إضافية.", color = accent, fontSize = 11.sp)
                                 if (paper.strategyRows.isEmpty()) {
                                     Text("لا توجد نتائج ورقية محسومة كافية للاستراتيجية الحالية بعد.", color = Color.LightGray, fontSize = 11.sp)
                                 } else {

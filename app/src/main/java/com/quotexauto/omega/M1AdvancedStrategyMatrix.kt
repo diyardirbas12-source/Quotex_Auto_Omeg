@@ -7,36 +7,14 @@ import kotlin.math.sqrt
 import kotlin.math.roundToInt
 
 /**
- * Twenty additional OHLC-only M1 strategies.
+ * M1 market-regime classifier only.
  *
- * The matrix first classifies the current market regime, then evaluates only
- * strategies designed for that regime. Indicators use the historical prefix;
- * the final bar is only the trigger. No volume or broker feed is fabricated.
+ * The live entry router uses exactly five explicit strategies. This classifier
+ * supplies trend/range/compression/transition/volatility context and casts no votes.
  */
 internal object M1AdvancedStrategyMatrix {
-    const val STRATEGY_COUNT = 20
-    val STRATEGY_NAMES = listOf(
-        "EMA Ribbon Pullback",
-        "MACD Zero-Line Continuation",
-        "DMI/ADX Directional Drive",
-        "ATR SuperTrend Continuation",
-        "ROC Acceleration Continuation",
-        "Donchian 20 Breakout",
-        "Bollinger Squeeze Breakout",
-        "Keltner Channel Expansion",
-        "ATR Expansion Breakout",
-        "NR7 Range Expansion",
-        "Bollinger Band Re-entry",
-        "RSI-2 Mean Reversion",
-        "Williams %R Reversal",
-        "CCI ±100 Re-entry",
-        "Stochastic 14-3 Reversal",
-        "Rolling Pivot Rejection",
-        "Swing Pin-Bar Rejection",
-        "Three-Candle Star Reversal",
-        "Double Top/Bottom Neckline",
-        "Liquidity Sweep Reversal"
-    )
+    const val STRATEGY_COUNT = 0
+    val STRATEGY_NAMES = emptyList<String>()
 
     enum class Regime(val key: String, val label: String) {
         TREND("TREND", "اتجاه واضح"),
@@ -62,7 +40,7 @@ internal object M1AdvancedStrategyMatrix {
         val efficiency: Double,
         val adx: Double,
         val votes: List<Vote>,
-        val evaluatedStrategies: Int = STRATEGY_COUNT
+        val evaluatedStrategies: Int = 0
     )
 
     private data class Dmi(val plus: Double, val minus: Double, val adx: Double)
@@ -75,13 +53,11 @@ internal object M1AdvancedStrategyMatrix {
         }
 
         val history = bars.dropLast(1)
-        val trigger = bars.last()
         if (history.size < 35) {
             return Analysis(Regime.INSUFFICIENT, 1.0, 0.0, 0.0, emptyList())
         }
 
         val closes = history.map { it.close }
-        val atr = atr(history, 14).coerceAtLeast(1e-9)
         val shortAtr = atr(history.takeLast(8), 7).coerceAtLeast(1e-9)
         val baselineAtr = atr(history.takeLast(30), 29).coerceAtLeast(1e-9)
         val atrRatio = shortAtr / baselineAtr
@@ -89,7 +65,6 @@ internal object M1AdvancedStrategyMatrix {
         val dmi = dmi(history, 14)
         val e9 = ema(closes, 9)
         val e21 = ema(closes, 21)
-        val e34 = ema(closes, 34)
         val spread = abs(e9.last() - e21.last()) / atr
         val currentBands = bollinger(closes, 20)
         val previousWidths = (20..(closes.size - 1)).mapNotNull { end ->
@@ -111,55 +86,15 @@ internal object M1AdvancedStrategyMatrix {
             return Analysis(regime, atrRatio, efficiency, dmi.adx, emptyList())
         }
 
-        val votes = mutableListOf<Vote>()
-        when (regime) {
-            Regime.TREND -> {
-                emaRibbonPullback(history, trigger, atr)?.let(votes::add)             // 1
-                macdZeroLineContinuation(history, trigger, atr)?.let(votes::add)      // 2
-                dmiDirectionalDrive(history, trigger, dmi)?.let(votes::add)           // 3
-                superTrendContinuation(history, trigger)?.let(votes::add)             // 4
-                rocAcceleration(history, trigger, atr)?.let(votes::add)               // 5
-            }
-            Regime.COMPRESSION -> {
-                donchianBreakout(history, trigger, atr)?.let(votes::add)              // 6
-                bollingerSqueezeBreakout(history, trigger, atr)?.let(votes::add)     // 7
-                keltnerExpansionBreakout(history, trigger, atr)?.let(votes::add)     // 8
-                atrExpansionBreakout(history, trigger, atr)?.let(votes::add)         // 9
-                narrowRangeSevenBreakout(history, trigger, atr)?.let(votes::add)     // 10
-            }
-            Regime.RANGE -> {
-                bollingerReentry(history, trigger, atr)?.let(votes::add)              // 11
-                rsiTwoReversal(history, trigger)?.let(votes::add)                     // 12
-                williamsReversal(history, trigger)?.let(votes::add)                   // 13
-                cciReentry(history, trigger)?.let(votes::add)                         // 14
-                stochasticReversal(history, trigger)?.let(votes::add)                 // 15
-                rollingPivotRejection(history, trigger, atr)?.let(votes::add)        // 16
-                swingPinbarRejection(history, trigger, atr)?.let(votes::add)          // 17
-                threeCandleReversal(history, trigger)?.let(votes::add)                // 18
-                doubleTopBottomBreak(history, trigger, atr)?.let(votes::add)         // 19
-                liquiditySweepReversal(history, trigger, atr)?.let(votes::add)       // 20
-            }
-            Regime.TRANSITION -> {
-                donchianBreakout(history, trigger, atr)?.let(votes::add)
-                bollingerSqueezeBreakout(history, trigger, atr)?.let(votes::add)
-                keltnerExpansionBreakout(history, trigger, atr)?.let(votes::add)
-                atrExpansionBreakout(history, trigger, atr)?.let(votes::add)
-                narrowRangeSevenBreakout(history, trigger, atr)?.let(votes::add)
-                rollingPivotRejection(history, trigger, atr)?.let(votes::add)
-                swingPinbarRejection(history, trigger, atr)?.let(votes::add)
-                threeCandleReversal(history, trigger)?.let(votes::add)
-                doubleTopBottomBreak(history, trigger, atr)?.let(votes::add)
-                liquiditySweepReversal(history, trigger, atr)?.let(votes::add)
-            }
-            else -> Unit
-        }
-
+        // The classifier emits context only; the five named strategies live in
+        // MultiStrategyM1Router and are evaluated there exactly once each.
         return Analysis(
             regime = regime,
             atrRatio = atrRatio,
             efficiency = efficiency,
             adx = dmi.adx,
-            votes = votes.distinctBy { it.name }.map { it.copy(regime = regime.key) }
+            votes = emptyList(),
+            evaluatedStrategies = 0
         )
     }
 

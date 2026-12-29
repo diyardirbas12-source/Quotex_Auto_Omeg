@@ -1106,14 +1106,14 @@ class ScreenAnalyzerService : Service() {
             detailsText = TextView(this).apply {
                 textSize = 10f
                 setTextColor(android.graphics.Color.LTGRAY)
-                maxLines = 2
+                maxLines = 6
             }
             body.addView(detailsText)
 
             reasonText = TextView(this).apply {
                 textSize = 10f
                 setTextColor(android.graphics.Color.rgb(255, 202, 120))
-                maxLines = 2
+                maxLines = 3
                 setPadding(0, dp(3), 0, 0)
             }
             body.addView(reasonText)
@@ -1221,7 +1221,7 @@ class ScreenAnalyzerService : Service() {
             "نظام السوق: " + decision.marketRegime + " • الاستراتيجية: " + decision.strategyName +
                 " • شموع M1: " + decision.closedCandles +
                 "\nالأصل: " + pair + " • " + entryLabel +
-                "\nالتحكيم: " + decision.strategyConsensus.take(190)
+                "\nالاستراتيجيات الخمس وحالتها:\n" + decision.strategyConsensus.take(520)
 
         reasonText?.text = when {
             !clockSynced ->

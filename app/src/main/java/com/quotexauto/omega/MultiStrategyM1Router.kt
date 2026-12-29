@@ -18,7 +18,15 @@ object MultiStrategyM1Router {
     const val MIN_SCORE = 82
     const val MIN_M4_CONTEXT_SCORE = 66
     const val MIN_MATCHING_STRATEGIES = 2
-    const val STRATEGY_NAME = "Adaptive · M1 Multi-Strategy Router"
+    const val ACTIVE_STRATEGY_COUNT = 5
+    val ACTIVE_STRATEGY_NAMES = listOf(
+        "Alligator Trend Continuation",
+        "Trend Continuation + Candle Sequence",
+        DonchianContinuation.NAME,
+        "False Breakout Filter",
+        "CHoCH Structure Shift"
+    )
+    const val STRATEGY_NAME = "M1 Five-Strategy Router"
 
     data class Candidate(
         val direction: String,
@@ -48,7 +56,8 @@ object MultiStrategyM1Router {
         overallTrend = regime,
         strategyName = STRATEGY_NAME,
         marketRegime = regime,
-        strategyConsensus = details
+        strategyConsensus = details +
+            "\nالاستراتيجيات الخمس الفعالة: " + ACTIVE_STRATEGY_NAMES.joinToString(" • ")
     )
 
     fun evaluate(
@@ -214,47 +223,143 @@ object MultiStrategyM1Router {
         }
 
         val candidates = mutableListOf<Candidate>()
+        val strategyStates = mutableListOf<String>()
 
-        // A continuation setup is eligible only in a classified trend regime.
-        val trendContinuationVote = if (matrix.regime == M1AdvancedStrategyMatrix.Regime.TREND) {
-            M1SequenceStructureAnalyzer.trendContinuation(closed, formingCandle, m4.signal)
-        } else null
-        trendContinuationVote?.let { vote ->
-            val sign = if (vote.direction == "UP") 1.0 else -1.0
-            val decision = base.copy(
-                signal = vote.direction, strengthScore = vote.score,
-                strategyName = vote.name, reason = vote.reason,
-                directionBias = vote.direction, trendFeature = sign * 0.78,
-                momentumFeature = sign * 0.64, priceActionFeature = sign * 0.72,
-                secondaryFeature = sign * 0.52, marketRegime = matrix.regime.label
+        // 1) Alligator: trend-only. Its evidence is correlated with EMA trend
+        // continuation, so canonicalEvidenceFamily collapses both to one vote.
+        var alligatorState = "غير مناسب لنظام السوق"
+        if (matrix.regime == M1AdvancedStrategyMatrix.Regime.TREND) {
+            val alligator = M1AlligatorStrategy.evaluate(
+                visibleClosedCandles = closed,
+                diagnosticBase = base,
+                learnedWeights = learnedWeights,
+                formingCandle = formingCandle
             )
-            addDecisionCandidate(candidates, decision, vote.name, MIN_SCORE,
-                "TREND_STRUCTURE", matrix.regime.key)
+            addDecisionCandidate(
+                candidates, alligator, "Alligator Trend Continuation", MIN_SCORE,
+                "ALLIGATOR", matrix.regime.key
+            )
+            alligatorState = if (alligator.signal in setOf("UP", "DOWN")) {
+                alligator.signal + " " + alligator.strengthScore + "/100"
+            } else "لا يوجد إعداد مكتمل"
         }
+        strategyStates += "Alligator=" + alligatorState
 
-        // Candle-sequence confirmation is used in directional/transitional
-        // conditions, not in the middle of a range or during abnormal volatility.
+        // 2) One continuation strategy: in a mature trend, EMA pullback
+        // continuation and candle-sequence confirmation must agree. In
+        // transition/compression, the sequence setup is the available variant.
+        val trendContinuationVote =
+            if (matrix.regime == M1AdvancedStrategyMatrix.Regime.TREND) {
+                M1SequenceStructureAnalyzer.trendContinuation(closed, formingCandle, m4.signal)
+            } else null
         val sequenceVote = if (matrix.regime in setOf(
                 M1AdvancedStrategyMatrix.Regime.TREND,
                 M1AdvancedStrategyMatrix.Regime.TRANSITION,
                 M1AdvancedStrategyMatrix.Regime.COMPRESSION
             )
         ) M1SequenceStructureAnalyzer.candleSequence(closed, formingCandle, m4.signal) else null
-        sequenceVote?.let { vote ->
+
+        val continuationVote = when {
+            trendContinuationVote != null && sequenceVote != null &&
+                trendContinuationVote.direction == sequenceVote.direction -> {
+                trendContinuationVote.copy(
+                    score = ((trendContinuationVote.score + sequenceVote.score) / 2.0)
+                        .roundToInt().coerceIn(MIN_SCORE, 96),
+                    name = "Trend Continuation + Candle Sequence",
+                    reason = trendContinuationVote.reason +
+                        " يؤكد تسلسل الشموع الاتجاه نفسه؛ احتُسبا كاستراتيجية واحدة."
+                )
+            }
+            trendContinuationVote != null -> null
+            sequenceVote != null -> sequenceVote.copy(
+                name = "Trend Continuation + Candle Sequence",
+                reason = sequenceVote.reason +
+                    " استُخدم تحليل التسلسل كإصدار الاستمرار الوحيد في هذا النظام؛ لا يحتسب كاستراتيجية ثانية."
+            )
+            else -> null
+        }
+        continuationVote?.let { vote ->
             val sign = if (vote.direction == "UP") 1.0 else -1.0
             val decision = base.copy(
                 signal = vote.direction, strengthScore = vote.score,
-                strategyName = vote.name, reason = vote.reason,
-                directionBias = vote.direction, trendFeature = sign * 0.62,
-                momentumFeature = sign * 0.58, priceActionFeature = sign * 0.82,
-                secondaryFeature = sign * 0.48, marketRegime = matrix.regime.label
+                strategyName = "Trend Continuation + Candle Sequence", reason = vote.reason,
+                directionBias = vote.direction, trendFeature = sign * 0.72,
+                momentumFeature = sign * 0.64, priceActionFeature = sign * 0.82,
+                secondaryFeature = sign * 0.50, marketRegime = matrix.regime.label
             )
-            addDecisionCandidate(candidates, decision, vote.name, MIN_SCORE,
-                "CANDLE_SEQUENCE", matrix.regime.key)
+            addDecisionCandidate(
+                candidates, decision, "Trend Continuation + Candle Sequence", MIN_SCORE,
+                "TREND_STRUCTURE", matrix.regime.key
+            )
         }
+        val continuationState = when {
+            trendContinuationVote != null && sequenceVote != null &&
+                trendContinuationVote.direction == sequenceVote.direction ->
+                continuationVote!!.direction + " " + continuationVote.score + "/100"
+            trendContinuationVote != null && sequenceVote != null ->
+                "تعارض بين الاستمرار وتسلسل الشموع"
+            trendContinuationVote != null ->
+                "حُجب: تسلسل الشموع لم يؤكد"
+            sequenceVote != null ->
+                sequenceVote.direction + " " + sequenceVote.score + "/100"
+            matrix.regime in setOf(
+                M1AdvancedStrategyMatrix.Regime.TREND,
+                M1AdvancedStrategyMatrix.Regime.TRANSITION,
+                M1AdvancedStrategyMatrix.Regime.COMPRESSION
+            ) -> "لا يوجد إعداد مكتمل"
+            else -> "غير مناسب لنظام السوق"
+        }
+        strategyStates += "Trend+Sequence=" + continuationState
 
-        // CHoCH is a structure-shift candidate computed from closed M1 bars.
-        // If it points against M4, it remains an opposing vote and can block entry.
+        // 3) Donchian: breakout family, excluded from a mature range.
+        var donchianState = "غير مناسب للسوق العرضي"
+        if (matrix.regime != M1AdvancedStrategyMatrix.Regime.RANGE) {
+            val donchian = DonchianContinuation.evaluate(
+                closed, formingCandle, base, donchianWeights
+            )
+            addDecisionCandidate(
+                candidates, donchian, DonchianContinuation.NAME, MIN_SCORE,
+                "BREAKOUT_STRUCTURE", matrix.regime.key
+            )
+            donchianState = if (donchian.signal in setOf("UP", "DOWN")) {
+                donchian.signal + " " + donchian.strengthScore + "/100"
+            } else "لا يوجد اختراق مؤكد"
+        }
+        strategyStates += "Donchian=" + donchianState
+
+        // 4) False breakout: only a range/transition reversal setup.
+        val falseBreakout = falseBreakoutAssessment
+        val falseBreakoutApplicable = matrix.regime in setOf(
+            M1AdvancedStrategyMatrix.Regime.RANGE,
+            M1AdvancedStrategyMatrix.Regime.TRANSITION
+        )
+        val falseBreakoutState = when {
+            !falseBreakoutApplicable -> "غير مناسب لنظام السوق"
+            falseBreakout == null -> "لا يوجد اختراق كاذب مؤكد"
+            else -> falseBreakout.direction + " " + falseBreakout.score + "/100"
+        }
+        if (falseBreakoutApplicable && falseBreakout != null &&
+            falseBreakout.score >= MIN_SCORE &&
+            falseBreakout.direction == m4.signal
+        ) {
+            val sign = if (falseBreakout.direction == "UP") 1.0 else -1.0
+            val decision = base.copy(
+                signal = falseBreakout.direction, strengthScore = falseBreakout.score,
+                strategyName = "False Breakout Filter", reason = falseBreakout.reason,
+                directionBias = falseBreakout.direction, trendFeature = sign * 0.50,
+                momentumFeature = sign * 0.55, priceActionFeature = sign * 0.86,
+                secondaryFeature = sign * 0.42, marketRegime = matrix.regime.label,
+                falseBreakout = falseBreakout.label
+            )
+            addDecisionCandidate(
+                candidates, decision, "False Breakout Filter", MIN_SCORE,
+                "LEVEL_REVERSAL", matrix.regime.key
+            )
+        }
+        strategyStates += "FalseBreakout=" + falseBreakoutState
+
+        // 5) CHoCH: completed-candle structure-shift setup; a strong opposing
+        // vote is preserved and blocks the entry during arbitration below.
         val chochVote = if (matrix.regime !in setOf(
                 M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY,
                 M1AdvancedStrategyMatrix.Regime.INSUFFICIENT
@@ -264,184 +369,20 @@ object MultiStrategyM1Router {
             val sign = if (vote.direction == "UP") 1.0 else -1.0
             val decision = base.copy(
                 signal = vote.direction, strengthScore = vote.score,
-                strategyName = vote.name, reason = vote.reason,
+                strategyName = "CHoCH Structure Shift", reason = vote.reason,
                 directionBias = vote.direction, trendFeature = sign * 0.58,
                 momentumFeature = sign * 0.60, priceActionFeature = sign * 0.84,
                 secondaryFeature = sign * 0.42, marketRegime = matrix.regime.label
             )
-            addDecisionCandidate(candidates, decision, vote.name, MIN_SCORE,
-                "STRUCTURE_SHIFT", matrix.regime.key)
-        }
-
-        // A failed-break reversal is a RANGE/TRANSITION tool. It shares the
-        // existing price-level reversal evidence family to prevent double-counting
-        // with liquidity sweeps and swing-rejection strategies.
-        if (falseBreakoutAssessment != null &&
-            falseBreakoutAssessment.score >= MIN_SCORE &&
-            falseBreakoutAssessment.direction == m4.signal &&
-            matrix.regime in setOf(
-                M1AdvancedStrategyMatrix.Regime.RANGE,
-                M1AdvancedStrategyMatrix.Regime.TRANSITION
+            addDecisionCandidate(
+                candidates, decision, "CHoCH Structure Shift", MIN_SCORE,
+                "STRUCTURE_SHIFT", matrix.regime.key
             )
-        ) {
-            val vote = falseBreakoutAssessment
-            val sign = if (vote.direction == "UP") 1.0 else -1.0
-            val decision = base.copy(
-                signal = vote.direction, strengthScore = vote.score,
-                strategyName = "False Breakout Filter", reason = vote.reason,
-                directionBias = vote.direction, trendFeature = sign * 0.50,
-                momentumFeature = sign * 0.55, priceActionFeature = sign * 0.86,
-                secondaryFeature = sign * 0.42, marketRegime = matrix.regime.label,
-                falseBreakout = vote.label
-            )
-            addDecisionCandidate(candidates, decision, "False Breakout Filter", MIN_SCORE,
-                "LEVEL_REVERSAL", matrix.regime.key)
         }
-
-        // Current adaptive router: Alligator, Bollinger/RSI/Stochastic,
-        // Donchian/ATR, squeeze breakout and EMA/MACD momentum.
-        val adaptive = AdaptiveM1Strategy.evaluate(
-            visibleClosedCandles = closed,
-            formingCandle = formingCandle,
-            diagnosticBase = base
+        strategyStates += "CHoCH=" + (
+            chochVote?.let { it.direction + " " + it.score + "/100" } ?: "لا يوجد تحول بنيوي مؤكد"
         )
-        addDecisionCandidate(candidates, adaptive, "Adaptive M1 · خمس عائلات", MIN_SCORE,
-            "ADAPTIVE_BLEND", matrix.regime.key)
-
-        // Alligator is a continuation engine: do not count it in range,
-        // compression or transition regimes where its assumptions do not fit.
-        if (matrix.regime == M1AdvancedStrategyMatrix.Regime.TREND) {
-            val legacyAlligator = M1AlligatorStrategy.evaluate(
-                visibleClosedCandles = closed,
-                diagnosticBase = base,
-                learnedWeights = learnedWeights,
-                formingCandle = formingCandle
-            )
-            addDecisionCandidate(
-                candidates, legacyAlligator, "Legacy M1 Alligator + AO", MIN_SCORE,
-                "TREND_STRUCTURE", matrix.regime.key
-            )
-        }
-
-        // Preserve the live-path Donchian engine and its learned weights inside
-        // the complete regime-aware router. It shares the BREAKOUT evidence
-        // family with related channel/expansion methods, so it cannot inflate
-        // independent confirmation by repeating the same underlying evidence.
-        if (matrix.regime != M1AdvancedStrategyMatrix.Regime.RANGE) {
-            val donchian = DonchianContinuation.evaluate(
-                closed, formingCandle, base, donchianWeights
-            )
-            addDecisionCandidate(
-                candidates, donchian, DonchianContinuation.NAME, MIN_SCORE,
-                "BREAKOUT_STRUCTURE", matrix.regime.key
-            )
-        }
-
-        // Preserve the multi-horizon engine. It already includes the independent
-        // regime-adaptive price-action vote, AdvancedMarketAnalytics and structure.
-        val multiHorizon = StrategyEngine.evaluate(
-            closes = analysisBars.map { it.close },
-            candles = analysisBars
-        )
-        if (multiHorizon.signal in setOf("UP", "DOWN") &&
-            multiHorizon.strengthScore >= MIN_SCORE
-        ) {
-            val decision = base.copy(
-                signal = multiHorizon.signal,
-                strengthScore = multiHorizon.strengthScore,
-                strategyName = multiHorizon.strategyName,
-                reason = multiHorizon.reason,
-                directionBias = multiHorizon.signal,
-                trendFeature = multiHorizon.trendFeature,
-                momentumFeature = multiHorizon.momentumFeature,
-                priceActionFeature = multiHorizon.priceActionFeature,
-                secondaryFeature = multiHorizon.secondaryFeature,
-                marketRegime = multiHorizon.marketRegime,
-                supportLevel = multiHorizon.supportLevel,
-                resistanceLevel = multiHorizon.resistanceLevel,
-                supportZoneLow = multiHorizon.supportZoneLow,
-                supportZoneHigh = multiHorizon.supportZoneHigh,
-                resistanceZoneLow = multiHorizon.resistanceZoneLow,
-                resistanceZoneHigh = multiHorizon.resistanceZoneHigh,
-                falseBreakout = multiHorizon.falseBreakout,
-                strategyConsensus = multiHorizon.strategyConsensus,
-                volatilityRatio = multiHorizon.volatilityRatio,
-                modelPrediction = multiHorizon.modelPrediction
-            )
-            addDecisionCandidate(candidates, decision, "M1 Multi-Horizon + PA", MIN_SCORE,
-                "MARKET_STRUCTURE", matrix.regime.key)
-        }
-
-        // Added specialist families, all constrained to the M4 direction.
-        M1SpecialistStrategyLibrary.evaluate(
-            closed = closed,
-            forming = formingCandle,
-            requiredDirection = m4.signal
-        ).filter { specialistApplicable(it.name, matrix.regime) }.forEach { vote ->
-            val sign = if (vote.direction == "UP") 1.0 else -1.0
-            val decision = base.copy(
-                signal = vote.direction,
-                strengthScore = vote.score,
-                strategyName = vote.name,
-                reason = vote.reason,
-                directionBias = vote.direction,
-                trendFeature = sign * 0.72,
-                momentumFeature = sign * 0.66,
-                priceActionFeature = sign * 0.70,
-                secondaryFeature = sign * 0.58,
-                marketRegime = m4.marketRegime
-            )
-            addDecisionCandidate(
-                candidates, decision, vote.name, MIN_SCORE,
-                specialistEvidenceGroup(vote.name), matrix.regime.key
-            )
-        }
-
-        // Twenty additional strategies are evaluated only in the market regime
-        // they were designed for. They can challenge M4, but irrelevant regimes
-        // do not vote against the current setup.
-        matrix.votes.forEach { vote ->
-            val sign = if (vote.direction == "UP") 1.0 else -1.0
-            val decision = base.copy(
-                signal = vote.direction,
-                strengthScore = vote.score,
-                strategyName = vote.name,
-                reason = vote.reason,
-                directionBias = vote.direction,
-                trendFeature = sign * 0.70,
-                momentumFeature = sign * 0.68,
-                priceActionFeature = sign * 0.72,
-                secondaryFeature = sign * 0.60,
-                marketRegime = matrix.regime.label
-            )
-            addDecisionCandidate(
-                candidates, decision, vote.name, MIN_SCORE,
-                vote.evidenceGroup, matrix.regime.key
-            )
-        }
-
-        // Broad market analytics remain a composite diagnostic, not a separate
-        // independent vote. Conflicting independent families are arbitrated below.
-        if ((marketContext.fusedDirection == "UP" || marketContext.fusedDirection == "DOWN") &&
-            marketContext.fusedStrength >= 0.68
-        ) {
-            val sign = if (marketContext.fusedDirection == "UP") 1.0 else -1.0
-            val contextScore = (74.0 + marketContext.fusedStrength * 22.0).roundToInt().coerceIn(76, 96)
-            val contextDecision = base.copy(
-                signal = marketContext.fusedDirection!!,
-                strengthScore = contextScore,
-                strategyName = "Advanced Market Analytics",
-                reason = marketContext.voteSummary,
-                directionBias = marketContext.fusedDirection!!,
-                trendFeature = sign * marketContext.fusedStrength,
-                momentumFeature = sign * marketContext.fusedStrength,
-                marketRegime = matrix.regime.label
-            )
-            addDecisionCandidate(
-                candidates, contextDecision, "Advanced Market Analytics", MIN_SCORE,
-                "MARKET_STRUCTURE", matrix.regime.key
-            )
-        }
+        val fiveStrategyStatus = strategyStates.joinToString(" | ")
 
         // Only a completed M1 candle can confirm a failed breakout. The still-forming
         // candle is deliberately excluded from this reversal veto.
@@ -457,7 +398,7 @@ object MultiStrategyM1Router {
                 m4.marketRegime,
                 "M4=" + m4.signal + "؛ اتجاه الاختراق الفاشل=" +
                     falseBreakout.direction + "؛ قوة الدليل=" + falseBreakout.score +
-                    "/100؛ لا تُحتسب الشمعة الجارية كتأكيد."
+                    "/100؛ لا تُحتسب الشمعة الجارية كتأكيد. | " + fiveStrategyStatus
             )
         }
         val regimeCandidates = candidates.filter { it.regime == matrix.regime.key }
@@ -488,7 +429,7 @@ object MultiStrategyM1Router {
                 matrix.regime.label,
                 "M4=" + m4.signal + "؛ مجموعات التأييد=" + aligned.size +
                     "؛ مجموعات المعارضة القوية=" + opposingGroups.size +
-                    "؛ متوسط المعارضة=" + opposingMean.roundToInt() + "/100."
+                    "؛ متوسط المعارضة=" + opposingMean.roundToInt() + "/100. | " + fiveStrategyStatus
             )
         }
         if (aligned.size < MIN_MATCHING_STRATEGIES) {
@@ -501,7 +442,8 @@ object MultiStrategyM1Router {
                 "M4=" + m4.signal + " بدرجة " + m4.strengthScore +
                     "؛ مجموعات الأدلة المستقلة المؤيدة=" + aligned.size +
                     "؛ نظام السوق=" + matrix.regime.label +
-                    "؛ استراتيجيات M1 الجديدة=" + M1AdvancedStrategyMatrix.STRATEGY_COUNT
+                    "؛ الاستراتيجيات الفعالة=" + ACTIVE_STRATEGY_COUNT +
+                    "؛ " + fiveStrategyStatus
             )
         }
 
@@ -527,7 +469,7 @@ object MultiStrategyM1Router {
                 m4.marketRegime,
                 "الأفضل: " + selected.name + "؛ المؤيدة=" + aligned.size +
                     "؛ متوسط M1=" + meanM1.roundToInt() +
-                    "؛ درجة M4=" + m4.strengthScore
+                    "؛ درجة M4=" + m4.strengthScore + "؛ " + fiveStrategyStatus
             )
         }
 
@@ -540,23 +482,21 @@ object MultiStrategyM1Router {
             instantTrend = directionLabel + " — إشارة M1",
             overallTrend = m4.overallTrend,
             marketRegime = matrix.regime.label + " • " + m4.marketRegime,
-            strategyName = "Adaptive · M1 Router · " + selected.name,
+            strategyName = "M1 5-Strategy Router · " + selected.name,
             strategyConsensus = "M4=" + m4.signal + " (" + m4.strengthScore +
                 "/100؛ " + m4.marketRegime + ") | نظام M1=" + matrix.regime.label +
-                " | تأكيد مستقل: " + names + " | مجموعات التأييد=" +
-                aligned.size + " | مجموعات المعارضة القوية=" + opposingGroups.size +
-                " | Trend Continuation=" + (trendContinuationVote?.score?.toString() ?: "—") +
-                " | Candle Sequence=" + (sequenceVote?.score?.toString() ?: "—") +
-                " | CHoCH=" + (chochVote?.direction ?: "—") +
-                " | False Breakout=" + (falseBreakout?.direction ?: "—") +
-                " | شمعة التأكيد=" + triggerAssessment.pattern +
+                " | المؤيدة المستقلة: " + names +
+                " | مجموعات التأييد=" + aligned.size +
+                " | مجموعات المعارضة القوية=" + opposingGroups.size +
+                "\nالاستراتيجيات الخمس: " + fiveStrategyStatus +
+                "\nشمعة التأكيد=" + triggerAssessment.pattern +
                 " (" + triggerAssessment.score + "/100)",
             reason = directionLabel + " — اختيرت «" + selected.name +
                 "» لأنها ملائمة لنظام السوق الحالي ومتوافقة مع M4. " +
                 "مجموعات الأدلة المستقلة المؤيدة: " + names +
                 ". شمعة التأكيد: " + triggerAssessment.pattern +
-                " بجودة " + triggerAssessment.score + "/100. عدد الاستراتيجيات الجديدة المفحوصة=" +
-                M1AdvancedStrategyMatrix.STRATEGY_COUNT +
+                " بجودة " + triggerAssessment.score + "/100. عدد الاستراتيجيات الفعالة=" +
+                ACTIVE_STRATEGY_COUNT +
                 "؛ تعارض أي عائلة مستقلة قوية يوقف الإشارة. " +
                 "الدرجة النهائية " + consensusScore +
                 "/100 توافق فني وليست احتمال ربح أو ضماناً.",
