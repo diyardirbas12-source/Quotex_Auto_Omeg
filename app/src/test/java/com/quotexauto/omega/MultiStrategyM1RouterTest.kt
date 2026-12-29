@@ -114,7 +114,75 @@ class MultiStrategyM1RouterTest {
             MultiStrategyM1Router.waitDecision("test")
         )
         assertEquals("SCAN", result.signal)
-        assertTrue(result.reason.contains("الأربع دقائق"))
+        assertTrue(result.reason.contains("اتجاه قابل للتداول"))
+    }
+
+    @Test
+    fun strongClassifierDisagreementRoutesAsTransitionInsteadOfBlocking() {
+        assertEquals(
+            M1AdvancedStrategyMatrix.Regime.TRANSITION,
+            MultiStrategyM1Router.resolveRoutingRegime(
+                M1AdvancedStrategyMatrix.Regime.TREND,
+                M1AdvancedStrategyMatrix.Regime.RANGE,
+                0.90
+            )
+        )
+        assertEquals(
+            M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY,
+            MultiStrategyM1Router.resolveRoutingRegime(
+                M1AdvancedStrategyMatrix.Regime.TREND,
+                M1AdvancedStrategyMatrix.Regime.HIGH_VOLATILITY,
+                0.50
+            )
+        )
+    }
+
+    @Test
+    fun falseBreakoutCanProvideDirectionWhenM4IsNonDirectionalInRange() {
+        val direction = MultiStrategyM1Router.resolveTradeDirection(
+            m4Direction = null,
+            m4Score = 0,
+            marketDirection = null,
+            marketStrength = 0.20,
+            structureDirection = null,
+            structureStrength = 0.0,
+            falseBreakoutDirection = "DOWN",
+            falseBreakoutScore = 88,
+            regime = M1AdvancedStrategyMatrix.Regime.RANGE
+        )
+        assertEquals("DOWN", direction)
+    }
+
+    @Test
+    fun strongM4DirectionIsSelectedBeforeSecondaryFallbackEvidence() {
+        val direction = MultiStrategyM1Router.resolveTradeDirection(
+            m4Direction = "UP",
+            m4Score = 78,
+            marketDirection = "DOWN",
+            marketStrength = 0.92,
+            structureDirection = "DOWN",
+            structureStrength = 0.88,
+            falseBreakoutDirection = "DOWN",
+            falseBreakoutScore = 94,
+            regime = M1AdvancedStrategyMatrix.Regime.RANGE
+        )
+        assertEquals("UP", direction)
+    }
+
+    @Test
+    fun weakAndConflictingContextDoesNotInventDirection() {
+        val direction = MultiStrategyM1Router.resolveTradeDirection(
+            m4Direction = "UP",
+            m4Score = 52,
+            marketDirection = "DOWN",
+            marketStrength = 0.40,
+            structureDirection = null,
+            structureStrength = 0.0,
+            falseBreakoutDirection = null,
+            falseBreakoutScore = 0,
+            regime = M1AdvancedStrategyMatrix.Regime.TRANSITION
+        )
+        assertNull(direction)
     }
 
     @Test
@@ -129,9 +197,9 @@ class MultiStrategyM1RouterTest {
     @Test
     fun routerSelectsOneRegimeMatchedStrategyWithStrongOppositionVeto() {
         assertEquals(1, MultiStrategyM1Router.MIN_MATCHING_STRATEGIES)
-        assertEquals(76, MultiStrategyM1Router.MIN_SCORE)
+        assertEquals(72, MultiStrategyM1Router.MIN_SCORE)
         assertEquals(70, MultiStrategyM1Router.MIN_FINAL_SCORE)
-        assertEquals(62, MultiStrategyM1Router.MIN_M4_CONTEXT_SCORE)
+        assertEquals(58, MultiStrategyM1Router.MIN_M4_CONTEXT_SCORE)
         assertEquals(88, MultiStrategyM1Router.OPPOSING_VETO_SCORE)
     }
 
