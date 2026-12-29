@@ -277,6 +277,8 @@ data class PairModelTrainingReport(
 object PairLearningEngine {
     const val MIN_TRAINING_SAMPLES = 240
     private const val MIN_VALIDATION_SAMPLES = 30
+    internal fun canTrainImportedHistory(timeframe: String): Boolean =
+        timeframe.trim().uppercase(Locale.ROOT) == "M1"
     private const val TREE_ROUNDS = 36
     private const val TREE_LEARNING_RATE = 0.075
     private const val TREE_MIN_LEAF = 8
@@ -710,6 +712,19 @@ object PairLearningRepository {
     @Synchronized
     fun importHistory(context: Context, history: OhlcHistory): PairModelTrainingReport {
         archiveHistory(context.applicationContext, history, "CSV_IMPORT")
+        if (!canTrainImportedHistory(history.timeframe)) {
+            return PairModelTrainingReport(
+                pair = history.asset,
+                trainingSamples = 0,
+                holdoutSamples = 0,
+                accuracyPercent = null,
+                baselineAccuracyPercent = null,
+                logLoss = null,
+                approved = false,
+                message = "حُفظت بيانات " + history.timeframe +
+                    " في الأرشيف، لكن لم تُستخدم لتدريب نموذج M1 حتى لا تختلط أطر زمنية مختلفة."
+            )
+        }
         val bars = history.bars.mapIndexed { index, bar ->
             VisualCandle(index, bar.open, bar.high, bar.low, bar.close, bar.close >= bar.open)
         }
@@ -736,7 +751,7 @@ object PairLearningRepository {
             "بعد استبعاد العينات غير الصالحة، لم يتبقّ عدد كافٍ للتدريب."
         )
         insertSamples(context.applicationContext, samples,
-            "CSV|" + canonicalPair(history.asset) + "|" + history.importedAtMillis)
+            "CSV_M1|" + canonicalPair(history.asset) + "|" + history.importedAtMillis)
         val model = PairLearningEngine.train(history.asset, samples)
             ?: return PairModelTrainingReport(history.asset, samples.size, 0, null, null, null, false,
                 "لم يتمكن النموذج من تكوين اختبار تحقق زمني صالح.")
@@ -995,7 +1010,10 @@ object PairLearningRepository {
     @Synchronized
     fun sampleCount(context: Context, pair: String): Int {
         val db = Database(context.applicationContext).readableDatabase
-        val count = db.rawQuery("SELECT COUNT(*) FROM $TABLE WHERE pair=?", arrayOf(canonicalPair(pair))).use {
+        val count = db.rawQuery(
+            "SELECT COUNT(*) FROM $TABLE WHERE pair=? AND source IN ('LIVE','CSV_M1')",
+            arrayOf(canonicalPair(pair))
+        ).use {
             if (it.moveToFirst()) it.getInt(0) else 0
         }
         db.close()
@@ -1006,7 +1024,8 @@ object PairLearningRepository {
         val db = Database(context).readableDatabase
         val result = mutableListOf<PairModelSample>()
         db.rawQuery(
-            "SELECT created_at, technical, sequence, pattern, label, predicted_up FROM $TABLE WHERE pair=? ORDER BY created_at ASC LIMIT ?",
+            "SELECT created_at, technical, sequence, pattern, label, predicted_up FROM $TABLE " +
+                "WHERE pair=? AND source IN ('LIVE','CSV_M1') ORDER BY created_at ASC LIMIT ?",
             arrayOf(canonicalPair(pair), MAX_SAMPLES_PER_PAIR.toString())
         ).use { cursor ->
             while (cursor.moveToNext()) {
@@ -1037,7 +1056,7 @@ object PairLearningRepository {
                     put("pattern", sample.features.pattern)
                     put("label", sample.label)
                     put("predicted_up", -1.0)
-                    put("source", "CSV")
+                    put("source", "CSV_M1")
                 }
                 db.insertWithOnConflict(TABLE, null, values, SQLiteDatabase.CONFLICT_IGNORE)
             }
@@ -1051,7 +1070,8 @@ object PairLearningRepository {
 
     private fun trimPair(db: SQLiteDatabase, pair: String) {
         db.execSQL(
-            "DELETE FROM $TABLE WHERE pair=? AND id NOT IN (SELECT id FROM $TABLE WHERE pair=? ORDER BY created_at DESC LIMIT ?)",
+            "DELETE FROM $TABLE WHERE pair=? AND source IN ('LIVE','CSV_M1') AND id NOT IN " +
+                "(SELECT id FROM $TABLE WHERE pair=? AND source IN ('LIVE','CSV_M1') ORDER BY created_at DESC LIMIT ?)",
             arrayOf(pair, pair, MAX_SAMPLES_PER_PAIR)
         )
     }
