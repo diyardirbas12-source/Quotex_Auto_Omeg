@@ -572,6 +572,7 @@ class ScreenAnalyzerService : Service() {
                     diagnostics.detectionQuality >= 0.55 &&
                     diagnostics.geometryQuality >= 0.55 &&
                     rawAnalysis.closedCandles.size >= MultiStrategyM1Router.REQUIRED_CANDLES &&
+                    (rawAnalysis.allCandles.lastOrNull()?.trackId ?: 0L) > 0L &&
                     MultiStrategyM1Router.mapClosedBarsToQuotexMinutes(
                         rawAnalysis.closedCandles, syncedQuotexNow
                     ) != null
@@ -594,7 +595,8 @@ class ScreenAnalyzerService : Service() {
                             now + 60_000L
                         },
                         displayNow = wallNow,
-                        closedCandles = rawAnalysis.closedCandles
+                        closedCandles = rawAnalysis.closedCandles,
+                        targetTrackId = rawAnalysis.allCandles.lastOrNull()?.trackId ?: 0L
                     )
                 }
 
