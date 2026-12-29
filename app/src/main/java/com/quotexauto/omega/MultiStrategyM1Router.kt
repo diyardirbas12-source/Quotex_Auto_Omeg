@@ -129,7 +129,7 @@ object MultiStrategyM1Router {
         val trendState: String
 
         if (context.regime == FourMinuteTrendEntryEngine.Regime.TREND &&
-            context.direction in setOf("UP", "DOWN")
+            (context.direction == "UP" || context.direction == "DOWN")
         ) {
             val vote = M1SequenceStructureAnalyzer.trendContinuation(
                 history = closed,
