@@ -54,19 +54,27 @@ internal object M1SequenceStructureAnalyzer {
         val body = bodyRatio(trigger)
         val closePosition = closePosition(trigger)
         val distanceFromMean = abs(trigger.close - e21.last()) / atr
+        val triggerRangeAtr = (trigger.high - trigger.low) / atr
+        // Professional location filter: do not chase a continuation directly
+        // into a nearby, already-confirmed opposing swing/liquidity level.
+        val liquidityRoomAtr = roomToNextLiquidityAtr(history, trigger.close, direction, atr)
+        val hasRoomToObstacle = liquidityRoomAtr == null || liquidityRoomAtr >= 0.35
+        val triggerRangeIsTradable = triggerRangeAtr in 0.18..1.80
 
         val up = direction == "UP" &&
             e9.last() > e21.last() && e21.last() > e34.last() &&
             slope21 > atr * 0.018 && recentMove > atr * 0.35 &&
             pullback && trigger.close > trigger.open &&
             trigger.close > e9.last() && body >= 0.24 &&
-            closePosition >= 0.66 && distanceFromMean <= 2.2
+            closePosition >= 0.66 && distanceFromMean <= 1.8 &&
+            triggerRangeIsTradable && hasRoomToObstacle
         val down = direction == "DOWN" &&
             e9.last() < e21.last() && e21.last() < e34.last() &&
             slope21 < -atr * 0.018 && recentMove < -atr * 0.35 &&
             pullback && trigger.close < trigger.open &&
             trigger.close < e9.last() && body >= 0.24 &&
-            closePosition <= 0.34 && distanceFromMean <= 2.2
+            closePosition <= 0.34 && distanceFromMean <= 1.8 &&
+            triggerRangeIsTradable && hasRoomToObstacle
         if (!up && !down) return null
 
         val directionalClose = if (up) closePosition else 1.0 - closePosition
@@ -77,7 +85,7 @@ internal object M1SequenceStructureAnalyzer {
             direction = direction,
             score = score,
             name = "M1 Trend Pullback Continuation",
-            reason = "ترتيب EMA9/21/34 وميل EMA21 يحددان الاتجاه؛ عاد السعر إلى منطقة EMA21 ثم استأنف الحركة بإغلاق M1 قوي دون مطاردة امتداد سعري مفرط."
+            reason = "ترتيب EMA9/21/34 وميل EMA21 يؤكدان الاتجاه؛ عاد السعر إلى منطقة EMA21 ثم استأنف الحركة بإغلاق M1 قوي. اجتاز الدخول فحص امتداد الشمعة وممر السيولة/القمة أو القاع المعاكس، لتجنب مطاردة الحركة قرب عائق سعري."
         )
     }
 
@@ -128,6 +136,47 @@ internal object M1SequenceStructureAnalyzer {
             label = label,
             reason = "فشل تجاوز حد آخر 20 شمعة مغلقة، وعاد الإغلاق داخل النطاق مع ظل رفض واضح."
         )
+    }
+
+    /**
+     * Distance in ATR units to the nearest confirmed opposing swing.
+     * A pivot is only considered after two candles have formed on its right,
+     * preventing use of an unconfirmed turning point.
+     *
+     * Returns null when no opposing liquidity level is visible ahead.
+     */
+    internal fun roomToNextLiquidityAtr(
+        history: List<VisualCandle>,
+        entryPrice: Double,
+        direction: String,
+        atr: Double
+    ): Double? {
+        if (history.size < 7 || !entryPrice.isFinite() || !atr.isFinite() ||
+            atr <= 1e-9 || direction !in setOf("UP", "DOWN") ||
+            !history.all(::valid)
+        ) return null
+
+        val start = (history.lastIndex - 28).coerceAtLeast(2)
+        val end = history.lastIndex - 2
+        if (start > end) return null
+
+        val levels = (start..end).mapNotNull { index ->
+            val pivot = history[index]
+            val neighbours = (index - 2..index + 2).filter { it != index }
+            val pivotHigh = neighbours.all { pivot.high > history[it].high }
+            val pivotLow = neighbours.all { pivot.low < history[it].low }
+            when {
+                direction == "UP" && pivotHigh && pivot.high > entryPrice -> pivot.high
+                direction == "DOWN" && pivotLow && pivot.low < entryPrice -> pivot.low
+                else -> null
+            }
+        }
+        val nearest = when (direction) {
+            "UP" -> levels.minOrNull()
+            "DOWN" -> levels.maxOrNull()
+            else -> null
+        } ?: return null
+        return abs(nearest - entryPrice) / atr
     }
 
     private fun atr(bars: List<VisualCandle>): Double {
