@@ -159,7 +159,7 @@ object BollingerMaEngine {
             )
             "اتجاه هابط" -> trendContinuation(
                 closed, trigger, "DOWN", bands, fastMa, slowMa, atr, maSlopeAtr,
-                BollingerMaAdaptiveLearner.tuning(context, TREND_SETUP_NAME, activePair)
+                tuningForSetup(TREND_SETUP_NAME)
             )
             "عرضي" -> bandReentry(
                 closed, trigger, bands, atr,
