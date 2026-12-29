@@ -302,18 +302,21 @@ object OhlcHistoryStore {
     }
 }
 
-/** Persists out-of-sample directional statistics separately for every imported asset. */
+/** Persists out-of-sample statistics separately for every asset AND timeframe. */
 object PairBacktestStore {
     private const val PREFS = "q_lens_pair_walkforward"
     private const val PREFIX = "result_"
 
-    private fun key(asset: String): String =
-        PREFIX + asset.uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9]+"), "_").trim('_')
+    private fun key(asset: String, timeframe: String): String =
+        PREFIX + asset.uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9]+"), "_").trim('_') +
+            "_" + timeframe.uppercase(Locale.ROOT)
 
     fun save(context: Context, result: HistoricalBacktestResult) {
         if (result.asset == "غير محدد") return
+        val timeframe = result.timeframe.uppercase(Locale.ROOT)
         val encoded = listOf(
             result.asset.replace("|", ""),
+            timeframe,
             result.historyCandles.toString(),
             result.holdoutSamples.toString(),
             result.predictions.toString(),
@@ -326,7 +329,7 @@ object PairBacktestStore {
             System.currentTimeMillis().toString()
         ).joinToString("|")
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(key(result.asset), encoded)
+            .putString(key(result.asset, timeframe), encoded)
             .apply()
     }
 
@@ -335,11 +338,16 @@ object PairBacktestStore {
         return prefs.all.mapNotNull { (storedKey, raw) ->
             if (!storedKey.startsWith(PREFIX) || raw !is String) return@mapNotNull null
             val values = raw.split("|")
-            if (values.size != 11) return@mapNotNull null
-            val numbers = values.drop(1).mapNotNull { it.toLongOrNull() }
+            val isCurrentFormat = values.size == 12
+            val isLegacyFormat = values.size == 11
+            if (!isCurrentFormat && !isLegacyFormat) return@mapNotNull null
+            val timeframe = if (isCurrentFormat) values[1] else "غير محدد"
+            val numericValues = if (isCurrentFormat) values.drop(2) else values.drop(1)
+            val numbers = numericValues.mapNotNull { it.toLongOrNull() }
             if (numbers.size != 10) return@mapNotNull null
             PairWalkForwardSummary(
                 asset = values[0],
+                timeframe = timeframe,
                 historyCandles = numbers[0].toInt(),
                 holdoutSamples = numbers[1].toInt(),
                 predictions = numbers[2].toInt(),
@@ -351,6 +359,6 @@ object PairBacktestStore {
                 folds = numbers[8].toInt(),
                 testedAtMillis = numbers[9]
             )
-        }.sortedBy { it.asset }
+        }.sortedWith(compareBy<PairWalkForwardSummary> { it.asset }.thenBy { it.timeframe })
     }
 }
