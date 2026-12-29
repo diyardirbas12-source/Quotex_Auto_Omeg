@@ -41,6 +41,15 @@ object PaperOutcomeEvaluator {
     /** A changed screenshot signature is insufficient; resolve only the exact target candle. */
     fun isTargetCandleObserved(expectedTrackId: Long, latestClosedTrackId: Long): Boolean =
         expectedTrackId > 0L && latestClosedTrackId == expectedTrackId
+
+    /** Bind only the forming candle observed during the exact target minute. */
+    fun targetTrackForInterval(
+        expectedIntervalId: Long,
+        observedIntervalId: Long,
+        formingTrackId: Long
+    ): Long? = formingTrackId.takeIf {
+        expectedIntervalId > 0L && observedIntervalId == expectedIntervalId && formingTrackId > 0L
+    }
 }
 
 /**
@@ -117,6 +126,7 @@ object PaperSignalJournal {
         val entry: Double,
         val entryKey: String,
         val targetTrackId: Long,
+        val targetInterval: Long,
         val expiresAt: Long,
         val trend: Double,
         val momentum: Double,
@@ -140,7 +150,8 @@ object PaperSignalJournal {
         expiresAt: Long = now + 60_000L,
         displayNow: Long = System.currentTimeMillis(),
         closedCandles: List<VisualCandle> = emptyList(),
-        targetTrackId: Long = 0L
+        targetTrackId: Long = 0L,
+        observedIntervalId: Long = Long.MIN_VALUE
     ) {
         if (closedCloses.size < 2 || closedCloses.any { !it.isFinite() }) return
         val selectedPair = activePair(context.applicationContext)
@@ -154,7 +165,7 @@ object PaperSignalJournal {
         db.beginTransaction()
         try {
             val pending = db.rawQuery(
-                "SELECT id, direction, entry_value, entry_key, target_track_id, expires_at, " +
+                "SELECT id, direction, entry_value, entry_key, target_track_id, target_interval, expires_at, " +
                     "trend_feature, momentum_feature, price_feature, secondary_feature, " +
                     "pair, ml_features, ml_probability_up, strategy_name FROM $TABLE " +
                     "WHERE status='PENDING' AND pair=? AND $TRACKED_STRATEGY_FILTER",
@@ -170,28 +181,46 @@ object PaperSignalJournal {
                             entry = it.getDouble(2),
                             entryKey = it.getString(3) ?: "",
                             targetTrackId = it.getLong(4),
-                            expiresAt = it.getLong(5),
-                            trend = it.getDouble(6),
-                            momentum = it.getDouble(7),
-                            priceAction = it.getDouble(8),
-                            secondary = it.getDouble(9),
-                            pair = it.getString(10) ?: selectedPair,
-                            mlFeatures = it.getString(11) ?: "",
-                            mlProbabilityUp = it.getDouble(12),
-                            strategy = it.getString(13) ?: ACTIVE_STRATEGY_NAME
+                            targetInterval = it.getLong(5),
+                            expiresAt = it.getLong(6),
+                            trend = it.getDouble(7),
+                            momentum = it.getDouble(8),
+                            priceAction = it.getDouble(9),
+                            secondary = it.getDouble(10),
+                            pair = it.getString(11) ?: selectedPair,
+                            mlFeatures = it.getString(12) ?: "",
+                            mlProbabilityUp = it.getDouble(13),
+                            strategy = it.getString(14) ?: ACTIVE_STRATEGY_NAME
                         )
                     )
                 }
             }
 
             records.forEach { record ->
-                // The signal targets the next M1 candle. Allow up to one minute
-                // after expiry for its newly closed candle to appear in the image.
+                // A signal is published before its target minute starts. Bind the
+                // target's track identity only after that exact minute is visible;
+                // never reuse the pre-entry forming candle's identity.
+                val observedTargetTrack = PaperOutcomeEvaluator.targetTrackForInterval(
+                    record.targetInterval, observedIntervalId, targetTrackId
+                )
+                if (record.targetTrackId == 0L && observedTargetTrack != null) {
+                    db.update(
+                        TABLE,
+                        ContentValues().apply { put("target_track_id", observedTargetTrack) },
+                        "id=? AND status='PENDING' AND target_track_id=0",
+                        arrayOf(record.id.toString())
+                    )
+                }
+
+                // Allow up to one minute after expiry for the exact target bar to
+                // appear as a completed candle in the screen capture.
                 if (PaperOutcomeEvaluator.isMature(now, record.expiresAt)) {
                     val withinTargetCandleGrace = now - record.expiresAt < 60_000L
+                    val expectedTargetTrackId = record.targetTrackId.takeIf { it > 0L }
+                        ?: observedTargetTrack ?: 0L
                     val latestClosedTrackId = closedCandles.lastOrNull()?.trackId ?: 0L
                     val exactTargetCandleObserved = PaperOutcomeEvaluator.isTargetCandleObserved(
-                        record.targetTrackId, latestClosedTrackId
+                        expectedTargetTrackId, latestClosedTrackId
                     )
                     if (withinTargetCandleGrace && exactTargetCandleObserved) {
                         val outcome = PaperOutcomeEvaluator.evaluate(
@@ -221,7 +250,7 @@ object PaperSignalJournal {
                 }
             }
 
-            if (recordNewSignal && safeEntryValue != null && targetTrackId > 0L &&
+            if (recordNewSignal && safeEntryValue != null &&
                 isTrackedStrategy(decision.strategyName) &&
                 (decision.signal == "UP" || decision.signal == "DOWN")) {
                 val target = if (targetIntervalId == Long.MIN_VALUE) now / 60_000L else targetIntervalId
@@ -230,7 +259,8 @@ object PaperSignalJournal {
                     put("source_key", signalKey)
                     put("pair", selectedPair)
                     put("entry_key", key)
-                    put("target_track_id", targetTrackId)
+                    // It is intentionally zero until the target M1 minute is observed.
+                    put("target_track_id", 0L)
                     put("target_interval", target)
                     put("expires_at", expiresAt)
                     put("created_at", displayNow)
