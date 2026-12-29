@@ -75,7 +75,23 @@ class OhlcCsvImporterTest {
         val history = OhlcCsvImporter.parse(
             "timestamp,open,high,low,close\n" + rows, "EUR/USD", "M1"
         )
-        assertEquals(1_700_000_000_000L, history.bars.first().timestampMillis)
+        assertEquals(1_699_999_980_000L, history.bars.first().timestampMillis)
+        assertEquals(0, history.missingIntervalCount)
+    }
+
+    @Test
+    fun parsesCompactCalendarMinuteTimestampsWithoutSeconds() {
+        val base = java.time.LocalDateTime.of(2023, 11, 14, 22, 13)
+        val formatter = java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmm")
+        val rows = (0 until 60).joinToString("\n") { index ->
+            val time = base.plusMinutes(index.toLong()).format(formatter)
+            val close = 1.1000 + index * 0.0001
+            "$time," + (close - 0.00005) + "," + (close + 0.00008) + "," + (close - 0.00009) + "," + close
+        }
+        val history = OhlcCsvImporter.parse(
+            "timestamp,open,high,low,close\n" + rows, "EUR/USD", "M1"
+        )
+        assertEquals(1_699_999_980_000L, history.bars.first().timestampMillis)
         assertEquals(0, history.missingIntervalCount)
     }
 
