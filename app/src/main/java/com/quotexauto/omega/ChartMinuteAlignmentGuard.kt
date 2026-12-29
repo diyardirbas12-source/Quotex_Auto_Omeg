@@ -13,6 +13,7 @@ internal class ChartMinuteAlignmentGuard {
     private var expectedClosedTrackId = 0L
     private var expectedCloseIntervalId = Long.MIN_VALUE
     private var alignedIntervalId = Long.MIN_VALUE
+    private var alignedClosedTrackId = 0L
 
     @Synchronized
     fun observe(
@@ -48,6 +49,7 @@ internal class ChartMinuteAlignmentGuard {
                 currentFormingTrackId != expectedClosedTrackId
             if (closedExactlyPreviousTrack) {
                 alignedIntervalId = intervalId
+                alignedClosedTrackId = expectedClosedTrackId
                 expectedClosedTrackId = 0L
                 formingTrackId = currentFormingTrackId
                 formingTrackSinceInterval = intervalId
@@ -64,9 +66,13 @@ internal class ChartMinuteAlignmentGuard {
         }
 
         if (alignedIntervalId == intervalId) {
-            if (currentFormingTrackId != formingTrackId) {
-                // Candle tracking changed during the minute; invalidate this minute.
+            if (currentFormingTrackId != formingTrackId ||
+                latestClosedTrackId != alignedClosedTrackId
+            ) {
+                // Candle tracking or the newest closed bar changed during the
+                // minute; invalidate this minute until the next exact rollover.
                 alignedIntervalId = Long.MIN_VALUE
+                alignedClosedTrackId = 0L
                 expectedClosedTrackId = 0L
                 formingTrackId = currentFormingTrackId
                 formingTrackSinceInterval = intervalId
@@ -81,6 +87,7 @@ internal class ChartMinuteAlignmentGuard {
             currentFormingTrackId != expectedClosedTrackId
         if (closedExpectedTrack) {
             alignedIntervalId = intervalId
+            alignedClosedTrackId = expectedClosedTrackId
             expectedClosedTrackId = 0L
             formingTrackId = currentFormingTrackId
             formingTrackSinceInterval = intervalId
@@ -105,5 +112,6 @@ internal class ChartMinuteAlignmentGuard {
         expectedClosedTrackId = 0L
         expectedCloseIntervalId = Long.MIN_VALUE
         alignedIntervalId = Long.MIN_VALUE
+        alignedClosedTrackId = 0L
     }
 }
