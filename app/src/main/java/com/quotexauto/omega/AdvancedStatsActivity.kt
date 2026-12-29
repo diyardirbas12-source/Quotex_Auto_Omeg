@@ -78,24 +78,30 @@ class AdvancedStatsActivity : ComponentActivity() {
             val csvPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri != null) {
                     lifecycleScope.launch {
-                        historyMessage = "جارٍ قراءة ملف OHLC والتحقق من الطوابع الزمنية..." 
+                        historyMessage = "جارٍ قراءة ملف OHLC والتحقق من الطوابع الزمنية..."
+                        importedHistory = null
+                        importedBacktest = null
+                        modelReport = null
                         try {
                             val rawCsv = withContext(Dispatchers.IO) {
                                 contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                                     ?: throw IllegalArgumentException("تعذّر فتح ملف CSV.")
                             }
-                            val selectedAsset = PaperSignalJournal.setActivePair(
-                                this@AdvancedStatsActivity,
-                                pairInput.ifBlank { PaperSignalJournal.activePair(this@AdvancedStatsActivity) }
-                            )
-                            pairInput = selectedAsset
-                            journal = PaperSignalJournal.readSummary(this@AdvancedStatsActivity)
+                            val requestedAsset = pairInput.ifBlank {
+                                PaperSignalJournal.activePair(this@AdvancedStatsActivity)
+                            }.trim().uppercase(Locale.ROOT)
                             // Read Compose state on the UI coroutine before moving
                             // the CPU-heavy CSV parser to Dispatchers.Default.
                             val selectedTimeframe = importTimeframe.trim().uppercase(Locale.ROOT)
                             val parsed = withContext(Dispatchers.Default) {
-                                OhlcCsvImporter.parse(rawCsv, selectedAsset, selectedTimeframe)
+                                OhlcCsvImporter.parse(rawCsv, requestedAsset, selectedTimeframe)
                             }
+                            // Do not change the active pair until the new file passes parsing.
+                            val selectedAsset = PaperSignalJournal.setActivePair(
+                                this@AdvancedStatsActivity, requestedAsset
+                            )
+                            pairInput = selectedAsset
+                            journal = PaperSignalJournal.readSummary(this@AdvancedStatsActivity)
                             withContext(Dispatchers.IO) { OhlcHistoryStore.save(this@AdvancedStatsActivity, rawCsv, parsed) }
                             val tested = withContext(Dispatchers.Default) {
                                 HistoricalBacktester.evaluateImported(parsed)
