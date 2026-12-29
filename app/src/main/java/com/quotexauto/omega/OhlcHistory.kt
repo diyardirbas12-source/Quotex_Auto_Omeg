@@ -8,6 +8,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
+import java.security.MessageDigest
 import kotlin.math.abs
 
 data class OhlcBar(
@@ -201,6 +202,30 @@ data class PairWalkForwardSummary(
         if (holdoutSamples > 0) predictions * 100.0 / holdoutSamples else null
 }
 
+/**
+ * Stable collision-resistant keys for per-asset files and preferences.
+ * The readable part is diagnostic only; the SHA-256 suffix preserves the
+ * exact canonical asset identity after punctuation is normalized.
+ */
+internal object AssetDataKey {
+    private fun canonical(value: String): String =
+        value.trim().uppercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+
+    fun legacyReadable(value: String): String =
+        canonical(value).replace(Regex("[^A-Z0-9]+"), "_").trim('_')
+
+    fun of(value: String): String {
+        val normalized = canonical(value)
+        val readable = legacyReadable(normalized).take(32).ifBlank { "ASSET" }
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(normalized.toByteArray(Charsets.UTF_8))
+        val suffix = digest.take(8).joinToString("") { byte ->
+            "%02x".format(Locale.ROOT, byte.toInt() and 0xFF)
+        }
+        return readable + "_" + suffix
+    }
+}
+
 /** App-private OHLC copies are kept independently for each asset AND timeframe. */
 object OhlcHistoryStore {
     private const val PREFS = "q_lens_imported_history"
@@ -208,8 +233,7 @@ object OhlcHistoryStore {
     private const val LATEST = "latest_asset"
     private const val LATEST_TIMEFRAME = "latest_timeframe"
 
-    private fun safeKey(asset: String): String =
-        asset.uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9]+"), "_").trim('_')
+    private fun safeKey(asset: String): String = AssetDataKey.of(asset)
 
     private fun canonicalTimeframe(timeframe: String): String {
         val clean = timeframe.trim().uppercase(Locale.ROOT)
@@ -226,7 +250,7 @@ object OhlcHistoryStore {
         "q_lens_ohlc_" + safeKey(asset) + "_" + canonicalTimeframe(timeframe) + ".csv"
 
     private fun legacyFileName(asset: String): String =
-        "q_lens_ohlc_" + safeKey(asset) + ".csv"
+        "q_lens_ohlc_" + AssetDataKey.legacyReadable(asset) + ".csv"
 
     fun save(context: Context, rawCsv: String, history: OhlcHistory) {
         val timeframe = canonicalTimeframe(history.timeframe)
@@ -319,8 +343,7 @@ object PairBacktestStore {
     private const val PREFIX = "result_"
 
     private fun key(asset: String, timeframe: String): String =
-        PREFIX + asset.uppercase(Locale.ROOT).replace(Regex("[^A-Z0-9]+"), "_").trim('_') +
-            "_" + timeframe.uppercase(Locale.ROOT)
+        PREFIX + AssetDataKey.of(asset) + "_" + timeframe.uppercase(Locale.ROOT)
 
     fun save(context: Context, result: HistoricalBacktestResult) {
         if (result.asset == "غير محدد") return
