@@ -438,7 +438,6 @@ object PaperSignalJournal {
 
             val decisive = wins + losses
             val trainingPair = activePair(app)
-            val learnedWeights = OnlineStrategyTrainer.read(app, trainingPair)
             return PaperJournalSummary(
                 total = total,
                 resolved = resolved,
@@ -453,8 +452,8 @@ object PaperSignalJournal {
                 pairRows = pairRows,
                 performancePoints = performancePoints,
                 activePair = trainingPair,
-                trainedExamples = learnedWeights.trainedExamples,
-                adaptiveWeightsActive = learnedWeights.isAdaptive
+                trainedExamples = 0,
+                adaptiveWeightsActive = false
             )
         } finally {
             helper.close()
