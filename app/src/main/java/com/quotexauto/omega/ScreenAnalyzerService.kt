@@ -224,15 +224,22 @@ class ScreenAnalyzerService : Service() {
         }
     }
 
-    private fun scaledCaptureSize(width: Int, height: Int): Pair<Int, Int> {
-        if (width <= 0 || height <= 0) return 1 to 1
+    private fun scaledCaptureConfig(
+        width: Int,
+        height: Int,
+        densityDpi: Int
+    ): Triple<Int, Int, Int> {
+        if (width <= 0 || height <= 0 || densityDpi <= 0) return Triple(1, 1, 1)
         val scale = minOf(
             1.0,
             MAX_CAPTURE_WIDTH.toDouble() / width,
             MAX_CAPTURE_HEIGHT.toDouble() / height
         )
-        return (width * scale).toInt().coerceAtLeast(1) to
-            (height * scale).toInt().coerceAtLeast(1)
+        return Triple(
+            (width * scale).toInt().coerceAtLeast(1),
+            (height * scale).toInt().coerceAtLeast(1),
+            (densityDpi * scale).toInt().coerceAtLeast(1)
+        )
     }
 
     private fun beginCapture(resultCode: Int, data: Intent) {
@@ -243,9 +250,9 @@ class ScreenAnalyzerService : Service() {
         val metrics = resources.displayMetrics
         val sourceWidth = metrics.widthPixels
         val sourceHeight = metrics.heightPixels
-        val (width, height) = scaledCaptureSize(sourceWidth, sourceHeight)
-        val density = metrics.densityDpi
-        if (width <= 0 || height <= 0) throw IllegalStateException("تعذر تحديد أبعاد الشاشة")
+        val (width, height, density) =
+            scaledCaptureConfig(sourceWidth, sourceHeight, metrics.densityDpi)
+        if (width <= 0 || height <= 0 || density <= 0) throw IllegalStateException("تعذر تحديد أبعاد الشاشة")
 
         val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val newProjection = manager.getMediaProjection(resultCode, data)
