@@ -233,7 +233,7 @@ class MainActivity : ComponentActivity() {
                                 Text("المحسومة: " + paper.resolved + " | نجاح: " + paper.wins + " | خسارة: " + paper.losses + " | تعادل: " + paper.draws, color = Color.LightGray, fontSize = 12.sp)
                                 Text("نسبة النجاح بين الصفقات المحسومة غير المتعادلة: " + winRate, color = Color.White, fontSize = 13.sp)
                                 Text(
-                                    "سجل نتائج ورقي: " + paper.trainedExamples + " عينة تعلم قديمة؛ التعلم الآلي متوقف في هذا الإصدار.",
+                                    "التعلم الآلي متوقف؛ لا تُعدّل شروط الإعدادين تلقائيًا. تُسجل النتائج الورقية للمراجعة فقط.",
                                     color = accent, fontSize = 12.sp
                                 )
                                 Text("يسجل هذا القسم نتائج الإعدادين الجديدين فقط. لا تُستخدم سجلات الإصدارات السابقة لتعديل شروط الاستراتيجيتين.", color = accent, fontSize = 11.sp)
