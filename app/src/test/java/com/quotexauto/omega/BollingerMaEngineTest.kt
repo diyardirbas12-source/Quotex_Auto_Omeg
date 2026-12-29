@@ -52,6 +52,29 @@ class BollingerMaEngineTest {
     }
 
     @Test
+    fun smoothDirectionalTrendIsNotBlockedOnlyBecauseBollingerWidthIsLarge() {
+        val closed = (0 until 40).map { index ->
+            val close = 100.0 + index * 0.08
+            candle(index * 10, close - 0.04, close + 0.08, close - 0.12, close)
+        }
+        val last = closed.last()
+        val forming = candle(
+            400, last.close, last.close + 0.16, last.close - 0.04, last.close + 0.12
+        )
+
+        val result = BollingerMaEngine.evaluate(
+            visibleClosedCandles = closed,
+            formingCandle = forming,
+            quotexNowMillis = 1_800_000_000_000L + 30_000L,
+            tuningForSetup = ::tuning,
+            diagnosticBase = BollingerMaEngine.waitDecision("test")
+        )
+
+        assertEquals("اتجاه صاعد", result.marketRegime)
+        assertEquals("SCAN", result.signal)
+    }
+
+    @Test
     fun rejectsMissingOrIrregularCandleSpacing() {
         val irregular = flatBars(40).mapIndexed { index, bar ->
             if (index >= 20) bar.copy(x = bar.x + 30) else bar
