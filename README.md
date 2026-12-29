@@ -1,4 +1,4 @@
-# Q-LENS 18.2.0 — M4 Context + Regime-Adaptive M1 Analysis
+# Q-LENS 18.3.0 — M4 Context + M1 Data Integrity
 
 Android visual-chart analyzer for the currently selected Quotex chart. It reads visible candle OHLC through Android MediaProjection and chart-image processing. It does not place orders and does not claim access to official broker OHLC or settlement data.
 
@@ -58,6 +58,17 @@ No volume-dependent strategy is represented as volume-confirmed because the visi
 - The score threshold remains 82/100. It is a technical-confluence score, not a probability of winning.
 - The local paper journal records the selected router strategy and resolves the next-minute outcome from subsequent visible chart values. It can compare observed chart outcomes by strategy, but it is **not** an official Quotex settlement record and does not independently prove profitability.
 
+## Data integrity and validation hardening
+
+- A signal is blocked until the visible pair and timeframe are each confirmed by two consistent OCR reads in the current capture session. Ambiguous or missing metadata, OCR failures and market changes clear the confirmation and discard pending estimates.
+- Screen metadata recognizes M1–M30, H1, H4 and D1. A chart on M4/H4/D1 is not silently treated as M1.
+- Visible M1 candles must have consistent horizontal spacing, including the forming candle. Missing or irregularly spaced candles are not assigned invented consecutive timestamps and cannot feed M4 aggregation.
+- Static chart pixels alone do not declare a freeze. The capture is classified as frozen only when the image remains unchanged and the visible Quotex UTC clock also stops synchronizing.
+- Imported OHLC files are stored independently by asset and timeframe. Unsupported timeframes and raw/history mismatches are rejected. Legacy unlabelled per-asset files are not silently assumed to be M1; re-import them with an explicit timeframe.
+- Walk-forward results are kept separately by asset/timeframe, and samples whose 50-candle lookback crosses a timestamp gap are excluded.
+- Imported ML training is restricted to M1, matching the live model input. Legacy CSV training rows and models without the M1 data-contract marker are not used; approved models must be retrained from eligible M1/live samples.
+- Paper outcomes with non-finite prices, invalid directions, stale target candles or unverified market metadata are not recorded as wins/losses.
+
 ## Timing, data and limitations
 
 - The synchronized visible Quotex UTC clock is used for M4 alignment and the existing M1 signal-timing gate.
@@ -67,7 +78,7 @@ No volume-dependent strategy is represented as volume-confirmed because the visi
 
 ## Build
 
-Version: `18.2.0` (versionCode 40)  
+Version: `18.3.0` (versionCode 41)  
 Package: `com.quotexauto.vision`
 
 GitHub Actions builds the debug APK and runs unit tests for every push to this branch.
