@@ -26,12 +26,11 @@ data class PaperJournalSummary(
 
 object PaperOutcomeEvaluator {
     fun evaluate(direction: String, entryValue: Double, exitValue: Double): String {
+        if (direction !in setOf("UP", "DOWN") ||
+            !entryValue.isFinite() || !exitValue.isFinite()
+        ) return "INVALID"
         if (abs(exitValue - entryValue) < 0.0001) return "DRAW"
-        val won = when (direction) {
-            "UP" -> exitValue > entryValue
-            "DOWN" -> exitValue < entryValue
-            else -> false
-        }
+        val won = if (direction == "UP") exitValue > entryValue else exitValue < entryValue
         return if (won) "WIN" else "LOSS"
     }
 
@@ -95,6 +94,18 @@ object PaperSignalJournal {
         }
     }
 
+    /** Pending rows are session-bound; a new screen-capture session cannot safely resolve them. */
+    @Synchronized
+    fun invalidateAllPending(context: Context) {
+        val helper = JournalDb(context.applicationContext)
+        try {
+            val values = ContentValues().apply { put("status", "STALE") }
+            helper.writableDatabase.update(TABLE, values, "status='PENDING'", null)
+        } finally {
+            helper.close()
+        }
+    }
+
     private data class PendingRecord(
         val id: Long,
         val direction: String,
@@ -124,11 +135,12 @@ object PaperSignalJournal {
         displayNow: Long = System.currentTimeMillis(),
         closedCandles: List<VisualCandle> = emptyList()
     ) {
-        if (closedCloses.size < 2) return
+        if (closedCloses.size < 2 || closedCloses.any { !it.isFinite() }) return
         val selectedPair = activePair(context.applicationContext)
         val mlFeatureJson = ""
         val latestValue = closedCloses.last()
-        val key = candleKey(closedCloses)
+        val key = candleKey(closedCloses, closedCandles)
+        val safeEntryValue = (entryValue ?: latestValue).takeIf { it.isFinite() }
         val helper = JournalDb(context.applicationContext)
         val db = helper.writableDatabase
         val maturedForTraining = mutableListOf<Pair<PendingRecord, String>>()
@@ -168,12 +180,20 @@ object PaperSignalJournal {
                 // The signal is for the NEXT minute. Do not mark the previous
                 // candle as its result; wait for its target interval to expire.
                 if (record.entryKey != key && PaperOutcomeEvaluator.isMature(now, record.expiresAt)) {
-                    val outcome = PaperOutcomeEvaluator.evaluate(record.direction, record.entry, latestValue)
+                    // Once the following minute has also closed, the visible last
+                    // candle may no longer be this signal's target candle.
+                    val withinTargetCandleGrace = now - record.expiresAt < 60_000L
+                    val outcome = if (withinTargetCandleGrace) {
+                        PaperOutcomeEvaluator.evaluate(record.direction, record.entry, latestValue)
+                    } else "INVALID"
                     val values = ContentValues().apply {
-                        put("status", "RESOLVED")
-                        put("outcome", outcome)
-                        put("exit_value", latestValue)
-                        put("resolved_at", displayNow)
+                        put("status", if (outcome == "INVALID") "STALE" else "RESOLVED")
+                        if (outcome == "INVALID") putNull("outcome")
+                        else put("outcome", outcome)
+                        if (outcome != "INVALID") {
+                            put("exit_value", latestValue)
+                            put("resolved_at", displayNow)
+                        }
                     }
                     db.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
                     if (outcome == "WIN" || outcome == "LOSS") {
@@ -182,7 +202,7 @@ object PaperSignalJournal {
                 }
             }
 
-            if (recordNewSignal &&
+            if (recordNewSignal && safeEntryValue != null &&
                 isTrackedStrategy(decision.strategyName) &&
                 (decision.signal == "UP" || decision.signal == "DOWN")) {
                 val target = if (targetIntervalId == Long.MIN_VALUE) now / 60_000L else targetIntervalId
@@ -197,7 +217,7 @@ object PaperSignalJournal {
                     put("direction", decision.signal)
                     put("strength", decision.strengthScore)
                     put("strategy_name", decision.strategyName)
-                    put("entry_value", entryValue ?: latestValue)
+                    put("entry_value", safeEntryValue)
                     put("trend_feature", decision.trendFeature)
                     put("momentum_feature", decision.momentumFeature)
                     put("price_feature", decision.priceActionFeature)
@@ -384,9 +404,19 @@ object PaperSignalJournal {
         }
     }
 
-    private fun candleKey(closes: List<Double>): String {
-        val suffix = closes.takeLast(4).joinToString(",") {
-            String.format(Locale.US, "%.2f", it)
+    internal fun candleKey(
+        closes: List<Double>,
+        closedCandles: List<VisualCandle> = emptyList()
+    ): String {
+        val recentTracks = closedCandles.takeLast(4)
+        val suffix = if (recentTracks.size == 4 && recentTracks.all { it.trackId > 0L }) {
+            "tracks:" + recentTracks.joinToString(",") { it.trackId.toString() }
+        } else {
+            // Six decimals avoid conflating small but genuine chart movements
+            // that were previously rounded away at two decimals.
+            "closes:" + closes.takeLast(4).joinToString(",") {
+                String.format(Locale.US, "%.6f", it)
+            }
         }
         return closes.size.toString() + ":" + suffix
     }
