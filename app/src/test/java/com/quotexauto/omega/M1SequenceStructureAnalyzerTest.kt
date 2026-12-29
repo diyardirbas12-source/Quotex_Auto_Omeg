@@ -41,6 +41,39 @@ class M1SequenceStructureAnalyzerTest {
     }
 
     @Test
+    fun detectsNearestConfirmedOpposingSwingAsLiquidityObstacle() {
+        val bars = (0 until 12).map { index ->
+            candle(index, 100.0, 100.50, 99.50, 100.05)
+        }.toMutableList()
+        bars[6] = candle(6, 100.0, 102.0, 99.50, 100.2)
+
+        val room = M1SequenceStructureAnalyzer.roomToNextLiquidityAtr(
+            history = bars,
+            entryPrice = 101.8,
+            direction = "UP",
+            atr = 1.0
+        )
+
+        assertEquals(0.2, room!!, 0.0001)
+    }
+
+    @Test
+    fun noVisibleOpposingSwingDoesNotInventAnObstacle() {
+        val bars = (0 until 12).map { index ->
+            candle(index, 100.0, 100.20, 99.80, 100.02)
+        }
+
+        assertNull(
+            M1SequenceStructureAnalyzer.roomToNextLiquidityAtr(
+                history = bars,
+                entryPrice = 100.5,
+                direction = "UP",
+                atr = 0.2
+            )
+        )
+    }
+
+    @Test
     fun shortHistoryCannotCreateEitherSetup() {
         val short = flatHistory(20)
         val trigger = candle(20, 100.0, 100.3, 99.9, 100.2)
