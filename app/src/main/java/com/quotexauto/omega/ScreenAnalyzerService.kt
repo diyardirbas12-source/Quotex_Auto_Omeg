@@ -326,13 +326,21 @@ class ScreenAnalyzerService : Service() {
         if (width <= 0 || height <= 0 || projection == null || workerHandler == null) return
         try {
             val density = resources.displayMetrics.densityDpi
+            val (captureWidth, captureHeight, captureDensity) =
+                scaledCaptureConfig(width, height, density)
             val oldReader = imageReader
-            imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+            imageReader = ImageReader.newInstance(
+                captureWidth, captureHeight, PixelFormat.RGBA_8888, 2
+            )
             imageReader?.setOnImageAvailableListener({ reader -> processLatestImage(reader) }, workerHandler)
-            virtualDisplay?.resize(width, height, density)
+            virtualDisplay?.resize(captureWidth, captureHeight, captureDensity)
             virtualDisplay?.setSurface(imageReader?.surface)
             oldReader?.close()
-            VisionStateStore.setStatus(this, true, "تغيرت أبعاد الالتقاط إلى " + width + "×" + height + "؛ أعيد ضبط محلل الرسم")
+            VisionStateStore.setStatus(
+                this, true,
+                "تغيرت أبعاد الالتقاط إلى " + captureWidth + "×" + captureHeight +
+                    "؛ أعيد ضبط محلل الرسم"
+            )
         } catch (error: Exception) {
             val message = "فشل ضبط أبعاد التقاط الشاشة: " + (error.message ?: "خطأ")
             VisionStateStore.setStatus(this, true, message)
