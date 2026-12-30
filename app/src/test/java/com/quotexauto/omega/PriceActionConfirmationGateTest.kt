@@ -136,14 +136,14 @@ class PriceActionConfirmationGateTest {
     }
 
     @Test
-    fun rejectsCandidateBelowUnchanged58PointFloor() {
+    fun rejectsCandidateBelow65PointFloor() {
         val result = gate.evaluate(
-            decision("UP", score = 57),
+            decision("UP", score = 64),
             listOf(candle(50.0, 60.0), candle(60.0, 68.0), candle(68.0, 66.0))
         )
 
         assertNull(result.decision)
-        assertTrue(result.reason.contains("أقل من الحد الثابت 58/100"))
+        assertTrue(result.reason.contains("أقل من الحد الثابت 65/100"))
     }
 
     @Test
