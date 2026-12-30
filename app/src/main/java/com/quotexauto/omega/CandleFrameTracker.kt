@@ -131,6 +131,20 @@ class CandleFrameTracker {
         val priorCenter = median(priorSample.map { it.priceClose })
         val currentCenter = median(currentSample.map { it.close })
 
+        // When recent candles have almost identical OHLC values, their horizontal
+        // one-bar scroll is independent evidence of a rollover. Use it only when
+        // horizontal candle spacing is stable; a user zoom/pan must not create proof.
+        val priorSpacing = median(prior.zipWithNext().map { it.second.xFraction - it.first.xFraction })
+        val currentMinX = current.minOf { it.x }
+        val currentSpan = (current.maxOf { it.x } - currentMinX).coerceAtLeast(1).toDouble()
+        val currentSpacing = median(current.zipWithNext().map {
+            (it.second.x - it.first.x) / currentSpan
+        })
+        val spacingRatio = if (currentSpacing > 1e-8) priorSpacing / currentSpacing else 0.0
+        val usePositionEvidence = priorSpacing > 1e-8 && currentSpacing > 1e-8 &&
+            spacingRatio in 0.85..1.15
+        val expectedOneBarShift = (priorSpacing + currentSpacing) / 2.0
+
         var total = 0.0
         for (offset in 0 until samples) {
             val old = priorSample[offset]
@@ -146,7 +160,15 @@ class CandleFrameTracker {
                 abs(old.open - normalized[0]) * 0.75 +
                 abs(old.high - normalized[1]) * 0.45 +
                 abs(old.low - normalized[2]) * 0.45
-            total += priceDistance * 0.72 + shapeDistance * 0.28
+            if (usePositionEvidence) {
+                val currentFraction = (now.x - currentMinX) / currentSpan
+                val observedShift = old.xFraction - currentFraction
+                val expectedShift = if (skipNewestCurrent) expectedOneBarShift else 0.0
+                val positionDistance = abs(observedShift - expectedShift) / expectedOneBarShift
+                total += priceDistance * 0.61 + shapeDistance * 0.24 + positionDistance * 0.15
+            } else {
+                total += priceDistance * 0.72 + shapeDistance * 0.28
+            }
         }
         return total / samples
     }
