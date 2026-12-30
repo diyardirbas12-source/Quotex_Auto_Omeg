@@ -7,7 +7,7 @@ import org.junit.Test
 
 class CandleFrameTrackerTest {
     @Test
-    fun carriesPreviousFormingTrackToNewestClosedCandleOnMinuteRollover() {
+    fun carriesPreviousFormingTrackToNewestClosedCandleAfterVerifiedRollover() {
         val tracker = CandleFrameTracker()
         val before = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 10L).candles
         val oldFormingId = before.last().trackId
@@ -19,8 +19,7 @@ class CandleFrameTrackerTest {
             before.last().trackId
         ))
 
-        // The chart scrolls by one candle. The last candle is now closed and its
-        // final OHLC differs materially from the previous live rendering.
+        // The chart scrolls by one candle and the former live candle finalizes.
         val after = tracker.update(frame(firstIndex = 1, mutateCandle56 = true), 11L).candles
         val newestClosed = after[after.lastIndex - 1]
 
@@ -31,11 +30,32 @@ class CandleFrameTrackerTest {
     }
 
     @Test
+    fun clockAdvanceAloneDoesNotAlignAnUnchangedChart() {
+        val tracker = CandleFrameTracker()
+        val before = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 20L).candles
+        val guard = ChartMinuteAlignmentGuard()
+        assertFalse(guard.observe(
+            20L,
+            before[before.lastIndex - 1].trackId,
+            before.last().trackId
+        ))
+
+        val unchanged = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 21L).candles
+        assertEquals(before.last().trackId, unchanged.last().trackId)
+        assertFalse(guard.observe(
+            21L,
+            unchanged[unchanged.lastIndex - 1].trackId,
+            unchanged.last().trackId
+        ))
+        assertFalse(guard.isAlignedFor(21L))
+    }
+
+    @Test
     fun keepsTheLiveCandleIdStableAcrossLargeShapeChangesWithinOneMinute() {
         val tracker = CandleFrameTracker()
-        val first = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 20L).candles
+        val first = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 30L).candles
         val liveId = first.last().trackId
-        val changed = tracker.update(frame(firstIndex = 0, mutateCandle56 = true), 20L).candles
+        val changed = tracker.update(frame(firstIndex = 0, mutateCandle56 = true), 30L).candles
         assertEquals(liveId, changed.last().trackId)
     }
 

@@ -11,10 +11,9 @@ data class CandleTrackingResult(
 )
 
 /**
- * Associates candle detections across frames. During a verified one-minute rollover,
- * the previous forming candle is carried to the newest closed position by sequence
- * order, and the newly forming candle receives a fresh identity. This avoids
- * confusing chart scrolling with a change in candle identity.
+ * Associates candle detections across frames. At an M1 boundary, identity is
+ * shifted only after recent OHLC sequences provide visual evidence that the chart
+ * rolled to a new candle; a moving clock alone never forces a rollover.
  */
 class CandleFrameTracker {
     private data class Track(
@@ -25,7 +24,18 @@ class CandleFrameTracker {
         val low: Double,
         val close: Double,
         val bullish: Boolean,
-        val misses: Int
+        val misses: Int,
+        val priceOpen: Double,
+        val priceHigh: Double,
+        val priceLow: Double,
+        val priceClose: Double
+    )
+
+    private data class TrackingPayload(
+        val tracks: List<Track>,
+        val candles: List<VisualCandle>,
+        val matched: Int,
+        val created: Int
     )
 
     private var nextId = 1L
@@ -50,29 +60,81 @@ class CandleFrameTracker {
             minuteIntervalId - lastMinuteIntervalId!!
         } else null
 
-        val trackedResult = when {
-            minuteDelta == 1L && previousVisible.isNotEmpty() -> {
-                // A new M1 candle has appeared. Align from the right edge: the
-                // previous rightmost forming candle is now the penultimate candle.
-                // This remains correct when the chart drops its oldest visible bar.
+        val payload = when {
+            minuteDelta == 1L && previousVisible.isNotEmpty() &&
+                verifiedMinuteRollover(previousVisible, candles) ->
                 trackMinuteRollover(candles, previousVisible, minX, span)
-            }
-            minuteDelta != null && minuteDelta != 0L -> {
-                // More than one minute was skipped or the clock moved backwards.
-                // Rebase rather than asserting an unverified candle identity.
+
+            minuteDelta != null && minuteDelta != 0L && minuteDelta != 1L ->
                 createFreshTracks(candles, minX, span)
-            }
+
             else -> trackWithinMinute(candles, minX, span)
         }
 
         if (minuteIntervalId != null) lastMinuteIntervalId = minuteIntervalId
-        previous = trackedResult.first
+        previous = payload.tracks
         return CandleTrackingResult(
-            candles = trackedResult.second,
-            matched = trackedResult.third,
-            newTracks = trackedResult.fourth,
-            activeTracks = trackedResult.first.size
+            candles = payload.candles,
+            matched = payload.matched,
+            newTracks = payload.created,
+            activeTracks = payload.tracks.size
         )
+    }
+
+    /**
+     * Compare two hypotheses over the recent sequence:
+     *  - unchanged chart: old right-edge candles still occupy the right edge;
+     *  - rolled chart: old right-edge candles now end at the penultimate candle.
+     * Accept a rollover only when the second hypothesis is clearly better.
+     */
+    private fun verifiedMinuteRollover(
+        prior: List<Track>,
+        current: List<VisualCandle>
+    ): Boolean {
+        val noRollCost = sequenceCost(prior, current, skipNewestCurrent = false)
+        val rollCost = sequenceCost(prior, current, skipNewestCurrent = true)
+        return rollCost.isFinite() &&
+            noRollCost.isFinite() &&
+            rollCost <= 0.85 &&
+            rollCost + 0.08 < noRollCost
+    }
+
+    private fun sequenceCost(
+        prior: List<Track>,
+        current: List<VisualCandle>,
+        skipNewestCurrent: Boolean
+    ): Double {
+        val currentEnd = current.size - if (skipNewestCurrent) 1 else 0
+        val samples = minOf(6, prior.size, currentEnd)
+        if (samples < 4) return Double.MAX_VALUE
+
+        val priorStart = prior.size - samples
+        val currentStart = currentEnd - samples
+        val ranges = buildList {
+            for (i in priorStart until prior.size) add(prior[i].priceHigh - prior[i].priceLow)
+            for (i in currentStart until currentEnd) add(current[i].high - current[i].low)
+        }.filter { it.isFinite() && it > 1e-8 }.sorted()
+        if (ranges.isEmpty()) return Double.MAX_VALUE
+        val priceScale = ranges[ranges.size / 2].coerceAtLeast(1e-6)
+
+        var total = 0.0
+        for (offset in 0 until samples) {
+            val old = prior[priorStart + offset]
+            val now = current[currentStart + offset]
+            val priceDistance = (
+                abs(old.priceOpen - now.open) +
+                    abs(old.priceHigh - now.high) +
+                    abs(old.priceLow - now.low) +
+                    abs(old.priceClose - now.close)
+                ) / (4.0 * priceScale)
+            val normalized = normalizedValues(now)
+            val shapeDistance = abs(old.close - normalized[3]) +
+                abs(old.open - normalized[0]) * 0.75 +
+                abs(old.high - normalized[1]) * 0.45 +
+                abs(old.low - normalized[2]) * 0.45
+            total += priceDistance * 0.72 + shapeDistance * 0.28
+        }
+        return total / samples
     }
 
     private fun trackMinuteRollover(
@@ -141,7 +203,6 @@ class CandleFrameTracker {
                     abs(normalized[0] - old.open) * 0.75 +
                     abs(normalized[1] - old.high) * 0.45 +
                     abs(normalized[2] - old.low) * 0.45
-                // Forming-candle geometry changes rapidly; x position dominates.
                 val directionPenalty = if (candle.bullish == old.bullish) 0.0 else 0.10
                 val cost = xCost * 2.8 + priceCost * 0.12 + directionPenalty * 0.05
                 if (xCost <= 0.22 && cost < bestCost) {
@@ -168,18 +229,21 @@ class CandleFrameTracker {
         return TrackingPayload((updated + missed).takeLast(180), output, matched, created)
     }
 
-    private data class TrackingPayload(
-        val tracks: List<Track>,
-        val candles: List<VisualCandle>,
-        val matched: Int,
-        val created: Int
-    )
-
     private fun normalizedTrack(candle: VisualCandle, id: Long, fraction: Double): Track {
         val values = normalizedValues(candle)
         return Track(
-            id, fraction, values[0], values[1], values[2], values[3],
-            candle.bullish, 0
+            id = id,
+            xFraction = fraction,
+            open = values[0],
+            high = values[1],
+            low = values[2],
+            close = values[3],
+            bullish = candle.bullish,
+            misses = 0,
+            priceOpen = candle.open,
+            priceHigh = candle.high,
+            priceLow = candle.low,
+            priceClose = candle.close
         )
     }
 
