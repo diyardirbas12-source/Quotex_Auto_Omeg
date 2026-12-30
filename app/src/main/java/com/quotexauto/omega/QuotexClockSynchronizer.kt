@@ -22,7 +22,17 @@ class QuotexClockSynchronizer(
 
     @Synchronized
     fun observe(ocrText: String, frameDeviceEpochMillis: Long): Boolean {
-        val match = CLOCK_REGEX.find(ocrText) ?: return false
+        // Prefer a clearly labelled UTC clock, but accept an unlabelled clock only
+        // when OCR found exactly one distinct HH:mm:ss value on the screen. This
+        // accommodates platform time-zone settings without guessing between timers.
+        val matches = CLOCK_REGEX.findAll(ocrText).toList()
+        val distinctTimes = matches.map {
+            it.groupValues[1] + ":" + it.groupValues[2] + ":" + it.groupValues[3]
+        }.distinct()
+        if (distinctTimes.size != 1) return false
+        val match = matches.firstOrNull {
+            it.groupValues[1] + ":" + it.groupValues[2] + ":" + it.groupValues[3] == distinctTimes.single()
+        } ?: return false
         val hour = match.groupValues[1].toIntOrNull() ?: return false
         val minute = match.groupValues[2].toIntOrNull() ?: return false
         val second = match.groupValues[3].toIntOrNull() ?: return false
