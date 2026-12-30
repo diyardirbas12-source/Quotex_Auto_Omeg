@@ -274,7 +274,11 @@ object IndependentMarketStrategyRouter {
      * clock-aligned rollover, so the UI can distinguish "strategy not selected"
      * from "strategy selected, timing not aligned".
      */
-    fun preview(visibleClosedCandles: List<VisualCandle>): IndicatorDecision {
+    fun preview(
+        visibleClosedCandles: List<VisualCandle>,
+        selectedState: MarketStrategyState? = null,
+        selectionLocked: Boolean = false
+    ): IndicatorDecision {
         val count = visibleClosedCandles.size
         if (count < REQUIRED_CANDLES) {
             return waitDecision(
@@ -289,14 +293,15 @@ object IndependentMarketStrategyRouter {
         ) {
             return waitDecision("تسلسل الشموع أو هندسة OHLC غير صالحين؛ لم يُحدّد محرك.", count, "بيانات بصرية غير صالحة")
         }
-        val state = IndependentMarketRegimeClassifier.classify(closed)
+        val state = selectedState ?: IndependentMarketRegimeClassifier.classify(closed)
         val strategy = state.strategyName ?: when (state.regime) {
             IndependentMarketRegime.TREND -> MovingAverageOnlyStrategy.NAME
             IndependentMarketRegime.RANGE -> BollingerBandsOnlyStrategy.NAME
             else -> null
         }
         val detail = if (strategy != null) {
-            "المحرك المرشح: " + strategy + "؛ التصنيف: " + state.regime.label +
+            (if (selectionLocked) "المحرك المثبت لهذه الدقيقة: " else "المحرك المرشح: ") +
+                strategy + "؛ التصنيف: " + state.regime.label +
                 ". لم يصدر دخول لأن محاذاة الدقيقة لم تكتمل."
         } else {
             "حالة السوق: " + state.regime.label + "؛ لم يُختَر محرك حتى الآن."
@@ -314,11 +319,104 @@ object IndependentMarketStrategyRouter {
         )
     }
 
+    private fun evaluateFixedSelection(
+        state: MarketStrategyState,
+        closed: List<VisualCandle>,
+        formingCandle: VisualCandle?,
+        tuningForSetup: (String) -> BollingerMaAdaptiveLearner.Tuning,
+        diagnosticBase: IndicatorDecision,
+        count: Int
+    ): IndicatorDecision {
+        // The minute latch has already selected one regime and one engine.
+        // Do not re-dispatch to another engine while the current M1 candle forms.
+        return when (state.regime) {
+            IndependentMarketRegime.TREND -> {
+                if (state.strategyName == M1AlligatorStrategy.STRATEGY_NAME) {
+                    val tuning = tuningForSetup(M1AlligatorStrategy.SETUP_KEY)
+                    M1AlligatorStrategy.evaluate(
+                        visibleClosedCandles = closed,
+                        diagnosticBase = diagnosticBase,
+                        learnedWeights = StrategyWeights.DEFAULT,
+                        formingCandle = formingCandle,
+                        minimumScore = tuning.minimumScore.coerceAtLeast(M1AlligatorStrategy.MIN_SCORE)
+                    ).copy(
+                        marketRegime = state.regime.label,
+                        strategyConsensus = "المحرك المثبت لهذه الدقيقة: " +
+                            M1AlligatorStrategy.STRATEGY_NAME + " وحده؛ لا تبديل حتى الدقيقة التالية."
+                    )
+                } else {
+                    val engine = state.strategyName?.let { IndependentStrategyPack50.engineByName(it) }
+                    if (engine != null) {
+                        engine.evaluate(closed, formingCandle, diagnosticBase)
+                            .copy(marketRegime = state.regime.label)
+                    } else {
+                        MovingAverageOnlyStrategy.evaluate(
+                            closed.takeLast(REQUIRED_CANDLES),
+                            formingCandle,
+                            tuningForSetup(MovingAverageOnlyStrategy.SETUP_KEY),
+                            diagnosticBase
+                        ).copy(
+                            marketRegime = state.regime.label,
+                            strategyName = MovingAverageOnlyStrategy.NAME,
+                            strategyConsensus = "المحرك المثبت لهذه الدقيقة: " +
+                                MovingAverageOnlyStrategy.NAME + "؛ لا تبديل حتى الدقيقة التالية."
+                        )
+                    }
+                }
+            }
+            IndependentMarketRegime.RANGE -> {
+                val engine = state.strategyName?.let { IndependentStrategyPack50.engineByName(it) }
+                if (engine != null) {
+                    engine.evaluate(closed, formingCandle, diagnosticBase)
+                        .copy(marketRegime = state.regime.label)
+                } else {
+                    BollingerBandsOnlyStrategy.evaluate(
+                        closed.takeLast(REQUIRED_CANDLES),
+                        formingCandle,
+                        tuningForSetup(BollingerBandsOnlyStrategy.SETUP_KEY),
+                        diagnosticBase
+                    ).copy(
+                        marketRegime = state.regime.label,
+                        strategyName = BollingerBandsOnlyStrategy.NAME,
+                        strategyConsensus = "المحرك المثبت لهذه الدقيقة: " +
+                            BollingerBandsOnlyStrategy.NAME + "؛ لا تبديل حتى الدقيقة التالية."
+                    )
+                }
+            }
+            IndependentMarketRegime.BREAKOUT,
+            IndependentMarketRegime.REVERSAL,
+            IndependentMarketRegime.MOMENTUM -> {
+                val engine = state.strategyName?.let { IndependentStrategyPack50.engineByName(it) }
+                if (engine != null) {
+                    engine.evaluate(closed, formingCandle, diagnosticBase)
+                        .copy(marketRegime = state.regime.label)
+                } else {
+                    waitDecision(
+                        "لم يعد المحرك المثبت لهذه الدقيقة متاحاً في العائلة المصنفة؛ لم يتم التحويل إلى استراتيجية أخرى.",
+                        count,
+                        state.regime.label,
+                        "المحرك ثابت لهذه الدقيقة؛ يعاد الاختيار عند الدقيقة التالية فقط."
+                    )
+                }
+            }
+            IndependentMarketRegime.HIGH_VOLATILITY,
+            IndependentMarketRegime.TRANSITIONAL,
+            IndependentMarketRegime.INSUFFICIENT_DATA -> waitDecision(
+                "حالة السوق المثبتة لا تسمح بدخول آمن حالياً؛ يعاد التصنيف عند الدقيقة التالية.",
+                count,
+                state.regime.label,
+                "لا يوجد تبديل بين المحركات خلال الدقيقة الحالية."
+            )
+        }
+    }
+
     fun evaluate(
         visibleClosedCandles: List<VisualCandle>,
         formingCandle: VisualCandle?,
         tuningForSetup: (String) -> BollingerMaAdaptiveLearner.Tuning,
-        diagnosticBase: IndicatorDecision
+        diagnosticBase: IndicatorDecision,
+        selectedState: MarketStrategyState? = null,
+        fixedSelection: Boolean = false
     ): IndicatorDecision {
         val count = visibleClosedCandles.size
         if (count < REQUIRED_CANDLES) return waitDecision(
@@ -329,7 +427,17 @@ object IndependentMarketStrategyRouter {
         if (closed.any { !IndependentMarketRegimeClassifier.valid(it) } ||
             closed.zipWithNext().any { it.first.x >= it.second.x }
         ) return waitDecision("تم رفض تسلسل الشموع أو هندسة OHLC غير الصالحة؛ لم تُشغّل أي استراتيجية.", count, "بيانات بصرية غير صالحة")
-        val state = IndependentMarketRegimeClassifier.classify(closed, formingCandle)
+        val state = selectedState ?: IndependentMarketRegimeClassifier.classify(closed, formingCandle)
+        if (fixedSelection) {
+            return evaluateFixedSelection(
+                state = state,
+                closed = closed,
+                formingCandle = formingCandle,
+                tuningForSetup = tuningForSetup,
+                diagnosticBase = diagnosticBase,
+                count = count
+            )
+        }
         return when (state.regime) {
             IndependentMarketRegime.TREND -> {
                 if (state.strategyName == M1AlligatorStrategy.STRATEGY_NAME) {
