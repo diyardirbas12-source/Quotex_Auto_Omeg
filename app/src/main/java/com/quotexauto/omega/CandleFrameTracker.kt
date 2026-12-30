@@ -41,6 +41,11 @@ class CandleFrameTracker {
 
     private var nextId = 1L
     private var previous = emptyList<Track>()
+    // Preserve the last fully observed pre-rollover candle sequence until the
+    // chart transition is verified. Per-frame detections may be incomplete on
+    // the first frame after the clock boundary; replacing this baseline with
+    // that transitional frame makes later retries compare the chart to itself.
+    private var pendingRolloverBaseline: List<Track>? = null
     private var lastMinuteIntervalId: Long? = null
 
     @Synchronized
@@ -61,12 +66,19 @@ class CandleFrameTracker {
             minuteIntervalId - lastMinuteIntervalId!!
         } else null
 
+        if (minuteDelta != null && minuteDelta != 0L && minuteDelta != 1L) {
+            // A missed whole interval is not a valid rollover; discard stale proof.
+            pendingRolloverBaseline = null
+        }
+        val rolloverBaseline = if (minuteDelta == 1L) {
+            pendingRolloverBaseline ?: previousVisible
+        } else null
         val verifiedRollover = minuteDelta == 1L &&
-            previousVisible.isNotEmpty() &&
-            verifiedMinuteRollover(previousVisible, candles)
+            !rolloverBaseline.isNullOrEmpty() &&
+            verifiedMinuteRollover(rolloverBaseline, candles)
         val payload = when {
             verifiedRollover ->
-                trackMinuteRollover(candles, previousVisible, minX, span)
+                trackMinuteRollover(candles, rolloverBaseline!!, minX, span)
 
             minuteDelta != null && minuteDelta != 0L && minuteDelta != 1L ->
                 createFreshTracks(candles, minX, span)
@@ -74,10 +86,15 @@ class CandleFrameTracker {
             else -> trackWithinMinute(candles, minX, span)
         }
 
-        // If the visible Quotex clock advanced before the chart rendered its new
-        // candle, keep the old interval as the pending baseline and retry on each
-        // frame in this minute. If another minute passes, the delta becomes > 1
-        // and the tracker rebases instead of accepting a late rollover.
+        // Keep retrying against the same pre-rollover evidence until verified.
+        // Do not replace it with a just-rendered transitional frame.
+        if (minuteIntervalId != null && minuteDelta == 1L && !verifiedRollover) {
+            if (pendingRolloverBaseline == null && previousVisible.isNotEmpty()) {
+                pendingRolloverBaseline = previousVisible.toList()
+            }
+        } else if (verifiedRollover || minuteDelta != 1L) {
+            pendingRolloverBaseline = null
+        }
         if (minuteIntervalId != null && !(minuteDelta == 1L && !verifiedRollover)) {
             lastMinuteIntervalId = minuteIntervalId
         }
@@ -300,6 +317,7 @@ class CandleFrameTracker {
     @Synchronized
     fun reset() {
         previous = emptyList()
+        pendingRolloverBaseline = null
         nextId = 1L
         lastMinuteIntervalId = null
     }
