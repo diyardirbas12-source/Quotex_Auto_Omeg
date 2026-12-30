@@ -318,10 +318,13 @@ private object IndependentStrategyMath {
                 }
 
             IndependentRule.SUPERTREND_CONTINUATION -> {
-                val basis = ema(closes, 10).last()
+                val current = supertrend(bars, 10, 3.0)
+                val previous = supertrend(bars.dropLast(2), 10, 3.0)
                 when {
-                    last.close > basis + currentAtr * 0.35 && slopeUp -> up(79, "Supertrend مبسط: السعر فوق خط الاتجاه المعدل بـ ATR.")
-                    last.close < basis - currentAtr * 0.35 && slopeDown -> down(79, "Supertrend مبسط: السعر تحت خط الاتجاه المعدل بـ ATR.")
+                    current.bullish && previous.bullish && last.close > current.line && slopeUp ->
+                        up(82, "Supertrend(10,3): اتجاه صاعد مستقر والسعر فوق الخط المتتبع.")
+                    !current.bullish && !previous.bullish && last.close < current.line && slopeDown ->
+                        down(82, "Supertrend(10,3): اتجاه هابط مستقر والسعر أسفل الخط المتتبع.")
                     else -> null
                 }
             }
@@ -359,11 +362,13 @@ private object IndependentStrategyMath {
             }
 
             IndependentRule.PARABOLIC_SAR -> {
-                val sarLow = lowestLow(bars, 5)
-                val sarHigh = highestHigh(bars, 5)
+                val sar = parabolicSar(bars, 0.02, 0.20)
+                val priorSar = parabolicSar(bars.dropLast(2), 0.02, 0.20)
                 when {
-                    last.close > sarLow && slopeUp && last.close > fast.last() -> up(77, "Parabolic SAR: بنية دعم متحرك مع اصطفاف صاعد.", sarLow)
-                    last.close < sarHigh && slopeDown && last.close < fast.last() -> down(77, "Parabolic SAR: بنية مقاومة متحركة مع اصطفاف هابط.", sarHigh, sarHigh)
+                    sar.bullish && priorSar.bullish && last.close > sar.value ->
+                        up(80, "Parabolic SAR(0.02,0.20): نقاط SAR أسفل السعر في اتجاه صاعد.", sar.value)
+                    !sar.bullish && !priorSar.bullish && last.close < sar.value ->
+                        down(80, "Parabolic SAR(0.02,0.20): نقاط SAR أعلى السعر في اتجاه هابط.", null, sar.value)
                     else -> null
                 }
             }
@@ -381,11 +386,11 @@ private object IndependentStrategyMath {
             }
 
             IndependentRule.KAMA_TREND -> {
-                val kamaNow = kama(closes, 10)
-                val kamaPrior = kama(closes.dropLast(3), 10)
+                val kamaNow = kamaSeries(closes, 10).last()
+                val kamaPrior = kamaSeries(closes.dropLast(3), 10).last()
                 when {
-                    kamaNow > kamaPrior && last.close > kamaNow && slopeUp -> up(79, "KAMA: معامل التكيف يتبع كفاءة الاتجاه الصاعد.")
-                    kamaNow < kamaPrior && last.close < kamaNow && slopeDown -> down(79, "KAMA: معامل التكيف يتبع كفاءة الاتجاه الهابط.")
+                    kamaNow > kamaPrior && last.close > kamaNow && slopeUp -> up(80, "KAMA(10): خط تكيفي موجب مع السعر فوقه.")
+                    kamaNow < kamaPrior && last.close < kamaNow && slopeDown -> down(80, "KAMA(10): خط تكيفي سالب مع السعر أسفله.")
                     else -> null
                 }
             }
@@ -401,11 +406,15 @@ private object IndependentStrategyMath {
 
             IndependentRule.KELTNER_PULLBACK -> {
                 val mid = ema(closes, 20).last()
+                val upper = mid + currentAtr * 1.5
+                val lower = mid - currentAtr * 1.5
                 when {
-                    slopeUp && last.low <= mid + currentAtr * 0.25 && last.close > mid && last.close > last.open ->
-                        up(80, "Keltner: ارتداد من خط القناة الأوسط في اتجاه صاعد.", mid)
-                    slopeDown && last.high >= mid - currentAtr * 0.25 && last.close < mid && last.close < last.open ->
-                        down(80, "Keltner: ارتداد من خط القناة الأوسط في اتجاه هابط.", mid, mid)
+                    slopeUp && last.low >= lower && last.low <= mid + currentAtr * 0.25 &&
+                        last.close > mid && last.close > last.open ->
+                        up(80, "Keltner(EMA20, ATR20×1.5): تصحيح داخل القناة ثم استرداد خطها الأوسط.", lower)
+                    slopeDown && last.high <= upper && last.high >= mid - currentAtr * 0.25 &&
+                        last.close < mid && last.close < last.open ->
+                        down(80, "Keltner(EMA20, ATR20×1.5): تصحيح داخل القناة ثم رفض خطها الأوسط.", null, upper)
                     else -> null
                 }
             }
@@ -900,6 +909,92 @@ private object IndependentStrategyMath {
         }
     }
 
+    private data class SupertrendState(val line: Double, val bullish: Boolean)
+
+    private fun supertrend(
+        bars: List<VisualCandle>,
+        period: Int,
+        multiplier: Double
+    ): SupertrendState {
+        val atrSeries = MutableList(bars.size) { 0.0 }
+        for (index in bars.indices) {
+            val start = (index - period + 1).coerceAtLeast(1)
+            atrSeries[index] = if (index == 0) bars[index].high - bars[index].low else
+                (start..index).map { i ->
+                    val c = bars[i]
+                    val priorClose = bars[i - 1].close
+                    max(c.high - c.low, max(abs(c.high - priorClose), abs(c.low - priorClose)))
+                }.average()
+        }
+        val finalUpper = MutableList(bars.size) { 0.0 }
+        val finalLower = MutableList(bars.size) { 0.0 }
+        var bullish = true
+        for (index in bars.indices) {
+            val midpoint = (bars[index].high + bars[index].low) / 2.0
+            val basicUpper = midpoint + multiplier * atrSeries[index]
+            val basicLower = midpoint - multiplier * atrSeries[index]
+            if (index == 0) {
+                finalUpper[index] = basicUpper
+                finalLower[index] = basicLower
+            } else {
+                finalUpper[index] = if (basicUpper < finalUpper[index - 1] ||
+                    bars[index - 1].close > finalUpper[index - 1]
+                ) basicUpper else finalUpper[index - 1]
+                finalLower[index] = if (basicLower > finalLower[index - 1] ||
+                    bars[index - 1].close < finalLower[index - 1]
+                ) basicLower else finalLower[index - 1]
+                if (bullish && bars[index].close < finalLower[index]) bullish = false
+                else if (!bullish && bars[index].close > finalUpper[index]) bullish = true
+            }
+        }
+        return SupertrendState(
+            if (bullish) finalLower.last() else finalUpper.last(),
+            bullish
+        )
+    }
+
+    private data class ParabolicSarState(val value: Double, val bullish: Boolean)
+
+    private fun parabolicSar(
+        bars: List<VisualCandle>,
+        step: Double,
+        maximum: Double
+    ): ParabolicSarState {
+        var bullish = bars[1].close >= bars[0].close
+        var sar = if (bullish) min(bars[0].low, bars[1].low) else max(bars[0].high, bars[1].high)
+        var extreme = if (bullish) max(bars[0].high, bars[1].high) else min(bars[0].low, bars[1].low)
+        var acceleration = step
+        for (index in 2 until bars.size) {
+            val priorSar = sar
+            sar += acceleration * (extreme - sar)
+            if (bullish) {
+                sar = min(sar, min(bars[index - 1].low, bars[index - 2].low))
+                if (bars[index].low < sar) {
+                    bullish = false
+                    sar = extreme
+                    extreme = bars[index].low
+                    acceleration = step
+                } else if (bars[index].high > extreme) {
+                    extreme = bars[index].high
+                    acceleration = min(maximum, acceleration + step)
+                }
+            } else {
+                sar = max(sar, max(bars[index - 1].high, bars[index - 2].high))
+                if (bars[index].high > sar) {
+                    bullish = true
+                    sar = extreme
+                    extreme = bars[index].high
+                    acceleration = step
+                } else if (bars[index].low < extreme) {
+                    extreme = bars[index].low
+                    acceleration = min(maximum, acceleration + step)
+                }
+            }
+            if (!sar.isFinite()) sar = priorSar
+        }
+        return ParabolicSarState(sar, bullish)
+    }
+
     private data class BandSet(val middle: Double, val upper: Double, val lower: Double)
 
     private fun bands(bars: List<VisualCandle>, period: Int): BandSet {
@@ -1008,27 +1103,29 @@ private object IndependentStrategyMath {
     }
 
     private fun directionalMovement(bars: List<VisualCandle>, period: Int): Triple<Double, Double, Double> {
-        val start = (bars.lastIndex - period + 1).coerceAtLeast(1)
-        var plus = 0.0
-        var minus = 0.0
-        var tr = 0.0
-        val dxValues = ArrayList<Double>()
-        for (index in start..bars.lastIndex) {
-            val current = bars[index]
-            val previous = bars[index - 1]
-            val upMove = current.high - previous.high
-            val downMove = previous.low - current.low
-            val p = if (upMove > downMove && upMove > 0.0) upMove else 0.0
-            val m = if (downMove > upMove && downMove > 0.0) downMove else 0.0
-            val trueRange = max(current.high - current.low, max(abs(current.high - previous.close), abs(current.low - previous.close)))
-            plus += p
-            minus += m
-            tr += trueRange
+        fun window(end: Int): Triple<Double, Double, Double> {
+            val start = (end - period + 1).coerceAtLeast(1)
+            var plus = 0.0
+            var minus = 0.0
+            var tr = 0.0
+            for (index in start..end) {
+                val current = bars[index]
+                val previous = bars[index - 1]
+                val upMove = current.high - previous.high
+                val downMove = previous.low - current.low
+                if (upMove > downMove && upMove > 0.0) plus += upMove
+                if (downMove > upMove && downMove > 0.0) minus += downMove
+                tr += max(current.high - current.low, max(abs(current.high - previous.close), abs(current.low - previous.close)))
+            }
+            val plusDi = 100.0 * plus / tr.coerceAtLeast(1e-8)
+            val minusDi = 100.0 * minus / tr.coerceAtLeast(1e-8)
+            val dx = 100.0 * abs(plusDi - minusDi) / (plusDi + minusDi).coerceAtLeast(1e-8)
+            return Triple(plusDi, minusDi, dx)
         }
-        val plusDi = 100.0 * plus / tr.coerceAtLeast(1e-8)
-        val minusDi = 100.0 * minus / tr.coerceAtLeast(1e-8)
-        dxValues.add(100.0 * abs(plusDi - minusDi) / (plusDi + minusDi).coerceAtLeast(1e-8))
-        return Triple(plusDi, minusDi, dxValues.average())
+        val current = window(bars.lastIndex)
+        val adxStart = (bars.lastIndex - period + 1).coerceAtLeast(period)
+        val adx = (adxStart..bars.lastIndex).map { window(it).third }.average()
+        return Triple(current.first, current.second, adx)
     }
 
     private fun wma(values: List<Double>, period: Int): Double {
@@ -1048,16 +1145,26 @@ private object IndependentStrategyMath {
         return wma(series, root)
     }
 
-    private fun kama(values: List<Double>, period: Int): Double {
-        if (values.size <= period) return values.last()
-        val change = abs(values.last() - values[values.size - period - 1])
-        val volatility = (values.size - period until values.size).sumOf { abs(values[it] - values[it - 1]) }
-        val efficiency = change / volatility.coerceAtLeast(1e-8)
+    private fun kamaSeries(values: List<Double>, period: Int): List<Double> {
+        if (values.isEmpty()) return emptyList()
+        val result = MutableList(values.size) { values.first() }
+        if (values.size <= period) {
+            values.forEachIndexed { index, value -> result[index] = value }
+            return result
+        }
         val fast = 2.0 / 3.0
         val slow = 2.0 / 31.0
-        val smoothing = (efficiency * (fast - slow) + slow).let { it * it }
-        var result = values.first()
-        for (value in values.drop(1)) result += smoothing * (value - result)
+        var current = values[period - 1]
+        for (index in period until values.size) {
+            val change = abs(values[index] - values[index - period])
+            val volatility = (index - period + 1..index)
+                .sumOf { abs(values[it] - values[it - 1]) }
+            val efficiency = change / volatility.coerceAtLeast(1e-8)
+            val smoothing = (efficiency * (fast - slow) + slow).let { it * it }
+            current += smoothing * (values[index] - current)
+            result[index] = current
+        }
+        for (index in 1 until period) result[index] = values[index]
         return result
     }
 
