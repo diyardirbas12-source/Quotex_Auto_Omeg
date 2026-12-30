@@ -137,6 +137,30 @@ class CandleFrameTrackerTest {
         assertTrue(completed.candles.last().trackId != oldFormingId)
     }
 
+    @Test
+    fun keepsPreRolloverBaselineWhenFirstPostBoundaryFrameIsTransient() {
+        val tracker = CandleFrameTracker()
+        val before = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 60L).candles
+        val oldFormingId = before.last().trackId
+
+        // First post-boundary screenshot is a transitional/partial render.
+        val transient = frame(firstIndex = 1, mutateCandle56 = true).mapIndexed { index, candle ->
+            if (index >= 51) candle.copy(
+                high = candle.high + 0.75,
+                low = candle.low - 0.75
+            ) else candle
+        }
+        val firstAttempt = tracker.update(transient, 61L)
+        assertFalse(firstAttempt.verifiedRollover)
+
+        // A later frame in the same minute shows the completed chart. The
+        // tracker must still compare against the pre-boundary baseline.
+        val completed = tracker.update(frame(firstIndex = 1, mutateCandle56 = true), 61L)
+        assertTrue(completed.verifiedRollover)
+        assertEquals(oldFormingId, completed.candles[completed.candles.lastIndex - 1].trackId)
+        assertTrue(completed.candles.last().trackId != oldFormingId)
+    }
+
     private fun repeatedCandles(firstIndex: Int): List<VisualCandle> =
         (firstIndex until firstIndex + 57).map { absoluteIndex ->
             VisualCandle(
