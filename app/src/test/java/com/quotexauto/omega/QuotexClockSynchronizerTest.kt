@@ -46,4 +46,14 @@ class QuotexClockSynchronizerTest {
         sync.observe("22:36:55 UTC", base + 5_000L)
         assertEquals(null, sync.now(base + 21_000L))
     }
+    @Test
+    fun selectsStablePlatformClockWhenAnExpiryTimerIsAlsoVisible() {
+        val sync = QuotexClockSynchronizer()
+        val base = LocalDateTime.of(2026, 12, 28, 22, 36, 50)
+            .toInstant(ZoneOffset.UTC).toEpochMilli()
+        assertFalse(sync.observe("22:36:50 00:01:00", base))
+        assertTrue(sync.observe("22:36:55 00:00:55", base + 5_000L))
+        assertEquals(base + 5_000L, sync.now(base + 5_000L))
+    }
+
 }
