@@ -122,26 +122,41 @@ class SignalConsensusGateTest {
 
 
     @Test
-    fun allowsStrategySelectionToChangeWhenDirectionRemainsStable() {
+    fun neverCombinesSameDirectionVotesFromDifferentStrategies() {
         val gate = SignalConsensusGate(windowSize = 5, requiredMatches = 3, minimumScore = 70)
-        fun vote(name: String) = decision("UP", 84).copy(strategyName = name)
+        fun vote(name: String) = decision("UP", 84, name)
 
         assertNull(gate.observe(vote("Alligator")))
         assertNull(gate.observe(vote("Donchian")))
+        assertNull(gate.observe(vote("CHoCH")))
+        assertNull(gate.bestAvailable(minimumMatches = 3))
+    }
+
+    @Test
+    fun confirmsOnlyAfterTheSameStrategyRepeatsItsDirection() {
+        val gate = SignalConsensusGate(windowSize = 5, requiredMatches = 3, minimumScore = 70)
+        fun vote(name: String) = decision("UP", 84, name)
+
+        assertNull(gate.observe(vote("Alligator")))
+        assertNull(gate.observe(vote("Donchian")))
+        assertNull(gate.observe(vote("CHoCH")))
+        assertNull(gate.observe(vote("CHoCH")))
         val confirmed = gate.observe(vote("CHoCH"))
+
         assertNotNull(confirmed)
         assertEquals("UP", confirmed?.signal)
         assertEquals("CHoCH", confirmed?.strategyName)
-        assertTrue(confirmed!!.reason.contains("يتكيف مع حالة السوق"))
+        assertTrue(confirmed!!.reason.contains("تثبيت المحرك نفسه"))
     }
 
-    private fun decision(signal: String, score: Int) = IndicatorDecision(
+    private fun decision(signal: String, score: Int, strategy: String = "Test Strategy") = IndicatorDecision(
         signal = signal,
         rsi = 60.0,
         emaTrend = "UP",
         macdTrend = "UP",
         reason = "test",
         closedCandles = 30,
-        strengthScore = score
+        strengthScore = score,
+        strategyName = strategy
     )
 }
