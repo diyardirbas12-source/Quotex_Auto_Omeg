@@ -18,14 +18,14 @@ import kotlin.math.roundToInt
  * range. They are not broker-supplied prices or a guarantee of execution/results.
  */
 object M1AlligatorStrategy {
-    const val REQUIRED_CANDLES = 50
-    const val MIN_SCORE = 70
+    const val REQUIRED_CANDLES = 40
+    const val MIN_SCORE = 55
     const val STRATEGY_NAME = "Alligator Trend Continuation"
     const val SETUP_KEY = "ALLIGATOR · Mature Trend Continuation"
 
     private const val RSI_PERIOD = 14
     private const val ATR_PERIOD = 14
-    private const val MAX_EXTENSION_ATR = 2.20
+    private const val MAX_EXTENSION_ATR = 2.80
 
     fun waitDecision(reason: String, candleCount: Int = 0): IndicatorDecision =
         IndicatorDecision(
@@ -40,7 +40,7 @@ object M1AlligatorStrategy {
             instantTrend = "بانتظار اكتمال شروط M1",
             overallTrend = "بانتظار Alligator M1",
             strategyName = STRATEGY_NAME,
-            strategyConsensus = "محرك واحد فقط؛ يتطلب 50 شمعة M1 مغلقة"
+            strategyConsensus = "محرك واحد فقط؛ يتطلب 40 شمعة M1 مغلقة"
         )
 
     fun evaluate(
@@ -53,8 +53,7 @@ object M1AlligatorStrategy {
         val count = visibleClosedCandles.size
         if (count < REQUIRED_CANDLES) {
             return waitDecision(
-                "البيانات المرئية غير كافية: $count/$REQUIRED_CANDLES شمعة M1 مغلقة. " +
-                    "وسّع الرسم لإظهار 50 شمعة دقيقة على الأقل؛ لا حاجة لانتظار أربع ساعات إذا كانت الشموع التاريخية ظاهرة.",
+                "البيانات المرئية غير كافية: $count/$REQUIRED_CANDLES شمعة M1 مغلقة.",
                 count
             )
         }
@@ -137,9 +136,9 @@ object M1AlligatorStrategy {
         val aoNow = ao[last]
         val aoTwoBarsAgo = ao[last - 2]
         val aoConfirmed = if (direction == "UP") {
-            aoNow > 0.0 && aoNow >= aoTwoBarsAgo * 0.75
+            aoNow > 0.0
         } else {
-            aoNow < 0.0 && aoNow <= aoTwoBarsAgo * 0.75
+            aoNow < 0.0
         }
         if (!aoConfirmed) {
             return scan(
@@ -150,7 +149,7 @@ object M1AlligatorStrategy {
         }
 
         val rsi = calculateRsi(closes, RSI_PERIOD)
-        val rsiConfirmed = if (direction == "UP") rsi in 50.0..80.0 else rsi in 20.0..50.0
+        val rsiConfirmed = if (direction == "UP") rsi in 46.0..84.0 else rsi in 16.0..54.0
         if (!rsiConfirmed) {
             return scan(
                 diagnosticBase, count,
@@ -159,7 +158,7 @@ object M1AlligatorStrategy {
             )
         }
 
-        if (volatilityRatio !in 0.45..2.10) {
+        if (volatilityRatio !in 0.30..2.60) {
             return scan(
                 diagnosticBase, count,
                 "مرشح ATR استبعد السوق: التذبذب منخفض جداً أو مرتفع مقارنة بمتوسط آخر 50 شمعة.",
@@ -169,15 +168,15 @@ object M1AlligatorStrategy {
 
         // Require an actual pullback toward the Alligator lips/teeth before the
         // latest closed candle breaks the preceding two-candle structure.
-        val pullbackRange = (last - 6 until last)
+        val pullbackRange = (last - 8 until last)
         val pullbackConfirmed = pullbackRange.any { index ->
             val midLine = (lips[index] + teeth[index]) / 2.0
             if (direction == "UP") {
-                candles[index].low <= midLine + atr * 0.45 &&
-                    candles[index].low >= jaw[index] - atr * 0.85
+                candles[index].low <= midLine + atr * 0.65 &&
+                    candles[index].low >= jaw[index] - atr * 1.10
             } else {
-                candles[index].high >= midLine - atr * 0.45 &&
-                    candles[index].high <= jaw[index] + atr * 0.85
+                candles[index].high >= midLine - atr * 0.65 &&
+                    candles[index].high <= jaw[index] + atr * 1.10
             }
         }
         if (!pullbackConfirmed) {
@@ -191,9 +190,9 @@ object M1AlligatorStrategy {
         val previousHigh = (last - 2 until last).maxOf { candles[it].high }
         val previousLow = (last - 2 until last).minOf { candles[it].low }
         val breakoutConfirmed = if (direction == "UP") {
-            current.close > previousHigh && current.close > lips[last]
+            current.close >= previousHigh - atr * 0.08 && current.close > lips[last]
         } else {
-            current.close < previousLow && current.close < lips[last]
+            current.close <= previousLow + atr * 0.08 && current.close < lips[last]
         }
         if (!breakoutConfirmed) {
             return scan(
@@ -207,9 +206,9 @@ object M1AlligatorStrategy {
         val bodyRatio = abs(current.close - current.open) / range
         val closePosition = ((current.close - current.low) / range).coerceIn(0.0, 1.0)
         val candleConfirmed = if (direction == "UP") {
-            current.close > current.open && bodyRatio >= 0.25 && closePosition >= 0.56
+            current.close > current.open && bodyRatio >= 0.08 && closePosition >= 0.50
         } else {
-            current.close < current.open && bodyRatio >= 0.25 && closePosition <= 0.44
+            current.close < current.open && bodyRatio >= 0.08 && closePosition <= 0.50
         }
         if (!candleConfirmed) {
             return scan(
