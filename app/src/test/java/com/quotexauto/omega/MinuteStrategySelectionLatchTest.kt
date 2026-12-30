@@ -1,0 +1,77 @@
+package com.quotexauto.omega
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+class MinuteStrategySelectionLatchTest {
+    @Test
+    fun locksOneStableStrategyForTheWholeM1Interval() {
+        val latch = MinuteStrategySelectionLatch(requiredStableReads = 3)
+        val trend = trendBars()
+        val range = rangeBars()
+
+        val first = latch.observe(100L, trend)
+        val second = latch.observe(100L, trend)
+        val third = latch.observe(100L, trend)
+
+        assertNotNull(first)
+        assertNotNull(second)
+        assertNotNull(third)
+        assertTrue(!first!!.locked)
+        assertTrue(!second!!.locked)
+        assertTrue(third!!.locked)
+        assertEquals(IndependentMarketRegime.TREND, third.state.regime)
+
+        // Even if a later visual frame temporarily classifies as RANGE, the
+        // engine selected for this minute cannot switch.
+        val duringSameMinute = latch.observe(100L, range)
+        assertEquals(IndependentMarketRegime.TREND, duringSameMinute!!.state.regime)
+        assertEquals(third.state.strategyName, duringSameMinute.state.strategyName)
+        assertTrue(duringSameMinute.locked)
+    }
+
+    @Test
+    fun allowsASelectionChangeOnlyAtTheNextM1Interval() {
+        val latch = MinuteStrategySelectionLatch(requiredStableReads = 2)
+        val trend = trendBars()
+        val range = rangeBars()
+
+        latch.observe(200L, trend)
+        val lockedTrend = latch.observe(200L, trend)!!
+        assertTrue(lockedTrend.locked)
+        assertEquals(IndependentMarketRegime.TREND, lockedTrend.state.regime)
+
+        latch.observe(201L, range)
+        val lockedRange = latch.observe(201L, range)!!
+        assertTrue(lockedRange.locked)
+        assertEquals(IndependentMarketRegime.RANGE, lockedRange.state.regime)
+    }
+
+    @Test
+    fun incompleteHistoryCannotLockASelection() {
+        val latch = MinuteStrategySelectionLatch(requiredStableReads = 2)
+        val short = trendBars().take(20)
+        val selection = latch.observe(300L, short)
+        assertTrue(selection == null || !selection.locked)
+    }
+
+    private fun trendBars(): List<VisualCandle> = (0 until 60).map { i ->
+        val close = 100.0 + i * 0.10
+        val open = close - 0.04
+        VisualCandle(i * 20, open, close + 0.08, open - 0.08, close, true)
+    }
+
+    private fun rangeBars(): List<VisualCandle> = (0 until 60).map { i ->
+        val close = 100.0 + sin(i * 0.8) * 0.04
+        val open = 100.0 + sin((i - 1) * 0.8) * 0.04
+        VisualCandle(
+            i * 20, open, max(open, close) + 0.07, min(open, close) - 0.07,
+            close, close >= open
+        )
+    }
+}
