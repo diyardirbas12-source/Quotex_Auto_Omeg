@@ -66,16 +66,33 @@ class IndependentMarketStrategyRouterTest {
     }
 
     @Test
+    fun keepsOneEngineSelectedBeforeTheFormingCandleConfirmsIt() {
+        val bars = rangeBars()
+        val last = bars.last()
+        val forming = VisualCandle(
+            last.x + 20, last.close, last.close + 0.05,
+            last.close - 0.05, last.close, true
+        )
+        val state = IndependentMarketRegimeClassifier.classify(bars, forming)
+        assertEquals(IndependentMarketRegime.RANGE, state.regime)
+        assertTrue(state.strategyName != null)
+
+        val decision = route(bars, forming)
+        assertEquals(state.strategyName, decision.strategyName)
+        assertEquals("SCAN", decision.signal)
+    }
+
+    @Test
     fun shortHistoryCannotSelectAnEngine() {
         val state = IndependentMarketRegimeClassifier.classify(trendBars().take(15))
         assertEquals(IndependentMarketRegime.INSUFFICIENT_DATA, state.regime)
         assertNull(state.strategyName)
     }
 
-    private fun route(bars: List<VisualCandle>) =
+    private fun route(bars: List<VisualCandle>, forming: VisualCandle? = null) =
         IndependentMarketStrategyRouter.evaluate(
             visibleClosedCandles = bars,
-            formingCandle = null,
+            formingCandle = forming,
             tuningForSetup = { BollingerMaAdaptiveLearner.Tuning(72, 0.22, 0.36, 1.8, 0, null) },
             diagnosticBase = IndicatorDecision(
                 signal = "SCAN", rsi = null, emaTrend = "غير محسوم",
