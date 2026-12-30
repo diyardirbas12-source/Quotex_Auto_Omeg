@@ -77,6 +77,41 @@ class IndependentStrategyPack50Test {
     }
 
     @Test
+    fun supertrendAcceptsModestDirectionalTriggerWithoutPriorCloseBreak() {
+        val engine = IndependentStrategyPack50.engineByName("Supertrend ATR Continuation")
+            ?: error("Supertrend engine is missing")
+        val base = IndicatorDecision(
+            signal = "SCAN", rsi = null, emaTrend = "غير محسوم",
+            macdTrend = "غير مستخدم", reason = "", closedCandles = 60
+        )
+        val rising = (0 until 60).map { i ->
+            val close = 100.0 + i * 0.10
+            val open = close - 0.02
+            VisualCandle(i * 20, open, close + 0.06, open - 0.06, close, true)
+        }
+        val last = rising.last()
+        val modestUp = VisualCandle(
+            1200, last.close, last.close + 0.20,
+            last.close - 0.20, last.close + 0.03, true
+        )
+        val up = engine.evaluate(rising, modestUp, base)
+        assertEquals("UP", up.signal)
+
+        val falling = (0 until 60).map { i ->
+            val close = 100.0 - i * 0.10
+            val open = close + 0.02
+            VisualCandle(i * 20, open, open + 0.06, close - 0.06, close, false)
+        }
+        val downLast = falling.last()
+        val modestDown = VisualCandle(
+            1200, downLast.close, downLast.close + 0.20,
+            downLast.close - 0.20, downLast.close - 0.03, false
+        )
+        val down = engine.evaluate(falling, modestDown, base)
+        assertEquals("DOWN", down.signal)
+    }
+
+    @Test
     fun dispatchReturnsAtMostOneEngineForTheRequestedFamily() {
         val bars = (0 until 60).map { i ->
             val close = 100.0 + i * 0.08
