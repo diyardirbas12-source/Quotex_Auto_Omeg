@@ -1,4 +1,4 @@
-# Q-LENS 23.0.0 — 53 Independent Quotex Strategies
+# Q-LENS 23.1.0 — 53 Independent Quotex Strategies
 
 This is an independently installable Android build for visual analysis of the visible Quotex chart. Its Android application ID is `com.quotexauto.visionalligator23`, which is distinct from Q-LENS 22.0.0 (`com.quotexauto.visionalligator`), Q-LENS 21.0.0 (`com.quotexauto.vision`) and the legacy Omega app (`com.quotexauto.omega`). It can therefore be installed alongside those builds.
 
@@ -8,7 +8,7 @@ Q-LENS has **53 independent strategy engines**: the three existing engines (Alli
 
 ### Existing engines retained
 
-- Alligator trend continuation: SMMA(13/8/5), Awesome Oscillator, RSI, pullback and structure confirmation.
+- Alligator trend continuation: SMMA(13/8/5), Awesome Oscillator, RSI, pullback and structure confirmation; its signal score floor is 74/100 and live candle body/close-position confirmation is moderately relaxed.
 - EMA20/EMA40 trend pullback and continuation.
 - Bollinger Bands range rejection and return.
 
@@ -43,7 +43,7 @@ The router checks completed-candle setups in the selected family and keeps one e
 - Minimum router history: **55 closed M1 candles**.
 - Ichimoku requires up to 52 bars; Alligator calculates from its own 50-bar window.
 - Up to 80 visible closed bars are retained for rules that need a wider context.
-- A forming M1 candle is used only as the live confirmation candle; an incomplete confirmation results in SCAN. The confirmation tolerance was eased slightly (body ratio 0.18, directional close 0.54, live range 0.10–2.60 ATR; engine score floor 72/100).
+- A forming M1 candle is used only as the live confirmation candle; an incomplete confirmation results in SCAN. The confirmation tolerance was eased slightly (body ratio 0.18, directional close 0.54, live range 0.10–2.60 ATR; engine score floor 72/100). Alligator's score floor is now 74/100; its live candle body threshold is 0.25 and directional close threshold is 0.56/0.44.
 - **Signal publication:** the candidate window opens 11 seconds before the next M1 boundary. The UP/DOWN signal is locked and shown only inside the final 5.0-to-4.5-second window before that boundary, using the synchronized visible Quotex UTC clock. The displayed entry time is the exact next M1 boundary.
 - **No late signal:** if the five-second lock window is missed, the app skips that minute instead of publishing a delayed direction.
 - **Same-engine confirmation:** at least 2 of 3 reads must repeat the same strategy name and the same direction. Two different engines cannot combine their votes, even if both point UP or both point DOWN.
@@ -61,7 +61,7 @@ This is **screen-based integration**, not a direct broker API connection. The ap
 ## Device and build profile
 
 - Package: `com.quotexauto.visionalligator23`
-- Version: **23.0.0**, versionCode **53**
+- Version: **23.1.0**, versionCode **54**
 - ARM64 only, intended for the Infinix X6728 target.
 - Capture target about 300 ms, subject to Android/device load. Pair/timeframe OCR rechecks are attempted every 3 seconds rather than every 5 seconds; two matching reads are still required.
 - Image dimension cap 1024×2048; ImageReader queue of three buffers.
