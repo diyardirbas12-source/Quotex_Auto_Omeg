@@ -166,3 +166,8 @@ object ChartRegionDetector {
         return ChartVerticalRegion(best.first, best.second, confidence)
     }
 }
+
+
+/** True only when a neighbouring pixel belongs to the same directional candle component. */
+internal fun belongsToSameCandleComponent(seedKind: Int, neighbourKind: Int): Boolean =
+    seedKind != 0 && seedKind == neighbourKind
