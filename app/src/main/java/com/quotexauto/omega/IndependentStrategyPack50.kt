@@ -235,7 +235,7 @@ private object IndependentStrategyMath {
         }
         val atr = atr(bars, 14)
         val triggerRange = (forming.high - forming.low) / atr.coerceAtLeast(1e-8)
-        if (!confirming || body < 0.24 || triggerRange !in 0.10..2.60) {
+        if (!confirming || body < 0.18 || triggerRange !in 0.10..2.60) {
             return wait(engine, bars.size, base, "إعداد " + engine.name + " موجود، لكن شمعة التأكيد أو حدود ATR لا تسمح بإشارة.")
         }
         val score = (candidate.score + body.coerceIn(0.0, 0.9) * 8.0 +
