@@ -101,9 +101,9 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 22.0.0  |  MA + BOLLINGER + ALLIGATOR", color = accent, fontSize = 23.sp)
-                        Text("M1 ENTRY • BB(20,2σ) • EMA20/EMA40 • ALLIGATOR(13/8/5) • 40–50 CLOSED CANDLES", color = Color.LightGray, fontSize = 10.sp)
-                        Text("ثلاثة محركات مستقلة: EMA20/40 للاتجاه الأولي، Alligator للاتجاه الناضج، وBollinger للنطاق. يختار مصنّف السوق محركاً واحداً فقط تلقائياً.", color = Color.LightGray, fontSize = 10.sp)
+                        Text("Q-LENS 23.0.0  |  53 INDEPENDENT M1 ENGINES", color = accent, fontSize = 23.sp)
+                        Text("M1 ENTRY • 5 MARKET FAMILIES • 55+ CLOSED CANDLES • SIGNAL T-5s", color = Color.LightGray, fontSize = 10.sp)
+                        Text("53 محركاً مستقلاً: Alligator وEMA20/40 وBollinger، إضافة إلى 50 محركاً جديداً. مصنّف السوق يحدد الحالة ثم يختار محركاً واحداً فقط؛ لا يجمع إشارات الاستراتيجيات.", color = Color.LightGray, fontSize = 10.sp)
                         Text("يتبع الأصل المفتوح حالياً على مخطط Quotex؛ غيّر الأصل من المنصة لتطبيق الاستراتيجية نفسها عليه.", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
                                     Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 26.sp)
                                 }
                                 Text("الميل المرجح: " + snapshot.directionBias, color = Color.White, fontSize = 15.sp)
-                                Text("الاستراتيجية المختارة — الإشارة المقفلة: " + snapshot.strategyName, color = accent, fontSize = 13.sp)
+                                Text("المحرك المستقل المختار: " + snapshot.strategyName, color = accent, fontSize = 13.sp)
                                 Text("درجة التوافق الفنية لا تمثل احتمال الربح ولا تضمن النتيجة.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                                 Text(
                                     "الشموع: " + snapshot.detectedCandles +
@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
                                     fontSize = 12.sp
                                 )
                                 Text("حالة السوق: " + snapshot.marketRegime + " | عرض BB/ATR: " + snapshot.volatilityRatio, color = Color.White, fontSize = 12.sp)
-                                Text("الاتجاه الناضج: Alligator SMMA(13/8/5) مع AO وRSI وتصحيح ثم اختراق. الاتجاه الأقل نضجاً: EMA20/EMA40 مع تصحيح واستئناف. السوق العرضي: رفض وإعادة دخول Bollinger. لا تعمل المحركات الثلاثة معاً.", color = Color.White, fontSize = 11.sp)
+                                Text("التوجيه التلقائي: اتجاه ناضج → Alligator أو محرك اتجاه مستقل؛ اتجاه عادي → محرك Trend واحد؛ نطاق → محرك Range واحد؛ اختراق أو انعكاس أو زخم → محرك الفئة المناسبة وحده. السوق الانتقالي أو شديد التذبذب لا يحصل على إشارة مفروضة.", color = Color.White, fontSize = 11.sp)
                                 Text("محرك القرار: " + snapshot.strategyConsensus, color = Color.LightGray, fontSize = 10.sp)
                                 Text(snapshot.reason, color = Color.White, fontSize = 12.sp)
                                 Text(snapshot.status, color = Color(0xFFB8C6D8), fontSize = 11.sp)
@@ -150,12 +150,14 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("THREE INDEPENDENT STRATEGIES", color = accent, fontSize = 11.sp)
-                                Text("1. Trend continuation — EMA20/EMA40", color = Color.White, fontSize = 14.sp)
-                                Text("يعمل عند وضوح اتجاه المتوسطين. ينتظر التصحيح إلى EMA20 ثم شمعة M1 تستأنف الاتجاه، مع منع الدخول بعد امتداد سعري مفرط.", color = Color.LightGray, fontSize = 11.sp)
-                                Text("2. Mature trend — Alligator SMMA(13/8/5)", color = Color.White, fontSize = 14.sp)
-                                Text("يعمل فقط في الاتجاه الناضج إذا توفرت 50 شمعة M1: ترتيب خطوط التمساح، تأكيد AO وRSI، ارتداد منظم ثم اختراق وإغلاق مؤكّد.", color = Color.LightGray, fontSize = 11.sp)
-                                Text("3. Range reversal — Bollinger(20,2σ): يعمل فقط في النطاق المستقر بعد رفض الحد الخارجي والعودة داخله. إذا كان السوق انتقالياً أو شديد التذبذب فلن يُفرض أي محرك. درجة الجودة ليست احتمال ربح.", color = Color(0xFFFFC56B), fontSize = 10.sp)
+                                Text("50 NEW STANDALONE STRATEGIES — 10 PER MARKET FAMILY", color = accent, fontSize = 11.sp)
+                                Text("المحركات الأساسية المحتفظ بها: Alligator Trend Continuation • EMA20/40 Pullback • Bollinger Bands Range Reversal.", color = Color.White, fontSize = 11.sp)
+                                Text("1) TREND ×10: Donchian • Supertrend • Ichimoku • ADX/DMI • MACD Zero-Line • Parabolic SAR • HMA • KAMA • Linear Regression • Keltner Pullback.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("2) RANGE ×10: RSI(2) • Stochastic • Williams %R • CCI • Z-Score • ATR Envelope • Pivot Rejection • Donchian Midline • Bollinger %B • Wick Rejection.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("3) BREAKOUT ×10: NR7 • Bollinger Squeeze • Keltner Squeeze • Inside Bar • Triangle • Compression • Donchian 20 • ATR Expansion • Swing Break • Retest.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("4) REVERSAL ×10: RSI Divergence • MACD Divergence • Stochastic Divergence • CCI Divergence • Failed Breakout • Liquidity Sweep • Engulfing • Morning/Evening Star • Tweezer • Pin Bar.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("5) MOMENTUM ×10: ROC • MACD Histogram • Three-Candle Sequence • Heikin-Ashi Flip • Marubozu • Soldiers/Crows • Momentum Pullback • RSI Break • Fractal • Body Expansion.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("التوجيه لا يدمج النتائج: محرك واحد لكل تحليل، مع تأكيد قراءتين من المحرك نفسه. عند غياب إعداد مؤهل أو فقدان مزامنة الساعة لا يصدر دخولاً.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                             }
                         }
 
