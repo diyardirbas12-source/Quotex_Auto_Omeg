@@ -93,11 +93,7 @@ class ScreenAnalyzerService : Service() {
     private var overlayParams: WindowManager.LayoutParams? = null
 
     private val signalTimingGate = CandleCloseSignalGate()
-    private val consensusGate = SignalConsensusGate(
-        windowSize = 3,
-        requiredMatches = 1,
-        minimumScore = IndependentMarketStrategyRouter.MIN_FINAL_SCORE
-    )
+    private val priceActionGate = PriceActionConfirmationGate()
     private val minuteClock = MonotonicMinuteClock()
     private val quotexClock = QuotexClockSynchronizer()
     private val chartMinuteAlignmentGuard = ChartMinuteAlignmentGuard()
@@ -534,64 +530,69 @@ class ScreenAnalyzerService : Service() {
                         diagnostics.acceptedCandles >= 4 &&
                         diagnostics.detectionQuality >= 0.55 &&
                         diagnostics.geometryQuality >= 0.55
-                // Frame readiness is independent from whether this exact frame
-                // carries a directional candidate. A valid UP/DOWN seen in any one
-                // of the last three reads may be finalized, provided clock, candle
-                // alignment, history and image quality remain valid at finalization.
                 val frameReady =
                     quotexClockReady &&
                         chartMinuteAligned &&
                         historyReady &&
                         visualReady
+                val formingCandleForConfirmation = visionResult.allCandles.lastOrNull()
+                val priceActionEvaluation = if (hasDirection) {
+                    priceActionGate.evaluate(liveCandidate, formingCandleForConfirmation)
+                } else null
+                val scoreReady =
+                    liveCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE
                 val candidateQualified =
                     frameReady &&
                         hasDirection &&
-                        liveCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE
+                        scoreReady &&
+                        priceActionEvaluation?.confirmed == true
 
                 if (inSignalWindow && !minuteLatch.isLockedFor(nextIntervalId)) {
-                    val consensusInput = if (candidateQualified) liveCandidate else liveCandidate.copy(
-                        signal = "SCAN",
-                        strengthScore = 0,
-                        reason = when {
-                            activeTimeframe != "M1" -> "اختر إطار M1؛ استراتيجية الاستراتيجية المختارة تعمل على شموع الدقيقة مباشرة."
-                            !quotexClockReady -> "بانتظار قراءتين ثابتتين لساعة الشاشة."
-                            !chartMinuteAligned -> "هوية أحدث شمعة مغلقة والشمعة الجارية لم تثبت في قراءتين بصريتين متتاليتين بعد."
-                            !historyReady -> "يلزم ظهور " + IndependentMarketStrategyRouter.REQUIRED_CANDLES + " شمعة M1 مغلقة وقراءة شمعة جارية؛ وسّع الرسم للخلف إن لزم."
-                            !visualReady -> "جودة قراءة الشموع غير كافية؛ أعد ضبط الرسم."
-                            else -> "لم تكتمل شروط الاستراتيجية المختارة بعد."
-                        }
-                    )
-                    lastQualificationReason = consensusInput.reason
-                    val confirmedCandidate = consensusGate.observe(consensusInput)
+                    lastQualificationReason = when {
+                        activeTimeframe != "M1" ->
+                            "اختر إطار M1؛ تأكيد حركة السعر يعمل على شموع الدقيقة."
+                        !quotexClockReady ->
+                            "بانتظار قراءتين ثابتتين لساعة الشاشة."
+                        !chartMinuteAligned ->
+                            "هوية الشمعة المغلقة والشمعة الجارية لم تثبتا بصرياً بعد."
+                        !historyReady ->
+                            "يلزم ظهور " + IndependentMarketStrategyRouter.REQUIRED_CANDLES +
+                                " شمعة M1 مغلقة وقراءة شمعة جارية."
+                        !visualReady ->
+                            "جودة قراءة الشموع غير كافية؛ أعد ضبط الرسم."
+                        !hasDirection ->
+                            "لم ينتج المحرك المستقل المختار اتجاه UP/DOWN بعد."
+                        !scoreReady ->
+                            "قوة المرشح أقل من الحد الثابت " +
+                                IndependentMarketStrategyRouter.MIN_FINAL_SCORE + "/100."
+                        priceActionEvaluation == null ->
+                            "لا تتوفر شمعة جارية لتأكيد حركة السعر."
+                        else -> priceActionEvaluation.reason
+                    }
 
                     if (signalTimingGate.isFinalizationTime(now)) {
-                        val finalCandidate = confirmedCandidate?.takeIf {
-                            frameReady
+                        val finalCandidate = priceActionEvaluation?.decision?.takeIf {
+                            candidateQualified && frameReady
                         }
                         if (finalCandidate != null &&
                             finalCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
-                                    " الإشارة تثبت قبل موعد الدخول بين 3 و8 ثوانٍ بتوقيت الشاشة المقروء بصرياً."
+                                    " ثُبتت الإشارة قبل موعد الدخول بين 3 و8 ثوانٍ بعد تحقق تأكيد الشمعة الجارية."
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
                                 publishSignalNow = true
-                                consensusGate.reset()
                                 missedOpportunityMinutes = 0
                             }
                         } else {
-                            lastQualificationReason =
-                                "لم يظهر مرشح صالح من المحرك نفسه والاتجاه نفسه ضمن آخر ثلاث قراءات، أو فقدت محاذاة الساعة/الشمعة؛ لن نصدر إشارة متأخرة."
+                            lastQualificationReason += "؛ لم تُنشر إشارة لأن شروط التأكيد لم تكتمل في نافذة الإغلاق."
                         }
                     }
-                } else if (signalTimingGate.isDeadlineMissed(now) &&
-                    !minuteLatch.isLockedFor(nextIntervalId)) {
-                    consensusGate.reset()
                 }
 
                 val stableDecision = latchedDecision ?: IndependentMarketStrategyRouter.waitDecision(
-                    "بانتظار اكتمال قراءات كافية لتثبيت أول إشارة.",
+                    "بانتظار محاذاة الشموع واجتياز تأكيد حركة السعر للمحرك المختار.",
                     0
                 )
                 val hasLockedSignal =
