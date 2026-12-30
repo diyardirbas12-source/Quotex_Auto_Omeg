@@ -1,0 +1,57 @@
+package com.quotexauto.omega
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class IndependentStrategyPack50Test {
+    @Test
+    fun registryContainsFiftyDistinctStandaloneEngines() {
+        assertEquals(50, IndependentStrategyPack50.count())
+        assertEquals(50, IndependentStrategyPack50.engines.map { it.id }.distinct().size)
+        assertEquals(50, IndependentStrategyPack50.names().distinct().size)
+        IndependentStrategyFamily.values().forEach { family ->
+            assertEquals(10, IndependentStrategyPack50.engines.count { it.family == family })
+        }
+    }
+
+    @Test
+    fun strategiesKeepTheirOwnNamesAndNeverRequireAnotherEngineVote() {
+        val bars = (0 until 60).map { i ->
+            val close = 100.0 + i * 0.02 + kotlin.math.sin(i * 0.4) * 0.005
+            val open = close - 0.006
+            VisualCandle(i * 20, open, close + 0.02, open - 0.02, close, true)
+        }
+        val last = bars.last()
+        val forming = VisualCandle(
+            1200, last.close, last.close + 0.04, last.close - 0.01,
+            last.close + 0.035, true
+        )
+        val base = IndicatorDecision(
+            signal = "SCAN", rsi = null, emaTrend = "غير محسوم",
+            macdTrend = "غير مستخدم", reason = "", closedCandles = bars.size
+        )
+        IndependentStrategyPack50.engines.forEach { engine ->
+            val result = engine.evaluate(bars, forming, base)
+            assertEquals(engine.name, result.strategyName)
+            assertTrue(result.strategyConsensus.contains(engine.name))
+            assertTrue(result.signal == "SCAN" || result.signal == "UP" || result.signal == "DOWN")
+        }
+    }
+
+    @Test
+    fun dispatchReturnsAtMostOneEngineForTheRequestedFamily() {
+        val bars = (0 until 60).map { i ->
+            val close = 100.0 + i * 0.08
+            val open = close - 0.02
+            VisualCandle(i * 20, open, close + 0.04, open - 0.04, close, true)
+        }
+        val selected = IndependentStrategyPack50.select(IndependentStrategyFamily.TREND, bars, null)
+        assertTrue(selected == null || selected.family == IndependentStrategyFamily.TREND)
+        assertNotEquals(
+            IndependentStrategyFamily.RANGE,
+            selected?.family
+        )
+    }
+}
