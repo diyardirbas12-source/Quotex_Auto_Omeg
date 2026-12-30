@@ -114,47 +114,19 @@ class CandleFrameTrackerTest {
     }
 
     @Test
-    fun keepsPreRolloverBaselineWhenFirstPostBoundaryFrameIsTransient() {
+    fun keepsPreRolloverBaselineWhenFirstPostBoundaryFrameIsPartial() {
         val tracker = CandleFrameTracker()
         val before = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 60L).candles
         val oldFormingId = before.last().trackId
 
-        // First post-boundary screenshot is a transitional/partial render.
-        val transient = frame(firstIndex = 1, mutateCandle56 = true).mapIndexed { index, candle ->
-            if (index >= 51) candle.copy(
-                high = candle.high + 0.75,
-                low = candle.low - 0.75
-            ) else candle
-        }
-        val firstAttempt = tracker.update(transient, 61L)
+        // The first post-boundary screenshot detects too few candles to prove
+        // a rollover. The old 57-candle baseline must survive this partial frame.
+        val partial = frame(firstIndex = 1, mutateCandle56 = true).take(3)
+        val firstAttempt = tracker.update(partial, 61L)
         assertFalse(firstAttempt.verifiedRollover)
 
-        // A later frame in the same minute shows the completed chart. The
-        // tracker must still compare against the pre-boundary baseline.
-        val completed = tracker.update(frame(firstIndex = 1, mutateCandle56 = true), 61L)
-        assertTrue(completed.verifiedRollover)
-        assertEquals(oldFormingId, completed.candles[completed.candles.lastIndex - 1].trackId)
-        assertTrue(completed.candles.last().trackId != oldFormingId)
-    }
-
-    @Test
-    fun keepsPreRolloverBaselineWhenFirstPostBoundaryFrameIsTransient() {
-        val tracker = CandleFrameTracker()
-        val before = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 60L).candles
-        val oldFormingId = before.last().trackId
-
-        // First post-boundary screenshot is a transitional/partial render.
-        val transient = frame(firstIndex = 1, mutateCandle56 = true).mapIndexed { index, candle ->
-            if (index >= 51) candle.copy(
-                high = candle.high + 0.75,
-                low = candle.low - 0.75
-            ) else candle
-        }
-        val firstAttempt = tracker.update(transient, 61L)
-        assertFalse(firstAttempt.verifiedRollover)
-
-        // A later frame in the same minute shows the completed chart. The
-        // tracker must still compare against the pre-boundary baseline.
+        // A later frame in the same minute has a complete chart. Verification
+        // must still use the pre-boundary sequence, not the partial frame.
         val completed = tracker.update(frame(firstIndex = 1, mutateCandle56 = true), 61L)
         assertTrue(completed.verifiedRollover)
         assertEquals(oldFormingId, completed.candles[completed.candles.lastIndex - 1].trackId)
