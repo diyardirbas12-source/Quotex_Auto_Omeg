@@ -27,6 +27,18 @@ class SignalConsensusGateTest {
     }
 
     @Test
+    fun productionLikeGateRejectsSingleStrongSpikeAndAcceptsTwoModerateMatchingReads() {
+        val gate = SignalConsensusGate(windowSize = 3, requiredMatches = 2, minimumScore = 58)
+        val candidate = decision("UP", 72)
+
+        assertNull(gate.observe(candidate))
+        assertNotNull(gate.observe(candidate))
+        gate.reset()
+        assertNull(gate.observe(decision("DOWN", 57)))
+        assertNull(gate.observe(decision("DOWN", 57)))
+    }
+
+    @Test
     fun rejectsSingleFrameSpikeAndMixedDirections() {
         val gate = SignalConsensusGate()
         gate.observe(decision("UP", 90))
