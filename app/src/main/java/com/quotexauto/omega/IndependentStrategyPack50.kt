@@ -9,7 +9,7 @@ enum class IndependentStrategyFamily {
     TREND, RANGE, BREAKOUT, REVERSAL, MOMENTUM
 }
 
-private enum class IndependentRule {
+internal enum class IndependentRule {
     DONCHIAN_TREND, SUPERTREND_CONTINUATION, ICHIMOKU_CLOUD, ADX_DMI, MACD_ZERO_LINE,
     PARABOLIC_SAR, HULL_PULLBACK, KAMA_TREND, LINEAR_REGRESSION, KELTNER_PULLBACK,
     RSI2_REVERSION, STOCHASTIC_REENTRY, WILLIAMS_REENTRY, CCI_REENTRY, ZSCORE_REVERSION,
@@ -302,12 +302,10 @@ private object IndependentStrategyMath {
         val slow = ema(closes, 26)
         val slopeUp = fast.last() > fast[(lastIndex - 4).coerceAtLeast(0)]
         val slopeDown = fast.last() < fast[(lastIndex - 4).coerceAtLeast(0)]
-        val up = { score: Int, reason: String, support: Double? = null, resistance: Double? = null ->
+        fun up(score: Int, reason: String, support: Double? = null, resistance: Double? = null) =
             IndependentCandidate("UP", score, reason, support, resistance)
-        }
-        val down = { score: Int, reason: String, support: Double? = null, resistance: Double? = null ->
+        fun down(score: Int, reason: String, support: Double? = null, resistance: Double? = null) =
             IndependentCandidate("DOWN", score, reason, support, resistance)
-        }
 
         return when (rule) {
             IndependentRule.DONCHIAN_TREND ->
