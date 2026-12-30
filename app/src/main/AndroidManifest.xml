@@ -8,7 +8,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Q-LENS Independent Alligator"
+        android:label="Q-LENS 23 · 53 Independent Strategies"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
 
