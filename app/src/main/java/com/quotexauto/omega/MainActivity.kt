@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 23.2.0  |  53 INDEPENDENT M1 ENGINES", color = accent, fontSize = 23.sp)
+                        Text("Q-LENS 23.3.0  |  53 INDEPENDENT M1 ENGINES", color = accent, fontSize = 23.sp)
                         Text("M1 ENTRY • 5 MARKET FAMILIES • 55+ CLOSED CANDLES • SIGNAL T-5s", color = Color.LightGray, fontSize = 10.sp)
                         Text("53 محركاً مستقلاً: Alligator وEMA20/40 وBollinger، إضافة إلى 50 محركاً جديداً. مصنّف السوق يحدد الحالة ثم يختار محركاً واحداً فقط؛ لا يجمع إشارات الاستراتيجيات.", color = Color.LightGray, fontSize = 10.sp)
                         Text("يتبع الأصل المفتوح حالياً على مخطط Quotex؛ غيّر الأصل من المنصة لتطبيق الاستراتيجية نفسها عليه.", color = Color.LightGray, fontSize = 10.sp)
@@ -211,7 +211,7 @@ class MainActivity : ComponentActivity() {
                                 Text(snapshot.clockStatus, color = Color.White, fontSize = 11.sp)
                                 Text("انحراف ساعة Android عن مرجع بداية الجلسة: " + snapshot.clockOffsetMillis + " ms", color = Color.White, fontSize = 12.sp)
                                 Text(
-                                    "تُحاذى نافذة الإشارة مع ساعة UTC المقروءة بصرياً من شاشة Quotex؛ لا يوجد اتصال مباشر بواجهة خادم الوسيط.",
+                                    "تُحاذى نافذة الإشارة مع ساعة رقمية واضحة من الشاشة، ثم يُتحقق بصرياً من انتقال شمعة M1 كل دقيقة؛ لا يوجد اتصال مباشر بخادم الوسيط.",
                                     color = Color(0xFFFFC56B),
                                     fontSize = 10.sp
                                 )
