@@ -119,6 +119,8 @@ object IndependentStrategyPack50 {
 
     fun names(): List<String> = engines.map { it.name }
 
+    fun engineByName(name: String): StandaloneM1Strategy? = engines.firstOrNull { it.name == name }
+
     fun select(
         family: IndependentStrategyFamily,
         bars: List<VisualCandle>,
