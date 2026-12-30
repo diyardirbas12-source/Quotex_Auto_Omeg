@@ -6,8 +6,10 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 enum class IndependentMarketRegime(val label: String) {
-    TREND("اتجاه واضح"), RANGE("سوق عرضي"), TRANSITIONAL("سوق انتقالي"),
-    HIGH_VOLATILITY("تذبذب مرتفع"), INSUFFICIENT_DATA("بيانات غير كافية")
+    TREND("اتجاه واضح"), RANGE("سوق عرضي"), BREAKOUT("اختراق / توسع نطاق"),
+    REVERSAL("انعكاس / فشل اختراق"), MOMENTUM("زخم سعري"),
+    TRANSITIONAL("سوق انتقالي"), HIGH_VOLATILITY("تذبذب مرتفع"),
+    INSUFFICIENT_DATA("بيانات غير كافية")
 }
 
 data class MarketStrategyState(
@@ -20,31 +22,45 @@ data class MarketStrategyState(
 
 /** Classifies the market only; it never creates or combines signal votes. */
 object IndependentMarketRegimeClassifier {
-    fun classify(bars: List<VisualCandle>): MarketStrategyState {
+    fun classify(bars: List<VisualCandle>, forming: VisualCandle? = null): MarketStrategyState {
         if (bars.size < 24 || bars.any { !valid(it) }) return state(IndependentMarketRegime.INSUFFICIENT_DATA)
         val atr = averageTrueRange(bars, 14)
         if (!atr.isFinite() || atr <= 1e-6) return state(IndependentMarketRegime.INSUFFICIENT_DATA)
         val volatility = (bars.last().high - bars.last().low) / atr
         if (volatility >= 2.65) return state(IndependentMarketRegime.HIGH_VOLATILITY, volatility = volatility)
+
         val sample = bars.takeLast(13)
         val path = sample.zipWithNext().sumOf { abs(it.second.close - it.first.close) }
         val displacement = abs(sample.last().close - sample.first().close)
         val efficiency = if (path > 1e-8) (displacement / path).coerceIn(0.0, 1.0) else 0.0
         val displacementAtr = displacement / atr
-        val regime = when {
+        val basicRegime = when {
             efficiency >= 0.42 && displacementAtr >= 0.75 -> IndependentMarketRegime.TREND
             efficiency <= 0.30 && displacementAtr <= 0.72 -> IndependentMarketRegime.RANGE
             else -> IndependentMarketRegime.TRANSITIONAL
         }
-        val strategy = when (regime) {
-            IndependentMarketRegime.TREND ->
-                if (bars.size >= M1AlligatorStrategy.REQUIRED_CANDLES &&
-                    efficiency >= 0.62 && displacementAtr >= 1.15
-                ) M1AlligatorStrategy.STRATEGY_NAME else MovingAverageOnlyStrategy.NAME
-            IndependentMarketRegime.RANGE -> BollingerBandsOnlyStrategy.NAME
+        // Special regimes take precedence only when a distinct price structure exists.
+        val regime = IndependentStrategyPack50.detectSpecialRegime(bars, atr) ?: basicRegime
+        val trendMature = bars.size >= M1AlligatorStrategy.REQUIRED_CANDLES &&
+            efficiency >= 0.62 && displacementAtr >= 1.15
+        val selected = when (regime) {
+            IndependentMarketRegime.TREND -> when {
+                trendMature -> M1AlligatorStrategy.STRATEGY_NAME
+                else -> IndependentStrategyPack50.select(IndependentStrategyFamily.TREND, bars, forming)?.name
+                    ?: MovingAverageOnlyStrategy.NAME
+            }
+            IndependentMarketRegime.RANGE ->
+                IndependentStrategyPack50.select(IndependentStrategyFamily.RANGE, bars, forming)?.name
+                    ?: BollingerBandsOnlyStrategy.NAME
+            IndependentMarketRegime.BREAKOUT,
+            IndependentMarketRegime.REVERSAL,
+            IndependentMarketRegime.MOMENTUM -> {
+                val family = IndependentStrategyPack50.familyFor(regime)
+                if (family == null) null else IndependentStrategyPack50.select(family, bars, forming)?.name
+            }
             else -> null
         }
-        return MarketStrategyState(regime, strategy, efficiency, displacementAtr, volatility)
+        return MarketStrategyState(regime, selected, efficiency, displacementAtr, volatility)
     }
 
     private fun state(regime: IndependentMarketRegime, volatility: Double = 0.0) =
@@ -230,7 +246,8 @@ object BollingerBandsOnlyStrategy {
 
 /** One regime -> one engine. No strategy voting, merging, or cross-validation. */
 object IndependentMarketStrategyRouter {
-    const val REQUIRED_CANDLES = 40
+    const val REQUIRED_CANDLES = 55
+    const val MAX_HISTORY_CANDLES = 80
     const val MIN_FINAL_SCORE = 72
 
     fun waitDecision(reason: String, candleCount: Int = 0, regime: String = "بانتظار تصنيف السوق", details: String = "") =
@@ -254,14 +271,14 @@ object IndependentMarketStrategyRouter {
             "يلزم ظهور " + REQUIRED_CANDLES + " شمعة M1 مغلقة؛ المتاح " + count + ".",
             count, "بيانات M1 غير مكتملة"
         )
-        val closed = visibleClosedCandles.takeLast(M1AlligatorStrategy.REQUIRED_CANDLES)
+        val closed = visibleClosedCandles.takeLast(MAX_HISTORY_CANDLES)
         if (closed.any { !IndependentMarketRegimeClassifier.valid(it) } ||
             closed.zipWithNext().any { it.first.x >= it.second.x }
         ) return waitDecision("تم رفض تسلسل الشموع أو هندسة OHLC غير الصالحة؛ لم تُشغّل أي استراتيجية.", count, "بيانات بصرية غير صالحة")
-        val state = IndependentMarketRegimeClassifier.classify(closed)
+        val state = IndependentMarketRegimeClassifier.classify(closed, formingCandle)
         return when (state.regime) {
-            IndependentMarketRegime.TREND -> when (state.strategyName) {
-                M1AlligatorStrategy.STRATEGY_NAME -> {
+            IndependentMarketRegime.TREND -> when {
+                state.strategyName == M1AlligatorStrategy.STRATEGY_NAME -> {
                     val tuning = tuningForSetup(M1AlligatorStrategy.SETUP_KEY)
                     M1AlligatorStrategy.evaluate(
                         visibleClosedCandles = closed,
@@ -275,29 +292,49 @@ object IndependentMarketStrategyRouter {
                             M1AlligatorStrategy.STRATEGY_NAME + " وحدها. تم استبعاد EMA وBollinger."
                     )
                 }
-                else -> MovingAverageOnlyStrategy.evaluate(
-                    closed.takeLast(REQUIRED_CANDLES), formingCandle,
-                    tuningForSetup(MovingAverageOnlyStrategy.SETUP_KEY), diagnosticBase
-                ).copy(
-                    marketRegime = state.regime.label,
-                    strategyConsensus = "اتجاه واضح غير ناضج بما يكفي للتمساح؛ تعمل " +
-                        MovingAverageOnlyStrategy.NAME + " وحدها. Alligator وBollinger مستبعدتان."
-                )
+                else -> {
+                    val standalone = state.strategyName?.let { IndependentStrategyPack50.engineByName(it) }
+                    if (standalone != null) {
+                        standalone.evaluate(closed, formingCandle, diagnosticBase)
+                    } else {
+                        MovingAverageOnlyStrategy.evaluate(
+                            closed.takeLast(REQUIRED_CANDLES), formingCandle,
+                            tuningForSetup(MovingAverageOnlyStrategy.SETUP_KEY), diagnosticBase
+                        )
+                    }
+                }
             }
-            IndependentMarketRegime.RANGE -> BollingerBandsOnlyStrategy.evaluate(
-                closed.takeLast(REQUIRED_CANDLES), formingCandle,
-                tuningForSetup(BollingerBandsOnlyStrategy.SETUP_KEY), diagnosticBase
-            ).copy(
-                marketRegime = state.regime.label,
-                strategyConsensus = "سوق عرضي؛ تعمل " + BollingerBandsOnlyStrategy.NAME +
-                    " وحدها. المتوسطات وAlligator مستبعدتان."
-            )
+            IndependentMarketRegime.RANGE -> {
+                val standalone = state.strategyName?.let { IndependentStrategyPack50.engineByName(it) }
+                if (standalone != null) {
+                    standalone.evaluate(closed, formingCandle, diagnosticBase)
+                } else {
+                    BollingerBandsOnlyStrategy.evaluate(
+                        closed.takeLast(REQUIRED_CANDLES), formingCandle,
+                        tuningForSetup(BollingerBandsOnlyStrategy.SETUP_KEY), diagnosticBase
+                    )
+                }
+            }
+            IndependentMarketRegime.BREAKOUT,
+            IndependentMarketRegime.REVERSAL,
+            IndependentMarketRegime.MOMENTUM -> {
+                val standalone = state.strategyName?.let { IndependentStrategyPack50.engineByName(it) }
+                if (standalone != null) {
+                    standalone.evaluate(closed, formingCandle, diagnosticBase)
+                } else {
+                    waitDecision(
+                        "تم تصنيف السوق على أنه " + state.regime.label + "، لكن لا يوجد إعداد مؤهل داخل استراتيجيات هذه الحالة.",
+                        count, state.regime.label,
+                        "لم تُصدر إشارة ولم تُشغّل محركات من حالات سوق أخرى."
+                    )
+                }
+            }
             IndependentMarketRegime.HIGH_VOLATILITY -> waitDecision(
-                "اتساع الشمعة غير طبيعي؛ تم تعطيل محركات MA وBollinger وAlligator حتى يهدأ التذبذب.",
+                "اتساع الشمعة غير طبيعي؛ تم تعطيل جميع محركات الدخول حتى يهدأ التذبذب.",
                 count, state.regime.label, "لم تُشغّل أي استراتيجية ولم تُدمج المؤشرات."
             )
             IndependentMarketRegime.TRANSITIONAL -> waitDecision(
-                "السوق انتقالي ولا يملك اتجاهاً أو نطاقاً مستقراً؛ لن يتم فرض MA أو Bollinger أو Alligator.",
+                "السوق انتقالي ولا يملك اتجاهاً أو نطاقاً أو اختراقاً مستقراً؛ لن يتم فرض إشارة.",
                 count, state.regime.label, "لم تُشغّل أي استراتيجية؛ منعاً لتضارب الأنظمة."
             )
             IndependentMarketRegime.INSUFFICIENT_DATA -> waitDecision(
