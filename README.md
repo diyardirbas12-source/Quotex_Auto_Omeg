@@ -1,56 +1,73 @@
-# Q-LENS 22.0.0 — Three Independent Quotex Strategies
+# Q-LENS 23.0.0 — 53 Independent Quotex Strategies
 
-This is a separately installable Android build for analyzing the visible Quotex chart. Its Android application ID is `com.quotexauto.visionalligator`, different from the earlier `com.quotexauto.vision` package. Both apps can remain installed with separate Android app data.
+This is an independently installable Android build for visual analysis of the visible Quotex chart. Its Android application ID remains `com.quotexauto.visionalligator`, so it upgrades the Q-LENS 22.0.0 side-by-side build without replacing the earlier `com.quotexauto.vision` application.
 
-## Automatic market selection — exactly one engine
+## Strategy architecture
 
-The router classifies the visible M1 candles and dispatches a single independent strategy. It never combines their signals or counts votes across engines:
+Q-LENS has **53 independent strategy engines**: the three existing engines (Alligator, EMA20/EMA40 and Bollinger Bands) plus 50 additional standalone strategies. The engines do not vote, average scores, or combine directional signals. The market classifier selects one family, then the router selects and evaluates one eligible strategy from that family. If no valid setup exists, the output remains SCAN.
 
-- **Mature, efficient trend with at least 50 closed M1 candles → Alligator:** SMMA(13/8/5), Awesome Oscillator(5/34), RSI(14), pullback, two-candle structure breakout, ATR and candle-close confirmation. Minimum technical score 76/100; local paper calibration can only raise this floor.
-- **Clear but less mature trend → EMA20/EMA40:** trend alignment, EMA20 slope, pullback to EMA20 and continuation candle. Requires 40 closed M1 candles.
-- **Stable range → Bollinger(20, 2σ):** outer-band rejection and return confirmation. Requires 40 closed M1 candles.
-- **Transitional / unstable market → no strategy.** No signal is forced.
-- **Abnormally high volatility or invalid visual OHLC → no strategy.**
+### Existing engines retained
 
-The Alligator engine is not executed alongside EMA or Bollinger. The regime router selects one engine before evaluation. The chosen strategy name is shown in the live panel and stored with every paper signal.
+- Alligator trend continuation: SMMA(13/8/5), Awesome Oscillator, RSI, pullback and structure confirmation.
+- EMA20/EMA40 trend pullback and continuation.
+- Bollinger Bands range rejection and return.
 
-## Independent calibration
+### 50 new independent engines
 
-The three setup keys are separate by strategy and asset: MA, Bollinger and Alligator. Resolved paper outcomes for one engine cannot tune another engine. Calibration uses up to 30 recent target-candle outcomes per strategy/asset and starts adaptation only after 20 decisive outcomes. For Alligator, adaptation can tighten its minimum score but cannot lower its 76/100 baseline. The Alligator directional model uses fixed baseline weights; it does not reuse the MA/Bollinger weights.
+**Trend continuation (10):** Donchian Trend Continuation; Supertrend ATR Continuation; Ichimoku Kumo Continuation; ADX/DMI Directional Trend; MACD Zero-Line Continuation; Parabolic SAR Continuation; Hull Moving Average Pullback; Kaufman Adaptive MA Trend; Linear Regression Slope Trend; Keltner Channel Pullback.
 
-## Quotex integration and operation
+**Range / mean reversion (10):** RSI(2) Extreme Reversion; Stochastic K/D Re-entry; Williams %R Re-entry; CCI ±100 Re-entry; Z-Score Mean Reversion; ATR Envelope Rejection; Classic Pivot Rejection; Donchian Midline Reversion; Bollinger %B Re-entry; Range-Edge Wick Rejection.
+
+**Breakout / volatility expansion (10):** NR7 Range Expansion; Bollinger Squeeze Release; Keltner Squeeze Release; Inside-Bar Breakout; Micro-Triangle Breakout; Six-Bar Compression Breakout; Donchian 20-Bar Breakout; ATR Expansion Breakout; Swing High/Low Breakout; Breakout Retest Continuation.
+
+**Reversal / failed breakout (10):** RSI Price Divergence; MACD Histogram Divergence; Stochastic Divergence; CCI Price Divergence; Failed Breakout Trap; Liquidity-Sweep Reversal; Engulfing Reversal; Morning/Evening Star; Tweezer Top/Bottom; Swing-Edge Pin Bar.
+
+**Momentum / candle structure (10):** ROC Zero-Cross Momentum; MACD Histogram Acceleration; Three-Candle Momentum Sequence; Heikin-Ashi Trend Flip; Marubozu Continuation; Three Soldiers/Three Crows; Momentum Pullback Resume; RSI Momentum Range Break; Confirmed Fractal Breakout; Candle-Body Expansion Sequence.
+
+## Automatic market routing
+
+The router classifies one of the following regimes:
+
+- **Mature trend:** use Alligator when its maturity conditions are satisfied.
+- **Other clear trend:** select one eligible trend engine; use EMA20/EMA40 only when no new standalone trend setup is eligible.
+- **Stable range:** select one eligible range engine; use the original Bollinger engine only when no new range setup is eligible.
+- **Breakout / volatility expansion:** select one breakout engine.
+- **Reversal / failed breakout:** select one reversal engine.
+- **Momentum sequence:** select one momentum engine.
+- **Transitional, extreme-volatility or invalid visual data:** no strategy is activated and no signal is forced.
+
+The router checks eligibility in a fixed order within the selected family; it does not collect votes from engines. The name of the one selected engine is shown in the live panel and stored in the paper journal. The 50 new engines use their own rule conditions and are not trained with another engine's outcomes.
+
+## History and timing requirements
+
+- Minimum router history: **55 closed M1 candles**.
+- Ichimoku requires up to 52 bars; Alligator calculates from its own 50-bar window.
+- Up to 80 visible closed bars are retained for rules that need a wider context.
+- A forming M1 candle is used only as the live confirmation candle; an incomplete confirmation results in SCAN.
+- The existing Quotex clock synchronization, pair/timeframe confirmation, chart-minute alignment, 2-of-3 repeated-read consensus and minute-boundary publication gate remain enabled.
+
+## Quotex integration
 
 1. Open Quotex and choose the asset.
-2. Set the chart timeframe to **M1**.
-3. Keep the chart candles and the visible UTC clock unobstructed.
-4. Open this Q-LENS build, grant screen-capture and overlay permissions, and start analysis.
-5. The app reads the chart through Android MediaProjection, verifies the visible asset/timeframe, aligns the M1 candle with the Quotex UTC clock, and shows the selected engine in its floating panel.
-6. It does not place or manage orders. Use demo testing before relying on any output.
+2. Set the chart timeframe to M1 and keep the chart/UTC clock visible.
+3. Open Q-LENS, grant Android screen-capture and overlay permissions, and start analysis.
+4. Q-LENS reads chart pixels through Android MediaProjection, reconstructs visible candle geometry, verifies the visible asset/timeframe, aligns candles to the visible UTC clock, and shows the selected engine in its floating panel.
 
-This is visual-screen integration, not a direct broker API connection. Chart pixels are reconstructed into candle geometry; it does not receive authoritative broker OHLC, order-book, payout, settlement or balance data.
+This is **screen-based integration**, not a direct broker API connection. The app does not receive authoritative broker OHLC, order-book, payout, settlement or balance data, and it does not place or manage orders.
 
-## Candle and timing requirements
+## Device and build profile
 
-- EMA and Bollinger: 40 closed M1 candles plus the forming candle.
-- Alligator: 50 closed M1 candles plus the forming candle when visible.
-- The existing Quotex clock synchronization, pair/timeframe confirmation, chart-minute alignment, 2-of-3 read consensus and minute-boundary publication gate remain enabled.
-- The Alligator engine uses past-only SMMA calculations; its conventional line offsets are not used to shift values into the future.
-
-## Capture and device profile
-
-- Target analysis cadence: about 300 ms, subject to Android/device load.
-- Capture dimension cap: 1024×2048 pixels.
-- ImageReader queue: three buffers; latest-image acquisition and image closing after processing.
-- Three chart-only RGB_565 thumbnails capped at 420×760 form a fixed-size history ring.
-- ARM64 only, suitable for the Infinix X6728 target. High sampling may still increase heat, battery use and memory pressure.
-
-## Build
-
-- Package: `com.quotexauto.visionalligator` (side-by-side install with the previous package)
-- Version: 22.0.0 (versionCode 52)
-- R8 and resource shrinking enabled; ARM64 native libraries.
+- Package: `com.quotexauto.visionalligator`
+- Version: **23.0.0**, versionCode **53**
+- ARM64 only, intended for the Infinix X6728 target.
+- Capture target about 300 ms, subject to Android/device load.
+- Image dimension cap 1024×2048; ImageReader queue of three buffers.
+- Fixed-size history ring of three chart-only RGB_565 thumbnails capped at 420×760.
+- R8 and resource shrinking enabled.
 - GitHub Actions builds the APK and runs unit tests.
 
-## Limitations
+## Validation and limitations
 
-Scores are technical rule-quality scores, not calibrated win probabilities. Screen scaling, zoom, chart movement, overlays, OCR, capture delay and market conditions can cause errors. A signal is not a guarantee or investment advice.
+Unit tests verify the 50-engine registry, uniqueness of identifiers/names, family allocation, independent result naming and single-engine selection. Passing unit tests proves code-level behavior, not trading profitability.
+
+Scores are rule-quality scores, **not calibrated win probabilities**. The app has not been validated on live Quotex market outcomes for each of the 50 new strategies. Screen scaling, chart zoom, redraws, OCR errors, capture delay, expiry timing, payout and market conditions can cause losses. Use a demo account and collect a meaningful out-of-sample paper journal before considering any real-money use. No signal is guaranteed.
