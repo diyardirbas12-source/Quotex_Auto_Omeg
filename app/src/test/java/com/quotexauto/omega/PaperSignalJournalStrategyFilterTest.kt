@@ -15,6 +15,14 @@ class PaperSignalJournalStrategyFilterTest {
     }
 
     @Test
+    fun allFiftyNewEnginesAreTrackedUnderTheirOwnNames() {
+        assertEquals(50, IndependentStrategyPack50.count())
+        IndependentStrategyPack50.names().forEach { strategy ->
+            assertTrue(PaperSignalJournal.isTrackedStrategy(strategy))
+        }
+    }
+
+    @Test
     fun legacyStrategiesAreNoLongerTracked() {
         assertFalse(PaperSignalJournal.isTrackedStrategy("M1 Trend Pullback Continuation"))
         assertFalse(PaperSignalJournal.isTrackedStrategy("M1 False Breakout Reversal"))
