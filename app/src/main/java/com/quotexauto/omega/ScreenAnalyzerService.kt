@@ -555,7 +555,7 @@ class ScreenAnalyzerService : Service() {
                         reason = when {
                             activeTimeframe != "M1" -> "اختر إطار M1؛ استراتيجية الاستراتيجية المختارة تعمل على شموع الدقيقة مباشرة."
                             !quotexClockReady -> "بانتظار قراءتين ثابتتين لساعة الشاشة."
-                            !chartMinuteAligned -> "ساعة UTC تقدمت لكن انتقال الشمعة على الرسم لم يتأكد بعد."
+                            !chartMinuteAligned -> "هوية أحدث شمعة مغلقة والشمعة الجارية لم تثبت في قراءتين بصريتين متتاليتين بعد."
                             !historyReady -> "يلزم ظهور " + IndependentMarketStrategyRouter.REQUIRED_CANDLES + " شمعة M1 مغلقة وقراءة شمعة جارية؛ وسّع الرسم للخلف إن لزم."
                             !visualReady -> "جودة قراءة الشموع غير كافية؛ أعد ضبط الرسم."
                             else -> "لم تكتمل شروط الاستراتيجية المختارة بعد."
