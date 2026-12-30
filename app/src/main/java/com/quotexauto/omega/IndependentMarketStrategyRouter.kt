@@ -35,28 +35,35 @@ object IndependentMarketRegimeClassifier {
         val efficiency = if (path > 1e-8) (displacement / path).coerceIn(0.0, 1.0) else 0.0
         val displacementAtr = displacement / atr
         val basicRegime = when {
-            efficiency >= 0.42 && displacementAtr >= 0.75 -> IndependentMarketRegime.TREND
-            efficiency <= 0.30 && displacementAtr <= 0.72 -> IndependentMarketRegime.RANGE
+            efficiency >= 0.38 && displacementAtr >= 0.65 -> IndependentMarketRegime.TREND
+            efficiency <= 0.38 || displacementAtr <= 0.90 -> IndependentMarketRegime.RANGE
             else -> IndependentMarketRegime.TRANSITIONAL
         }
-        // Special regimes take precedence only when a distinct price structure exists.
-        val regime = IndependentStrategyPack50.detectSpecialRegime(bars, atr) ?: basicRegime
+        // Keep a special regime only when its own family has a closed-candle setup.
+        // Otherwise fall back to the base trend/range classification instead of
+        // leaving the router without an engine merely because a special family is empty.
+        val detectedSpecial = IndependentStrategyPack50.detectSpecialRegime(bars, atr)
+        val specialFamily = detectedSpecial?.let { IndependentStrategyPack50.familyFor(it) }
+        val specialHasSetup = specialFamily?.let {
+            IndependentStrategyPack50.select(it, bars, null) != null
+        } ?: false
+        val regime = if (detectedSpecial != null && specialHasSetup) detectedSpecial else basicRegime
         val trendMature = bars.size >= M1AlligatorStrategy.REQUIRED_CANDLES &&
             efficiency >= 0.62 && displacementAtr >= 1.15
         val selected = when (regime) {
             IndependentMarketRegime.TREND -> when {
                 trendMature -> M1AlligatorStrategy.STRATEGY_NAME
-                else -> IndependentStrategyPack50.select(IndependentStrategyFamily.TREND, bars, forming)?.name
+                else -> IndependentStrategyPack50.select(IndependentStrategyFamily.TREND, bars, null)?.name
                     ?: MovingAverageOnlyStrategy.NAME
             }
             IndependentMarketRegime.RANGE ->
-                IndependentStrategyPack50.select(IndependentStrategyFamily.RANGE, bars, forming)?.name
+                IndependentStrategyPack50.select(IndependentStrategyFamily.RANGE, bars, null)?.name
                     ?: BollingerBandsOnlyStrategy.NAME
             IndependentMarketRegime.BREAKOUT,
             IndependentMarketRegime.REVERSAL,
             IndependentMarketRegime.MOMENTUM -> {
                 val family = IndependentStrategyPack50.familyFor(regime)
-                if (family == null) null else IndependentStrategyPack50.select(family, bars, forming)?.name
+                if (family == null) null else IndependentStrategyPack50.select(family, bars, null)?.name
             }
             else -> null
         }
