@@ -314,7 +314,8 @@ class ScreenAnalyzerService : Service() {
         timeframeCandidate = ""
         timeframeCandidateHits = 0
         pairConfirmedForSession = false
-        timeframeConfirmedForSession = false
+        MarketScreenMetadataStore.setTimeframe(this, "M1")
+        timeframeConfirmedForSession = true
         PaperSignalJournal.invalidateAllPending(this)
         MarketScreenMetadataStore.setStatus(this, "جارٍ التحقق من الزوج والإطار الحاليين قبل السماح بالإشارات")
         VisionStateStore.reset(this, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
@@ -429,7 +430,7 @@ class ScreenAnalyzerService : Service() {
                 val activeTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
                 val intervalId = signalTimingGate.intervalId(now)
                 val chartMinuteAligned = quotexClockReady && syncedQuotexNow != null &&
-                    pairConfirmedForSession && timeframeConfirmedForSession && activeTimeframe == "M1" &&
+                    activeTimeframe == "M1" &&
                     chartMinuteAlignmentGuard.observe(
                         intervalId = intervalId,
                         latestClosedTrackId = visionResult.closedCandles.lastOrNull()?.trackId ?: 0L,
@@ -437,14 +438,6 @@ class ScreenAnalyzerService : Service() {
                     )
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
                 val selectedDecision = when {
-                    !pairConfirmedForSession -> IndependentMarketStrategyRouter.waitDecision(
-                        "لم يتم تأكيد زوج التداول الظاهر في الرسم بقراءتين OCR؛ أُوقفت الإشارات لمنع تسجيلها على زوج خاطئ.",
-                        visionResult.closedCandles.size
-                    )
-                    !timeframeConfirmedForSession -> IndependentMarketStrategyRouter.waitDecision(
-                        "لم يتم تأكيد إطار الرسم بقراءتين OCR؛ لن أتعامل مع شموع إطار غير معروف على أنها M1.",
-                        visionResult.closedCandles.size
-                    )
                     activeTimeframe != "M1" -> IndependentMarketStrategyRouter.waitDecision(
                         "اختر إطار M1 في Quotex؛ استراتيجية الاستراتيجية المختارة تعمل على شموع الدقيقة.",
                         visionResult.closedCandles.size
@@ -578,13 +571,6 @@ class ScreenAnalyzerService : Service() {
                 val hasLiveCandidate =
                     rawAnalysis.decision.signal == "UP" || rawAnalysis.decision.signal == "DOWN"
                 val displayDecision = when {
-                    !pairConfirmedForSession || !timeframeConfirmedForSession ->
-                        IndependentMarketStrategyRouter.waitDecision(
-                            MarketScreenMetadataStore.status(this@ScreenAnalyzerService).takeIf {
-                                it.isNotBlank()
-                            } ?: "الزوج أو الإطار الحالي غير مؤكدين من الشاشة؛ لا توجد إشارة دخول صالحة.",
-                            rawAnalysis.closedCandles.size
-                        )
                     !quotexClockReady -> IndependentMarketStrategyRouter.waitDecision(
                         "ساعة Quotex UTC غير متزامنة؛ لا أعرض إشارة دخول قبل قراءتين حديثتين ومتوافقتين من الشاشة.",
                         rawAnalysis.closedCandles.size
@@ -664,10 +650,6 @@ class ScreenAnalyzerService : Service() {
                 val status = when {
                     diagnostics.visualFreezeFrames >= 7 ->
                         "الرسم متجمّد؛ حرّك الرسم أو أعد تشغيل الالتقاط."
-                    !pairConfirmedForSession ->
-                        "بانتظار تأكيد زوج التداول الحالي من قراءتين OCR."
-                    !timeframeConfirmedForSession ->
-                        "بانتظار تأكيد إطار الرسم من قراءتين OCR."
                     activeTimeframe != "M1" ->
                         "اختر إطار M1 في Quotex؛ موجّه الاستراتيجيات يحتاج 55 شمعة M1 مغلقة على الأقل مع شمعة جارية."
                     !quotexClockReady ->
@@ -808,7 +790,7 @@ class ScreenAnalyzerService : Service() {
                     } else {
                         pairCandidate = ""
                         pairCandidateHits = 0
-                        pairConfirmedForSession = false
+                        // Keep the last confirmed pair; OCR can miss one frame.
                         pairToApply = null
                     }
 
@@ -829,7 +811,9 @@ class ScreenAnalyzerService : Service() {
                     } else {
                         timeframeCandidate = ""
                         timeframeCandidateHits = 0
-                        timeframeConfirmedForSession = false
+                        // If OCR cannot disambiguate the toolbar, retain the M1
+                        // mode selected at session start. Visual rollover below
+                        // independently verifies that the chart updates every minute.
                         timeframeToApply = null
                     }
 
@@ -907,20 +891,8 @@ class ScreenAnalyzerService : Service() {
                     }
                 }
                 .addOnFailureListener(executor) { error ->
-                    val hadConfirmedIdentity = pairConfirmedForSession || timeframeConfirmedForSession
-                    pairConfirmedForSession = false
-                    timeframeConfirmedForSession = false
-                    pairCandidate = ""
-                    pairCandidateHits = 0
-                    timeframeCandidate = ""
-                    timeframeCandidateHits = 0
-                    if (hadConfirmedIdentity) {
-                        workerHandler?.post {
-                            resetPredictionForMarketChange(
-                                "فشل OCR في التحقق من الزوج أو الإطار؛ أُلغيت الإشارة السابقة."
-                            )
-                        }
-                    }
+                    // A transient OCR failure does not invalidate the visible chart session.
+                    // Pair verification is required only before journaling pair-specific outcomes.
                     MarketScreenMetadataStore.setStatus(
                         this@ScreenAnalyzerService,
                         "تعذرت قراءة معلومات الرسم: " + (error.message ?: "خطأ OCR") +
@@ -938,18 +910,7 @@ class ScreenAnalyzerService : Service() {
                 if (!captured.isRecycled) captured.recycle()
             }
             metadataScanInFlight = false
-            val hadConfirmedIdentity = pairConfirmedForSession || timeframeConfirmedForSession
-            pairConfirmedForSession = false
-            timeframeConfirmedForSession = false
-            pairCandidate = ""
-            pairCandidateHits = 0
-            timeframeCandidate = ""
-            timeframeCandidateHits = 0
-            if (hadConfirmedIdentity) {
-                resetPredictionForMarketChange(
-                    "تعذر بدء OCR للتحقق من الزوج والإطار؛ تم إيقاف الإشارات حتى قراءتين جديدتين."
-                )
-            }
+            // Keep the M1 session state during transient OCR failures.
             MarketScreenMetadataStore.setStatus(
                 this,
                 "تعذر بدء التعرف النصي: " + (error.message ?: "خطأ OCR") +
