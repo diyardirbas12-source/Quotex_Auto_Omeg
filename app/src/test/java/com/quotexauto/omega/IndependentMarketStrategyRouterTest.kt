@@ -10,12 +10,13 @@ import kotlin.math.sin
 
 class IndependentMarketStrategyRouterTest {
     @Test
-    fun trendingMarketSelectsOnlyMovingAverageStrategy() {
+    fun trendingMarketSelectsOnlyOneIndependentTrendStrategy() {
         val bars = trendBars()
         val state = IndependentMarketRegimeClassifier.classify(bars)
         assertEquals(IndependentMarketRegime.TREND, state.regime)
         assertTrue(
             state.strategyName == MovingAverageOnlyStrategy.NAME ||
+                state.strategyName == M1AlligatorStrategy.STRATEGY_NAME ||
                 IndependentStrategyPack50.isKnownStrategy(state.strategyName.orEmpty())
         )
         val decision = route(bars)
