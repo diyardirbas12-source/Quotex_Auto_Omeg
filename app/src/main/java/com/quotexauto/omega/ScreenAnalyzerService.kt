@@ -560,7 +560,7 @@ class ScreenAnalyzerService : Service() {
                             }
                         } else {
                             lastQualificationReason =
-                                "لم يثبت اتجاه M1 في ثلاث قراءات متوافقة أو لم تتزامن ساعة Quotex؛ لن نصدر إشارة متأخرة."
+                                "لم يكرر المحرك المستقل نفسه والاتجاه في قراءتين على الأقل من ثلاث قراءات، أو لم تتزامن ساعة Quotex؛ لن نصدر إشارة متأخرة."
                         }
                     }
                 } else if (signalTimingGate.isDeadlineMissed(now) &&
