@@ -572,7 +572,7 @@ class ScreenAnalyzerService : Service() {
                             finalCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
-                                    " الإشارة تثبت قبل موعد الدخول بخمس ثوانٍ بتوقيت الشاشة المقروء بصرياً."
+                                    " الإشارة تثبت قبل موعد الدخول بين 3 و8 ثوانٍ بتوقيت الشاشة المقروء بصرياً."
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
@@ -702,7 +702,7 @@ class ScreenAnalyzerService : Service() {
                     !quotexClockReady ->
                         "بانتظار قراءتين متتاليتين متوافقتين لساعة الشاشة."
                     !chartMinuteAligned ->
-                        "بانتظار تأكيد انتقال الشمعة على الرسم مع الدقيقة UTC الحالية."
+                        "بانتظار ثبات هوية آخر شمعة مغلقة والشمعة الجارية في قراءتين بصريتين متتاليتين."
                     visionResult.closedCandles.size < IndependentMarketStrategyRouter.REQUIRED_CANDLES ->
                         "شموع M1 المغلقة: " + visionResult.closedCandles.size + "/" + IndependentMarketStrategyRouter.REQUIRED_CANDLES +
                             "؛ وسّع الرسم لإظهار " + IndependentMarketStrategyRouter.REQUIRED_CANDLES + " شمعة على الأقل."
@@ -710,7 +710,7 @@ class ScreenAnalyzerService : Service() {
                         "إشارة " + (if (stableDecision.signal == "UP") "صعود" else "هبوط") +
                             "؛ دخول " + entryClockText + " UTC، انتهاء " + expiryClockText + "."
                     inSignalWindow ->
-                        "ينفذ الاستراتيجية المختارة بعد تصنيف النظام؛ يثبت الإشارة قبل الدقيقة التالية بخمس ثوانٍ."
+                        "ينفذ الاستراتيجية المختارة بعد تصنيف النظام؛ يثبت الإشارة بين 3 و8 ثوانٍ قبل الدقيقة التالية."
                     hasLiveCandidate && !hasLockedSignal ->
                         "مرشح فني قوي مكتمل الشروط؛ بانتظار نافذة تثبيت الدخول. لا تدخل قبل ظهور الإشارة المقفلة."
                     signalTimingGate.isDeadlineMissed(now) &&
