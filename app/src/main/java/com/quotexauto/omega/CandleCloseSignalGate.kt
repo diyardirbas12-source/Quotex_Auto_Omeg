@@ -1,14 +1,14 @@
 package com.quotexauto.omega
 
 /**
- * Opens a longer candidate window for repeated strategy agreement, then locks
- * inside the narrow 4.5-5 second window before the next M1 candle begins.
+ * Opens an 11-second candidate window and locks 3-8 seconds before the next
+ * M1 candle, leaving a usable finalization margin for screen-capture latency.
  */
 class CandleCloseSignalGate(
     private val intervalMillis: Long = 60_000L,
     private val leadMillis: Long = 11_000L,
-    private val finalizationMillis: Long = 5_000L,
-    private val finalizationGraceMillis: Long = 500L
+    private val finalizationMillis: Long = 8_000L,
+    private val finalizationGraceMillis: Long = 5_000L
 ) {
     init {
         require(intervalMillis > 0L)
