@@ -8,10 +8,10 @@ import kotlin.math.min
 
 class M1AlligatorStrategyTest {
     @Test
-    fun requiresFiftyClosedMinuteCandles() {
-        val result = M1AlligatorStrategy.evaluate(risingBars(49))
+    fun requiresFortyClosedMinuteCandles() {
+        val result = M1AlligatorStrategy.evaluate(risingBars(39))
         assertEquals("SCAN", result.signal)
-        assertTrue(result.reason.contains("49/50"))
+        assertTrue(result.reason.contains("39/40"))
     }
 
     @Test
@@ -34,11 +34,11 @@ class M1AlligatorStrategyTest {
     }
 
     @Test
-    fun confirmsBearishAlligatorAoPullbackAndBreakoutAcrossFiftyCandles() {
+    fun confirmsBearishAlligatorWithRelaxedFortyCandleRules() {
         val result = M1AlligatorStrategy.evaluate(bearishSetup())
         assertEquals("DOWN", result.signal)
         assertTrue(result.strengthScore >= M1AlligatorStrategy.MIN_SCORE)
-        assertTrue(result.reason.contains("50 شمعة M1"))
+        assertTrue(result.reason.contains("40 شمعة M1"))
     }
 
     @Test
@@ -68,8 +68,8 @@ class M1AlligatorStrategyTest {
     @Test
     fun strategyDoesNotRequireASpecificAssetParameter() {
         assertEquals("Alligator Trend Continuation", M1AlligatorStrategy.STRATEGY_NAME)
-        assertEquals(50, M1AlligatorStrategy.REQUIRED_CANDLES)
-        assertEquals(70, M1AlligatorStrategy.MIN_SCORE)
+        assertEquals(40, M1AlligatorStrategy.REQUIRED_CANDLES)
+        assertEquals(55, M1AlligatorStrategy.MIN_SCORE)
     }
 
     private fun risingBars(size: Int): List<VisualCandle> =
