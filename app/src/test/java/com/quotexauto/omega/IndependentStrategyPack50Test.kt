@@ -41,6 +41,42 @@ class IndependentStrategyPack50Test {
     }
 
     @Test
+    fun supertrendContinuationProducesBothDirectionsOnConfirmedSyntheticTriggers() {
+        val engine = IndependentStrategyPack50.engineByName("Supertrend ATR Continuation")
+            ?: error("Supertrend engine is missing")
+        val base = IndicatorDecision(
+            signal = "SCAN", rsi = null, emaTrend = "غير محسوم",
+            macdTrend = "غير مستخدم", reason = "", closedCandles = 60
+        )
+
+        val rising = (0 until 60).map { i ->
+            val close = 100.0 + i * 0.10
+            val open = close - 0.02
+            VisualCandle(i * 20, open, close + 0.06, open - 0.06, close, true)
+        }
+        val risingLast = rising.last()
+        val upTrigger = VisualCandle(
+            1200, risingLast.close, risingLast.close + 0.20,
+            risingLast.close - 0.02, risingLast.close + 0.18, true
+        )
+        val up = engine.evaluate(rising, upTrigger, base)
+        assertEquals("UP", up.signal)
+
+        val falling = (0 until 60).map { i ->
+            val close = 100.0 - i * 0.10
+            val open = close + 0.02
+            VisualCandle(i * 20, open, open + 0.06, close - 0.06, close, false)
+        }
+        val fallingLast = falling.last()
+        val downTrigger = VisualCandle(
+            1200, fallingLast.close, fallingLast.close + 0.02,
+            fallingLast.close - 0.20, fallingLast.close - 0.18, false
+        )
+        val down = engine.evaluate(falling, downTrigger, base)
+        assertEquals("DOWN", down.signal)
+    }
+
+    @Test
     fun dispatchReturnsAtMostOneEngineForTheRequestedFamily() {
         val bars = (0 until 60).map { i ->
             val close = 100.0 + i * 0.08
