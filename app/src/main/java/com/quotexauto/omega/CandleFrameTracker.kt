@@ -54,6 +54,15 @@ class CandleFrameTracker {
         minuteIntervalId: Long? = null
     ): CandleTrackingResult {
         if (candles.isEmpty()) {
+            val emptyFrameMinuteDelta = if (minuteIntervalId != null && lastMinuteIntervalId != null) {
+                minuteIntervalId - lastMinuteIntervalId!!
+            } else null
+            if (emptyFrameMinuteDelta != null && emptyFrameMinuteDelta != 0L && emptyFrameMinuteDelta != 1L) {
+                pendingRolloverBaseline = null
+            } else if (emptyFrameMinuteDelta == 1L && pendingRolloverBaseline == null) {
+                val baseline = previous.filter { it.misses == 0 }
+                if (baseline.isNotEmpty()) pendingRolloverBaseline = baseline.toList()
+            }
             previous = previous.map { it.copy(misses = it.misses + 1) }.filter { it.misses <= 2 }
             return CandleTrackingResult(emptyList(), 0, 0, previous.size)
         }
