@@ -10,85 +10,148 @@ class PriceActionConfirmationGateTest {
     private val gate = PriceActionConfirmationGate()
 
     @Test
-    fun acceptsBullishM1CandleWithStrongBodyAndHighClose() {
-        val result = gate.evaluate(decision("UP"), candle(50.0, 100.0, 0.0, 70.0, true))
+    fun acceptsBullishPressureEvenWhenOneOfThreeCandlesIsBearish() {
+        val result = gate.evaluate(
+            decision("UP"),
+            listOf(
+                candle(50.0, 60.0),
+                candle(60.0, 68.0),
+                candle(68.0, 66.0)
+            )
+        )
 
         assertNotNull(result.decision)
         assertEquals("UP", result.decision?.signal)
         assertEquals(72, result.decision?.strengthScore)
-        assertTrue(result.reason.contains("تأكيد حركة السعر تحقق"))
+        assertEquals(0.8, result.directionalPressure!!, 1e-9)
+        assertTrue(result.reason.contains("آخر 3 شموع M1 مغلقة"))
     }
 
     @Test
-    fun acceptsBearishM1CandleWithStrongBodyAndLowClose() {
-        val result = gate.evaluate(decision("DOWN"), candle(70.0, 100.0, 0.0, 30.0, false))
+    fun acceptsBearishPressureEvenWhenOneOfThreeCandlesIsBullish() {
+        val result = gate.evaluate(
+            decision("DOWN"),
+            listOf(
+                candle(70.0, 60.0),
+                candle(60.0, 64.0),
+                candle(64.0, 54.0)
+            )
+        )
 
         assertNotNull(result.decision)
         assertEquals("DOWN", result.decision?.signal)
-        assertEquals(72, result.decision?.strengthScore)
+        assertEquals(-16.0 / 24.0, result.directionalPressure!!, 1e-9)
     }
 
     @Test
-    fun acceptsExactDirectionalClosePositionBoundaries() {
-        val up = gate.evaluate(decision("UP"), candle(30.0, 100.0, 0.0, 55.0, true))
-        val down = gate.evaluate(decision("DOWN"), candle(70.0, 100.0, 0.0, 45.0, false))
+    fun acceptsExactPositivePressureBoundary() {
+        val result = gate.evaluate(
+            decision("UP"),
+            listOf(
+                candle(50.0, 55.0),
+                candle(55.0, 52.0),
+                candle(52.0, 52.0)
+            )
+        )
 
-        assertNotNull(up.decision)
-        assertNotNull(down.decision)
+        assertNotNull(result.decision)
+        assertEquals(0.25, result.directionalPressure!!, 1e-9)
     }
 
     @Test
-    fun rejectsSmallBodyEvenWhenCandleColorMatches() {
-        val result = gate.evaluate(decision("UP"), candle(50.0, 100.0, 0.0, 58.0, true))
+    fun rejectsWeakPressureBelowThreshold() {
+        val result = gate.evaluate(
+            decision("UP"),
+            listOf(
+                candle(50.0, 54.0),
+                candle(54.0, 51.0),
+                candle(51.0, 51.0)
+            )
+        )
 
         assertNull(result.decision)
-        assertTrue(result.reason.contains("جسم الشمعة"))
+        assertEquals(1.0 / 7.0, result.directionalPressure!!, 1e-9)
+        assertTrue(result.reason.contains("تأكيد الضغط مرفوض"))
     }
 
     @Test
-    fun rejectsBullishCandleThatDoesNotCloseInUpper55Percent() {
-        val result = gate.evaluate(decision("UP"), candle(30.0, 100.0, 0.0, 52.0, true))
+    fun rejectsPressureOppositeToEngineDirection() {
+        val result = gate.evaluate(
+            decision("UP"),
+            listOf(
+                candle(70.0, 60.0),
+                candle(60.0, 64.0),
+                candle(64.0, 54.0)
+            )
+        )
 
         assertNull(result.decision)
-        assertTrue(result.reason.contains("موضع الإغلاق"))
+        assertTrue(result.reason.contains("اتجاه UP"))
     }
 
     @Test
-    fun rejectsBearishCandleThatDoesNotCloseInLower45Percent() {
-        val result = gate.evaluate(decision("DOWN"), candle(70.0, 100.0, 0.0, 48.0, false))
+    fun onlyLastThreeClosedCandlesAreUsed() {
+        val result = gate.evaluate(
+            decision("UP"),
+            listOf(
+                candle(100.0, 0.0),
+                candle(50.0, 60.0),
+                candle(60.0, 68.0),
+                candle(68.0, 66.0)
+            )
+        )
 
-        assertNull(result.decision)
-        assertTrue(result.reason.contains("موضع الإغلاق"))
+        assertNotNull(result.decision)
+        assertEquals(0.8, result.directionalPressure!!, 1e-9)
     }
 
     @Test
-    fun rejectsCandleColorThatConflictsWithSignalDirection() {
-        val result = gate.evaluate(decision("UP"), candle(70.0, 100.0, 0.0, 30.0, false))
+    fun rejectsFewerThanThreeClosedCandles() {
+        val result = gate.evaluate(
+            decision("UP"),
+            listOf(candle(50.0, 60.0), candle(60.0, 68.0))
+        )
 
         assertNull(result.decision)
-        assertTrue(result.reason.contains("لا يطابقان UP"))
+        assertTrue(result.reason.contains("آخر 3 شموع M1 مغلقة"))
+    }
+
+    @Test
+    fun rejectsInvalidOhlcData() {
+        val invalid = VisualCandle(
+            x = 30,
+            open = 50.0,
+            high = 45.0,
+            low = 40.0,
+            close = 55.0,
+            bullish = true
+        )
+        val result = gate.evaluate(
+            decision("UP"),
+            listOf(candle(50.0, 60.0), candle(60.0, 68.0), invalid)
+        )
+
+        assertNull(result.decision)
+        assertTrue(result.reason.contains("OHLC"))
     }
 
     @Test
     fun rejectsCandidateBelowUnchanged58PointFloor() {
-        val result = gate.evaluate(decision("UP", score = 57), candle(50.0, 100.0, 0.0, 70.0, true))
+        val result = gate.evaluate(
+            decision("UP", score = 57),
+            listOf(candle(50.0, 60.0), candle(60.0, 68.0), candle(68.0, 66.0))
+        )
 
         assertNull(result.decision)
         assertTrue(result.reason.contains("أقل من الحد الثابت 58/100"))
     }
 
     @Test
-    fun rejectsMissingOrInvalidFormingCandle() {
-        val missing = gate.evaluate(decision("UP"), null)
-        val invalid = gate.evaluate(decision("UP"), candle(50.0, 50.0, 50.0, 50.0, true))
-
-        assertNull(missing.decision)
-        assertNull(invalid.decision)
-    }
-
-    @Test
     fun rejectsScanWithoutDirectionalEngineCandidate() {
-        val result = gate.evaluate(decision("SCAN"), candle(50.0, 100.0, 0.0, 70.0, true))
+        val result = gate.evaluate(
+            decision("SCAN"),
+            listOf(candle(50.0, 60.0), candle(60.0, 68.0), candle(68.0, 66.0))
+        )
 
         assertNull(result.decision)
         assertTrue(result.reason.contains("لا يوجد مرشح اتجاهي"))
@@ -105,18 +168,16 @@ class PriceActionConfirmationGateTest {
         strategyName = "Test Strategy"
     )
 
-    private fun candle(
-        open: Double,
-        high: Double,
-        low: Double,
-        close: Double,
-        bullish: Boolean
-    ) = VisualCandle(
-        x = 100,
-        open = open,
-        high = high,
-        low = low,
-        close = close,
-        bullish = bullish
-    )
+    private fun candle(open: Double, close: Double): VisualCandle {
+        val high = maxOf(open, close) + 2.0
+        val low = minOf(open, close) - 2.0
+        return VisualCandle(
+            x = 100,
+            open = open,
+            high = high,
+            low = low,
+            close = close,
+            bullish = close > open
+        )
+    }
 }

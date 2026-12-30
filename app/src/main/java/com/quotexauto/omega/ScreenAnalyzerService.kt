@@ -533,9 +533,9 @@ class ScreenAnalyzerService : Service() {
                         chartMinuteAligned &&
                         historyReady &&
                         visualReady
-                val formingCandleForConfirmation = visionResult.allCandles.lastOrNull()
+                val lastThreeClosedCandles = visionResult.closedCandles.takeLast(3)
                 val priceActionEvaluation = if (hasDirection) {
-                    priceActionGate.evaluate(liveCandidate, formingCandleForConfirmation)
+                    priceActionGate.evaluate(liveCandidate, lastThreeClosedCandles)
                 } else null
                 val scoreReady =
                     liveCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE
@@ -564,7 +564,7 @@ class ScreenAnalyzerService : Service() {
                             "قوة المرشح أقل من الحد الثابت " +
                                 IndependentMarketStrategyRouter.MIN_FINAL_SCORE + "/100."
                         priceActionEvaluation == null ->
-                            "لا تتوفر شمعة جارية لتأكيد حركة السعر."
+                            "لا تتوفر آخر ثلاث شموع M1 مغلقة لتأكيد الضغط الاتجاهي."
                         else -> priceActionEvaluation.reason
                     }
 
@@ -576,7 +576,7 @@ class ScreenAnalyzerService : Service() {
                             finalCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
-                                    " ثُبتت الإشارة قبل موعد الدخول بين 3 و8 ثوانٍ بعد تحقق تأكيد الشمعة الجارية."
+                                    " ثُبتت الإشارة قبل موعد الدخول بين 3 و8 ثوانٍ بعد تحقق ضغط آخر ثلاث شموع M1 مغلقة."
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
@@ -590,7 +590,7 @@ class ScreenAnalyzerService : Service() {
                 }
 
                 val stableDecision = latchedDecision ?: IndependentMarketStrategyRouter.waitDecision(
-                    "بانتظار محاذاة الشموع واجتياز تأكيد حركة السعر للمحرك المختار.",
+                    "بانتظار محاذاة الشموع واجتياز تأكيد ضغط آخر ثلاث شموع مغلقة للمحرك المختار.",
                     0
                 )
                 val hasLockedSignal =

@@ -1,37 +1,33 @@
 package com.quotexauto.omega
 
 /**
- * Confirms a selected M1 engine's direction against the currently forming candle.
- *
- * The candle is still live (not closed) when this check runs 3-8 seconds before
- * the next minute. This is a pre-close price-action filter, not a closed-candle claim.
+ * Confirms the selected M1 engine's direction using directional pressure
+ * from the last three fully closed visual candles. The forming candle is
+ * intentionally excluded so that an intra-minute flicker cannot flip the gate.
  */
 data class PriceActionConfirmationResult(
     val decision: IndicatorDecision?,
     val reason: String,
-    val bodyRatio: Double? = null,
-    val closePosition: Double? = null
+    val directionalPressure: Double? = null,
+    val bullishBodyTotal: Double? = null,
+    val bearishBodyTotal: Double? = null
 ) {
     val confirmed: Boolean
         get() = decision != null
 }
 
 class PriceActionConfirmationGate(
-    private val minimumBodyRatio: Double = 0.15,
-    private val bullishClosePosition: Double = 0.55,
-    private val bearishClosePosition: Double = 0.45,
+    private val minimumDirectionalPressure: Double = 0.25,
     private val minimumScore: Int = IndependentMarketStrategyRouter.MIN_FINAL_SCORE
 ) {
     init {
-        require(minimumBodyRatio in 0.0..1.0)
-        require(bullishClosePosition in 0.0..1.0)
-        require(bearishClosePosition in 0.0..1.0)
+        require(minimumDirectionalPressure in 0.0..1.0)
         require(minimumScore in 0..100)
     }
 
     fun evaluate(
         candidate: IndicatorDecision,
-        formingCandle: VisualCandle?
+        closedCandles: List<VisualCandle>
     ): PriceActionConfirmationResult {
         if (candidate.signal != "UP" && candidate.signal != "DOWN") {
             return rejected("لا يوجد مرشح اتجاهي UP/DOWN من المحرك المختار.")
@@ -48,92 +44,86 @@ class PriceActionConfirmationGate(
             )
         }
 
-        val candle = formingCandle ?: return rejected(
-            "لم تُقرأ الشمعة الجارية اللازمة لتأكيد حركة السعر."
-        )
-        val values = listOf(candle.open, candle.high, candle.low, candle.close)
-        if (values.any { !it.isFinite() }) {
-            return rejected("بيانات OHLC للشمعة الجارية غير رقمية.")
-        }
-
-        val range = candle.high - candle.low
-        if (range <= 1e-8 ||
-            candle.open < candle.low - 0.02 ||
-            candle.open > candle.high + 0.02 ||
-            candle.close < candle.low - 0.02 ||
-            candle.close > candle.high + 0.02
-        ) {
-            return rejected("مدى الشمعة الجارية أو ترتيب OHLC غير صالح.")
-        }
-
-        val bodyRatio = kotlin.math.abs(candle.close - candle.open) / range
-        val closePosition = (candle.close - candle.low) / range
-        if (bodyRatio + 1e-9 < minimumBodyRatio) {
+        val candles = closedCandles.takeLast(3)
+        if (candles.size != 3) {
             return rejected(
-                "تأكيد السعر مرفوض: جسم الشمعة " + percent(bodyRatio) +
-                    "% أقل من الحد " + percent(minimumBodyRatio) + "%.",
-                bodyRatio,
-                closePosition
+                "تأكيد الضغط يحتاج آخر 3 شموع M1 مغلقة؛ المتاح " +
+                    candles.size + " فقط."
             )
         }
 
-        val directionMatches = when (candidate.signal) {
-            "UP" -> candle.bullish && candle.close > candle.open
-            "DOWN" -> !candle.bullish && candle.close < candle.open
-            else -> false
-        }
-        if (!directionMatches) {
-            return rejected(
-                "تأكيد السعر مرفوض: لون واتجاه الشمعة لا يطابقان " +
-                    candidate.signal + ".",
-                bodyRatio,
-                closePosition
-            )
-        }
-
-        val closePositionMatches = when (candidate.signal) {
-            "UP" -> closePosition + 1e-9 >= bullishClosePosition
-            "DOWN" -> closePosition - 1e-9 <= bearishClosePosition
-            else -> false
-        }
-        if (!closePositionMatches) {
-            val threshold = if (candidate.signal == "UP") {
-                bullishClosePosition
-            } else {
-                bearishClosePosition
+        for ((index, candle) in candles.withIndex()) {
+            val values = listOf(candle.open, candle.high, candle.low, candle.close)
+            if (values.any { !it.isFinite() }) {
+                return rejected("بيانات OHLC للشمعة المغلقة رقم " + (index + 1) + " غير رقمية.")
             }
+            if (candle.high - candle.low <= 1e-8 ||
+                candle.open < candle.low - 0.02 ||
+                candle.open > candle.high + 0.02 ||
+                candle.close < candle.low - 0.02 ||
+                candle.close > candle.high + 0.02
+            ) {
+                return rejected("مدى أو ترتيب OHLC غير صالح في إحدى الشموع المغلقة الثلاث.")
+            }
+        }
+
+        val bullishBodyTotal = candles.sumOf { (it.close - it.open).coerceAtLeast(0.0) }
+        val bearishBodyTotal = candles.sumOf { (it.open - it.close).coerceAtLeast(0.0) }
+        val totalBody = bullishBodyTotal + bearishBodyTotal
+        if (!totalBody.isFinite() || totalBody <= 1e-8) {
+            return rejected("أجسام الشموع الثلاث صغيرة جداً أو متعادلة؛ لا يمكن إثبات ضغط اتجاهي.")
+        }
+
+        val pressure = (bullishBodyTotal - bearishBodyTotal) / totalBody
+        val pressureMatches = when (candidate.signal) {
+            "UP" -> pressure + 1e-9 >= minimumDirectionalPressure
+            "DOWN" -> pressure - 1e-9 <= -minimumDirectionalPressure
+            else -> false
+        }
+        if (!pressureMatches) {
+            val threshold = percent(minimumDirectionalPressure * 100.0)
+            val required = if (candidate.signal == "UP") "≥ +$threshold%" else "≤ -$threshold%"
             return rejected(
-                "تأكيد السعر مرفوض: موضع الإغلاق " + percent(closePosition) +
-                    "% لا يحقق حد " + candidate.signal + " (" +
-                    percent(threshold) + "%).",
-                bodyRatio,
-                closePosition
+                "تأكيد الضغط مرفوض: ضغط الشموع الثلاث = " + signedPercent(pressure) +
+                    "%؛ المطلوب للاتجاه " + candidate.signal + " هو " + required + ".",
+                pressure,
+                bullishBodyTotal,
+                bearishBodyTotal
             )
         }
 
-        val reason = "تأكيد حركة السعر تحقق: شمعة " + candidate.signal +
-            " بلون واتجاه متوافقين، جسمها " + percent(bodyRatio) +
-            "% (الحد " + percent(minimumBodyRatio) + "%)، وإغلاقها عند " +
-            percent(closePosition) + "% من المدى. المحرك المثبت: " +
-            candidate.strategyName + "."
+        val reason = "تأكيد ضغط الشموع تحقق: P=" + signedPercent(pressure) +
+            "% من آخر 3 شموع M1 مغلقة؛ أجسام الشراء=" +
+            percent(bullishBodyTotal) + " وأجسام البيع=" + percent(bearishBodyTotal) +
+            ". الحد المطلوب ±" + percent(minimumDirectionalPressure * 100.0) +
+            "%. المحرك المثبت: " + candidate.strategyName + "."
         return PriceActionConfirmationResult(
             decision = candidate.copy(reason = candidate.reason + " " + reason),
             reason = reason,
-            bodyRatio = bodyRatio,
-            closePosition = closePosition
+            directionalPressure = pressure,
+            bullishBodyTotal = bullishBodyTotal,
+            bearishBodyTotal = bearishBodyTotal
         )
     }
 
     private fun rejected(
         reason: String,
-        bodyRatio: Double? = null,
-        closePosition: Double? = null
+        pressure: Double? = null,
+        bullishBodyTotal: Double? = null,
+        bearishBodyTotal: Double? = null
     ) = PriceActionConfirmationResult(
         decision = null,
         reason = reason,
-        bodyRatio = bodyRatio,
-        closePosition = closePosition
+        directionalPressure = pressure,
+        bullishBodyTotal = bullishBodyTotal,
+        bearishBodyTotal = bearishBodyTotal
     )
 
-    private fun percent(value: Double): Int = kotlin.math.round(value * 100.0).toInt()
+    private fun signedPercent(value: Double): Int {
+        val rounded = kotlin.math.round(value * 100.0).toInt()
+        return if (rounded > 0) "+$rounded" else rounded.toString()
+    }
+
+    private fun percent(value: Double): Int =
+        kotlin.math.round(value).toInt()
 }
