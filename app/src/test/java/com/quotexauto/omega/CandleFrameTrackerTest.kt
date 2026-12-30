@@ -20,12 +20,21 @@ class CandleFrameTrackerTest {
         ))
 
         // The chart scrolls by one candle and the former live candle finalizes.
-        val after = tracker.update(frame(firstIndex = 1, mutateCandle56 = true), 11L).candles
+        val rollover = tracker.update(frame(firstIndex = 1, mutateCandle56 = true), 11L)
+        val after = rollover.candles
         val newestClosed = after[after.lastIndex - 1]
 
+        assertTrue(rollover.verifiedRollover)
         assertEquals(oldFormingId, newestClosed.trackId)
         assertTrue(after.last().trackId != oldFormingId)
-        assertTrue(guard.observe(11L, newestClosed.trackId, after.last().trackId))
+        assertTrue(
+            guard.observe(
+                11L,
+                newestClosed.trackId,
+                after.last().trackId,
+                rolloverVerifiedByTracker = rollover.verifiedRollover
+            )
+        )
         assertTrue(guard.isAlignedFor(11L))
     }
 
@@ -70,9 +79,18 @@ class CandleFrameTrackerTest {
         ))
 
         // The chart finally advances, but the synchronized clock is still in minute 26.
-        val rolled = tracker.update(frame(firstIndex = 1, mutateCandle56 = true), 26L).candles
+        val rolledResult = tracker.update(frame(firstIndex = 1, mutateCandle56 = true), 26L)
+        val rolled = rolledResult.candles
+        assertTrue(rolledResult.verifiedRollover)
         assertEquals(oldFormingId, rolled[rolled.lastIndex - 1].trackId)
-        assertTrue(guard.observe(26L, rolled[rolled.lastIndex - 1].trackId, rolled.last().trackId))
+        assertTrue(
+            guard.observe(
+                26L,
+                rolled[rolled.lastIndex - 1].trackId,
+                rolled.last().trackId,
+                rolloverVerifiedByTracker = rolledResult.verifiedRollover
+            )
+        )
     }
 
     @Test
