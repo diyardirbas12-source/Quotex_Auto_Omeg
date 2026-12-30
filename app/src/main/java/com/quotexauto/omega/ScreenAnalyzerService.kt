@@ -317,7 +317,7 @@ class ScreenAnalyzerService : Service() {
         MarketScreenMetadataStore.setTimeframe(this, "M1")
         timeframeConfirmedForSession = true
         PaperSignalJournal.invalidateAllPending(this)
-        MarketScreenMetadataStore.setStatus(this, "جارٍ التحقق من الزوج والإطار الحاليين قبل السماح بالإشارات")
+        MarketScreenMetadataStore.setStatus(this, "جارٍ تحليل مخطط M1؛ تأكيد الزوج مطلوب لسجل النتائج فقط")
         VisionStateStore.reset(this, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
         VisionStateStore.setStatus(this, true, "بدأت مشاركة الشاشة؛ بانتظار أول إطار من Quotex")
         showOverlay()
@@ -869,7 +869,7 @@ class ScreenAnalyzerService : Service() {
                     } else if (parsed.ambiguousPair || parsed.ambiguousTimeframe) {
                         MarketScreenMetadataStore.setStatus(
                             this@ScreenAnalyzerService,
-                            "بيانات الزوج أو الإطار ملتبسة؛ أُوقفت الإشارات حتى يظهر اختيار واحد واضح."
+                            "بيانات الزوج أو الإطار ملتبسة؛ لن يُسجل زوج غير مؤكد، ويُتحقق من M1 عبر انتقال الشمعة."
                         )
                     } else if (parsed.uniquePair != null || parsed.uniqueTimeframe != null) {
                         MarketScreenMetadataStore.setStatus(
@@ -883,7 +883,7 @@ class ScreenAnalyzerService : Service() {
                             ) {
                                 "استُبعد نص نافذة Q-LENS العائمة من التعرف؛ صغّر النافذة أو حرّكها حتى يظهر اسم الزوج وإطار الرسم من Quotex بوضوح."
                             } else {
-                                "لم تُقرأ هوية الزوج والإطار من الشاشة؛ لا تُصدر إشارة على بيانات غير مؤكدة."
+                                "لم تُقرأ هوية الزوج والإطار؛ تحليل الشموع يستمر على مخطط M1 الحالي، دون تسجيل نتائج مرتبطة بزوج غير مؤكد."
                             }
                         MarketScreenMetadataStore.setStatus(
                             this@ScreenAnalyzerService,
