@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 23.3.3  |  53 INDEPENDENT M1 ENGINES", color = accent, fontSize = 23.sp)
+                        Text("Q-LENS 23.3.4  |  53 INDEPENDENT M1 ENGINES", color = accent, fontSize = 23.sp)
                         Text("M1 ENTRY • 5 MARKET FAMILIES • 55+ CLOSED CANDLES • SIGNAL T-5s", color = Color.LightGray, fontSize = 10.sp)
                         Text("53 محركاً مستقلاً: Alligator وEMA20/40 وBollinger، إضافة إلى 50 محركاً جديداً. مصنّف السوق يحدد الحالة ثم يختار محركاً واحداً فقط؛ لا يجمع إشارات الاستراتيجيات.", color = Color.LightGray, fontSize = 10.sp)
                         Text("يتبع الأصل المفتوح حالياً على مخطط Quotex؛ غيّر الأصل من المنصة لتطبيق الاستراتيجية نفسها عليه.", color = Color.LightGray, fontSize = 10.sp)
