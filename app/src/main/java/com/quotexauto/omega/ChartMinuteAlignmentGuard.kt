@@ -19,7 +19,8 @@ internal class ChartMinuteAlignmentGuard {
     fun observe(
         intervalId: Long,
         latestClosedTrackId: Long,
-        currentFormingTrackId: Long
+        currentFormingTrackId: Long,
+        rolloverVerifiedByTracker: Boolean = false
     ): Boolean {
         if (intervalId <= 0L || latestClosedTrackId <= 0L || currentFormingTrackId <= 0L) {
             alignedIntervalId = Long.MIN_VALUE
@@ -47,9 +48,12 @@ internal class ChartMinuteAlignmentGuard {
             val closedExactlyPreviousTrack = expectedClosedTrackId > 0L &&
                 latestClosedTrackId == expectedClosedTrackId &&
                 currentFormingTrackId != expectedClosedTrackId
-            if (closedExactlyPreviousTrack) {
+            val verifiedBySequence = isConsecutiveMinute &&
+                rolloverVerifiedByTracker &&
+                latestClosedTrackId != currentFormingTrackId
+            if (closedExactlyPreviousTrack || verifiedBySequence) {
                 alignedIntervalId = intervalId
-                alignedClosedTrackId = expectedClosedTrackId
+                alignedClosedTrackId = latestClosedTrackId
                 expectedClosedTrackId = 0L
                 formingTrackId = currentFormingTrackId
                 formingTrackSinceInterval = intervalId
@@ -85,9 +89,12 @@ internal class ChartMinuteAlignmentGuard {
             expectedClosedTrackId > 0L &&
             latestClosedTrackId == expectedClosedTrackId &&
             currentFormingTrackId != expectedClosedTrackId
-        if (closedExpectedTrack) {
+        val verifiedLateRollover = expectedCloseIntervalId == intervalId &&
+            rolloverVerifiedByTracker &&
+            latestClosedTrackId != currentFormingTrackId
+        if (closedExpectedTrack || verifiedLateRollover) {
             alignedIntervalId = intervalId
-            alignedClosedTrackId = expectedClosedTrackId
+            alignedClosedTrackId = latestClosedTrackId
             expectedClosedTrackId = 0L
             formingTrackId = currentFormingTrackId
             formingTrackSinceInterval = intervalId
