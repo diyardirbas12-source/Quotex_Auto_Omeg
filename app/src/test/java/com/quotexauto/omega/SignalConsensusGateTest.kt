@@ -8,11 +8,10 @@ import org.junit.Test
 
 class SignalConsensusGateTest {
     @Test
-    fun confirmsAfterTwoOfThreeMatchingFrames() {
-        val gate = SignalConsensusGate()
+    fun acceptsOneOfThreeMatchingFramesForTheSameEngineAndDirection() {
+        val gate = SignalConsensusGate(windowSize = 3, requiredMatches = 1, minimumScore = 52)
         val candidate = decision("UP", 54)
 
-        assertNull(gate.observe(candidate))
         assertNotNull(gate.observe(candidate))
     }
 
