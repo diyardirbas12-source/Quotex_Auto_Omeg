@@ -185,8 +185,28 @@ private data class IndependentCandidate(
 )
 
 private object IndependentStrategyMath {
-    fun hasSetup(engine: StandaloneM1Strategy, bars: List<VisualCandle>, forming: VisualCandle?): Boolean =
-        candidate(engine.rule, bars, forming) != null
+    fun hasSetup(engine: StandaloneM1Strategy, bars: List<VisualCandle>, forming: VisualCandle?): Boolean {
+        val setup = candidate(engine.rule, bars, forming) ?: return false
+        if (forming == null) return true
+        if (!IndependentMarketRegimeClassifier.valid(forming) || forming.x <= bars.last().x) return false
+
+        val up = setup.direction == "UP"
+        val body = forming.bodyRatio()
+        val closePosition = forming.closePosition()
+        val directionalClose = if (up) closePosition else 1.0 - closePosition
+        val confirmsDirection = if (up) {
+            forming.close > forming.open &&
+                forming.close >= bars.last().close &&
+                directionalClose >= 0.58
+        } else {
+            forming.close < forming.open &&
+                forming.close <= bars.last().close &&
+                directionalClose >= 0.58
+        }
+        val averageRange = atr(bars, 14).coerceAtLeast(1e-8)
+        val rangeRatio = (forming.high - forming.low) / averageRange
+        return confirmsDirection && body >= 0.24 && rangeRatio in 0.12..2.45
+    }
 
     fun evaluate(
         engine: StandaloneM1Strategy,
