@@ -7,7 +7,7 @@ android {
     namespace = "com.quotexauto.omega"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.quotexauto.visionalligator"
+        applicationId = "com.quotexauto.visionalligator23"
         minSdk = 26
         targetSdk = 35
         versionCode = 53
