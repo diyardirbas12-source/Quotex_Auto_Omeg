@@ -55,7 +55,8 @@ class QuotexClockSynchronizer(
         }.distinct()
 
         if (candidates.isEmpty()) return false
-        val stableCandidates = if (pendingCandidateOffsets.isEmpty()) {
+        val hadPreviousCandidates = pendingCandidateOffsets.isNotEmpty()
+        val stableCandidates = if (!hadPreviousCandidates) {
             emptyList()
         } else {
             candidates.filter { current ->
@@ -65,12 +66,20 @@ class QuotexClockSynchronizer(
             }
         }
         pendingCandidateOffsets = candidates
-        if (stableCandidates.isEmpty()) return false
 
-        val spread = (stableCandidates.maxOrNull() ?: return false) -
-            (stableCandidates.minOrNull() ?: return false)
-        if (spread > 1_000L) return false
-        val newOffset = median(stableCandidates)
+        // A single visible clock value can seed synchronization immediately;
+        // the next stable read completes it. When multiple time values are
+        // visible, wait until one proves stable across successive captures.
+        val newOffset = when {
+            stableCandidates.isNotEmpty() -> {
+                val spread = (stableCandidates.maxOrNull() ?: return false) -
+                    (stableCandidates.minOrNull() ?: return false)
+                if (spread > 1_000L) return false
+                median(stableCandidates)
+            }
+            !hadPreviousCandidates && candidates.size == 1 -> candidates.single()
+            else -> return false
+        }
 
         if (offsets.isNotEmpty()) {
             val current = median(offsets.toList())
