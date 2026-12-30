@@ -101,6 +101,7 @@ class ScreenAnalyzerService : Service() {
     private val minuteClock = MonotonicMinuteClock()
     private val quotexClock = QuotexClockSynchronizer()
     private val chartMinuteAlignmentGuard = ChartMinuteAlignmentGuard()
+    private val minuteStrategySelectionLatch = MinuteStrategySelectionLatch(requiredStableReads = 3)
     private var activeIntervalId = Long.MIN_VALUE
     private val minuteLatch = MinuteSignalLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
@@ -296,6 +297,7 @@ class ScreenAnalyzerService : Service() {
         lastQualificationReason = "محركات مستقلة؛ اختيار استراتيجية واحدة فقط حسب حالة السوق."
         quotexClock.reset()
         chartMinuteAlignmentGuard.reset()
+        minuteStrategySelectionLatch.reset()
         latchedDecision = IndependentMarketStrategyRouter.waitDecision(
             "اختر إطار M1؛ يختار موجّه السوق محركًا مستقلًا واحدًا من 53 محركًا وفق حالة السوق.",
             0
@@ -444,6 +446,12 @@ class ScreenAnalyzerService : Service() {
                         currentFormingTrackId = visionResult.allCandles.lastOrNull()?.trackId ?: 0L,
                         rolloverVerifiedByTracker = visionResult.verifiedMinuteRollover
                     )
+                val marketSelection = minuteStrategySelectionLatch.observe(
+                    intervalId = intervalId,
+                    closedCandles = visionResult.closedCandles
+                )
+                val selectedMarketState = marketSelection?.state
+                val selectionLocked = marketSelection?.locked == true
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
                 val selectedDecision = when {
                     activeTimeframe != "M1" -> IndependentMarketStrategyRouter.waitDecision(
@@ -455,9 +463,18 @@ class ScreenAnalyzerService : Service() {
                         visionResult.closedCandles.size
                     )
                     !chartMinuteAligned -> IndependentMarketStrategyRouter.preview(
-                        visibleClosedCandles = visionResult.closedCandles
+                        visibleClosedCandles = visionResult.closedCandles,
+                        selectedState = selectedMarketState,
+                        selectionLocked = selectionLocked
                     ).copy(
-                        reason = "المحاذاة الزمنية لم تكتمل بعد؛ تم تصنيف السوق واختيار المحرك المرشح دون إصدار دخول حتى يتأكد انتقال الشمعة."
+                        reason = "المحاذاة الزمنية لم تكتمل بعد؛ تم تثبيت/ترشيح محرك الدقيقة دون إصدار دخول حتى يتأكد انتقال الشمعة."
+                    )
+                    !selectionLocked -> IndependentMarketStrategyRouter.preview(
+                        visibleClosedCandles = visionResult.closedCandles,
+                        selectedState = selectedMarketState,
+                        selectionLocked = false
+                    ).copy(
+                        reason = "جارٍ تثبيت محرك واحد لهذه الدقيقة؛ لن يتبدل المحرك أثناء الدقيقة بعد اكتمال ثلاث قراءات متتالية."
                     )
                     visionResult.diagnostics.visualFreezeFrames >= 7 -> IndependentMarketStrategyRouter.waitDecision(
                         "الرسم متجمّد؛ تم إيقاف تحليل الاستراتيجية المختارة حتى تعود بيانات الشموع للتحديث.",
@@ -475,7 +492,9 @@ class ScreenAnalyzerService : Service() {
                             },
                             diagnosticBase = baseDecision.copy(
                                 closedCandles = visionResult.closedCandles.size
-                            )
+                            ),
+                            selectedState = selectedMarketState,
+                            fixedSelection = true
                         )
                     }
                 }
