@@ -6,97 +6,104 @@ import org.junit.Test
 
 class ChartMinuteAlignmentGuardTest {
     @Test
-    fun requiresThePriorFormingTrackToBecomeTheNewestClosedCandle() {
+    fun alignsWithinTheSameMinuteAfterTwoStableCandleIdentityReads() {
         val guard = ChartMinuteAlignmentGuard()
-        assertFalse(guard.observe(10L, 9L, 10L))
-        assertFalse(guard.observe(10L, 9L, 10L))
-        assertTrue(guard.observe(11L, 10L, 11L))
-        assertTrue(guard.isAlignedFor(11L))
-        assertFalse(guard.isAlignedFor(10L))
+        assertFalse(guard.observe(10L, latestClosedTrackId = 9L, currentFormingTrackId = 10L))
+        assertTrue(guard.observe(10L, latestClosedTrackId = 9L, currentFormingTrackId = 10L))
+        assertTrue(guard.isAlignedFor(10L))
+        assertTrue(guard.observe(10L, latestClosedTrackId = 9L, currentFormingTrackId = 10L))
     }
 
     @Test
-    fun refusesAStaleChartEvenWhenTheVisibleClockMovesToANewMinute() {
+    fun resetsAlignmentAtTheNextMinuteAndReconfirmsTheNewCandlePair() {
         val guard = ChartMinuteAlignmentGuard()
-        assertFalse(guard.observe(20L, 99L, 100L))
-        assertFalse(guard.observe(21L, 99L, 100L))
+        assertFalse(guard.observe(20L, 19L, 20L))
+        assertTrue(guard.observe(20L, 19L, 20L))
+        assertTrue(guard.isAlignedFor(20L))
+
+        assertFalse(guard.observe(21L, 20L, 21L))
         assertFalse(guard.isAlignedFor(21L))
-        assertFalse(guard.observe(21L, 99L, 100L))
+        assertTrue(guard.observe(21L, 20L, 21L))
+        assertTrue(guard.isAlignedFor(21L))
     }
 
     @Test
-    fun canRecoverWhenTheExpectedCandleAppearsLaterWithinTheSameMinute() {
+    fun trackReassignmentOnlyRequiresTwoFreshReadsNotAnotherMinute() {
         val guard = ChartMinuteAlignmentGuard()
-        assertFalse(guard.observe(30L, 199L, 200L))
-        assertFalse(guard.observe(31L, 199L, 200L))
-        assertTrue(guard.observe(31L, 200L, 201L))
+        assertFalse(guard.observe(30L, 29L, 30L))
+        assertTrue(guard.observe(30L, 29L, 30L))
+        assertTrue(guard.isAlignedFor(30L))
+
+        assertFalse(guard.observe(30L, 29L, 31L))
+        assertFalse(guard.isAlignedFor(30L))
+        assertTrue(guard.observe(30L, 29L, 31L))
+        assertTrue(guard.isAlignedFor(30L))
     }
 
     @Test
-    fun rejectsLateCandleRolloverAfterMoreThanOneMinute() {
+    fun neverAlignsWhenClosedAndFormingIdsAreTheSame() {
         val guard = ChartMinuteAlignmentGuard()
-        assertFalse(guard.observe(40L, 299L, 300L))
-        assertFalse(guard.observe(41L, 299L, 300L))
-        assertFalse(guard.observe(42L, 300L, 301L))
-        // Rebase on the currently visible candle; only the next exact rollover qualifies.
-        assertFalse(guard.observe(42L, 300L, 301L))
-        assertTrue(guard.observe(43L, 301L, 302L))
+        repeat(5) {
+            assertFalse(guard.observe(40L, latestClosedTrackId = 400L, currentFormingTrackId = 400L))
+        }
+        assertFalse(guard.isAlignedFor(40L))
     }
 
     @Test
-    fun invalidatesAlignmentIfTheFormingTrackChangesMidMinute() {
+    fun requiresNonZeroCandleIdentity() {
         val guard = ChartMinuteAlignmentGuard()
-        assertFalse(guard.observe(50L, 399L, 400L))
-        assertTrue(guard.observe(51L, 400L, 401L))
-        assertFalse(guard.observe(51L, 400L, 402L))
-        assertFalse(guard.isAlignedFor(51L))
-        assertTrue(guard.observe(52L, 402L, 403L))
+        assertFalse(guard.observe(50L, 0L, 501L))
+        assertFalse(guard.observe(50L, 500L, 0L))
+        assertFalse(guard.isAlignedFor(50L))
     }
 
     @Test
-    fun invalidatesAlignmentIfTheNewestClosedTrackChangesMidMinute() {
+    fun trackerVerifiedRolloverCanAlignImmediately() {
         val guard = ChartMinuteAlignmentGuard()
-        assertFalse(guard.observe(55L, 499L, 500L))
-        assertTrue(guard.observe(56L, 500L, 501L))
-        assertFalse(guard.observe(56L, 502L, 501L))
-        assertFalse(guard.isAlignedFor(56L))
+        assertFalse(guard.observe(60L, 599L, 600L))
+        assertTrue(
+            guard.observe(
+                61L,
+                latestClosedTrackId = 1601L,
+                currentFormingTrackId = 1602L,
+                rolloverVerifiedByTracker = true
+            )
+        )
+        assertTrue(guard.isAlignedFor(61L))
     }
 
     @Test
-    fun acceptsTrackerVerifiedRolloverWhenTrackIdsWereRebuiltByVisualDetection() {
+    fun invalidTrackerEvidenceDoesNotAlignWhenTrackIdsAreEqual() {
         val guard = ChartMinuteAlignmentGuard()
-        assertFalse(guard.observe(70L, 699L, 700L))
-        // The tracker compared the six-candle sequence and proved a rollover,
-        // but the detector legitimately assigned new IDs after a chart rescale.
-        assertTrue(guard.observe(
-            71L,
-            latestClosedTrackId = 1701L,
-            currentFormingTrackId = 1702L,
-            rolloverVerifiedByTracker = true
-        ))
-        assertTrue(guard.isAlignedFor(71L))
+        assertFalse(
+            guard.observe(
+                70L,
+                latestClosedTrackId = 700L,
+                currentFormingTrackId = 700L,
+                rolloverVerifiedByTracker = true
+            )
+        )
+        assertFalse(guard.isAlignedFor(70L))
     }
 
     @Test
-    fun trackerEvidenceCannotAlignAfterSkippingAWholeMinute() {
+    fun resetRequiresTwoNewStableReads() {
         val guard = ChartMinuteAlignmentGuard()
         assertFalse(guard.observe(80L, 799L, 800L))
-        assertFalse(guard.observe(
-            82L,
-            latestClosedTrackId = 1801L,
-            currentFormingTrackId = 1802L,
-            rolloverVerifiedByTracker = true
-        ))
-        assertFalse(guard.isAlignedFor(82L))
+        assertTrue(guard.observe(80L, 799L, 800L))
+        guard.reset()
+        assertFalse(guard.observe(80L, 799L, 800L))
+        assertFalse(guard.isAlignedFor(80L))
+        assertTrue(guard.observe(80L, 799L, 800L))
     }
 
     @Test
-    fun resetRequiresANewVerifiedRollover() {
+    fun oneOrMoreSkippedIntervalsDoNotReuseOldAlignment() {
         val guard = ChartMinuteAlignmentGuard()
-        assertFalse(guard.observe(60L, 499L, 500L))
-        assertTrue(guard.observe(61L, 500L, 501L))
-        guard.reset()
-        assertFalse(guard.observe(61L, 500L, 501L))
-        assertFalse(guard.isAlignedFor(61L))
+        assertFalse(guard.observe(90L, 899L, 900L))
+        assertTrue(guard.observe(90L, 899L, 900L))
+        assertFalse(guard.observe(92L, 901L, 902L))
+        assertFalse(guard.isAlignedFor(92L))
+        assertTrue(guard.observe(92L, 901L, 902L))
     }
 }
