@@ -52,8 +52,19 @@ class QuotexClockSynchronizerTest {
         val base = LocalDateTime.of(2026, 12, 28, 22, 36, 50)
             .toInstant(ZoneOffset.UTC).toEpochMilli()
         assertFalse(sync.observe("22:36:50 00:01:00", base))
-        assertTrue(sync.observe("22:36:55 00:00:55", base + 5_000L))
-        assertEquals(base + 5_000L, sync.now(base + 5_000L))
+        assertFalse(sync.observe("22:36:55 00:00:55", base + 5_000L))
+        assertTrue(sync.observe("22:37:00 00:00:50", base + 10_000L))
+        assertEquals(base + 10_000L, sync.now(base + 10_000L))
+    }
+
+    @Test
+    fun countdownAloneCannotSynchronizeAsAClock() {
+        val sync = QuotexClockSynchronizer()
+        val base = LocalDateTime.of(2026, 12, 28, 22, 36, 50)
+            .toInstant(ZoneOffset.UTC).toEpochMilli()
+        assertFalse(sync.observe("00:01:00", base))
+        assertFalse(sync.observe("00:00:55", base + 5_000L))
+        assertEquals(null, sync.now(base + 5_000L))
     }
 
 }
