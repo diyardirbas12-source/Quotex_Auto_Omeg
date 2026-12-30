@@ -283,7 +283,7 @@ object M1AlligatorStrategy {
         val label = if (direction == "UP") "صاعد" else "هابط"
         val aoDelta = aoNow - aoTwoBarsAgo
         val reason =
-            "${if (direction == "UP") "صعود UP" else "هبوط DOWN"} — قراءة 50 شمعة M1 مغلقة: " +
+            "${if (direction == "UP") "صعود UP" else "هبوط DOWN"} — قراءة 40 شمعة M1 مغلقة: " +
                 "ترتيب Alligator وميله متوافقان؛ AO=${fmt(aoNow)} ويتحسن؛ " +
                 "RSI=${fmt(rsi)}؛ ارتداد ثم إغلاق خارج نطاق شمعتين؛ " +
                 "ATR ratio=${fmt(volatilityRatio)}؛ الامتداد=${fmt(extensionAtr)} ATR. " +
