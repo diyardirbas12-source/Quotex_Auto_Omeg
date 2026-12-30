@@ -36,9 +36,9 @@ object IndependentMarketRegimeClassifier {
         val efficiency = if (path > 1e-8) (displacement / path).coerceIn(0.0, 1.0) else 0.0
         val displacementAtr = displacement / atr
         val basicRegime = when {
-            efficiency >= 0.34 && displacementAtr >= 0.55 -> IndependentMarketRegime.TREND
-            efficiency <= 0.55 && displacementAtr <= 1.50 -> IndependentMarketRegime.RANGE
-            else -> IndependentMarketRegime.TRANSITIONAL
+            efficiency >= 0.28 && displacementAtr >= 0.40 -> IndependentMarketRegime.TREND
+            efficiency <= 0.68 && displacementAtr <= 1.80 -> IndependentMarketRegime.RANGE
+            else -> if (displacementAtr >= 0.85) IndependentMarketRegime.TREND else IndependentMarketRegime.RANGE
         }
         // Keep a special regime only when its own family has a closed-candle setup.
         // Otherwise fall back to the base trend/range classification instead of
@@ -49,8 +49,8 @@ object IndependentMarketRegimeClassifier {
             IndependentStrategyPack50.select(it, bars, null) != null
         } ?: false
         val regime = if (detectedSpecial != null && specialHasSetup) detectedSpecial else basicRegime
-        val trendMature = bars.size >= M1AlligatorStrategy.REQUIRED_CANDLES &&
-            efficiency >= 0.62 && displacementAtr >= 1.15
+        val trendMature = bars.size >= 40 &&
+            efficiency >= 0.48 && displacementAtr >= 0.75
         val selected = when (regime) {
             IndependentMarketRegime.TREND -> when {
                 trendMature -> M1AlligatorStrategy.STRATEGY_NAME
@@ -115,7 +115,7 @@ object MovingAverageOnlyStrategy {
         closed: List<VisualCandle>, trigger: VisualCandle?,
         tuning: BollingerMaAdaptiveLearner.Tuning, base: IndicatorDecision
     ): IndicatorDecision {
-        if (closed.size < 40 || trigger == null) return wait(base, closed.size, "استراتيجية المتوسطات مختارة؛ بانتظار شمعة تأكيد.")
+        if (closed.size < 35 || trigger == null) return wait(base, closed.size, "استراتيجية المتوسطات مختارة؛ بانتظار شمعة تأكيد.")
         val closes = closed.map { it.close }
         val fast = IndependentMarketRegimeClassifier.ema(closes, 20)
         val slow = IndependentMarketRegimeClassifier.ema(closes, 40)
@@ -124,12 +124,12 @@ object MovingAverageOnlyStrategy {
         val i = closed.lastIndex
         val slope = (fast.last() - fast[(i - 4).coerceAtLeast(0)]) / atr
         val direction = when {
-            fast.last() > slow.last() && slope >= 0.025 -> "UP"
-            fast.last() < slow.last() && slope <= -0.025 -> "DOWN"
+            fast.last() > slow.last() && slope >= 0.010 -> "UP"
+            fast.last() < slow.last() && slope <= -0.010 -> "DOWN"
             else -> return wait(base, closed.size, "اصطفاف EMA20/EMA40 غير مؤكد؛ لم تُستخدم Bollinger.")
         }
         val up = direction == "UP"
-        val tolerance = atr * tuning.pullbackToleranceAtr.coerceIn(0.18, 0.55)
+        val tolerance = atr * tuning.pullbackToleranceAtr.coerceIn(0.25, 0.75)
         val pullback = (i - 5..i).firstOrNull {
             closed[it].low <= fast[it] + tolerance && closed[it].high >= fast[it] - tolerance
         } ?: return wait(base, closed.size, "الاتجاه واضح، لكن لا يوجد تصحيح إلى EMA20.")
@@ -142,10 +142,10 @@ object MovingAverageOnlyStrategy {
         val directionalClose = if (up) closePos else 1.0 - closePos
         val rangeAtr = (trigger.high - trigger.low) / atr
         val extension = abs(trigger.close - fast.last()) / atr
-        val aligned = if (up) trigger.close > trigger.open && trigger.close > closed.last().close && trigger.close > fast.last()
-            else trigger.close < trigger.open && trigger.close < closed.last().close && trigger.close < fast.last()
-        if (!aligned || impulse < atr * 0.20 || body < tuning.minimumBodyRatio ||
-            directionalClose < 0.55 || rangeAtr !in 0.10..2.4 || extension > tuning.maximumExtensionAtr
+        val aligned = if (up) trigger.close > trigger.open && trigger.close > fast.last()
+            else trigger.close < trigger.open && trigger.close < fast.last()
+        if (!aligned || impulse < atr * 0.08 || body < tuning.minimumBodyRatio ||
+            directionalClose < 0.46 || rangeAtr !in 0.05..3.2 || extension > tuning.maximumExtensionAtr
         ) return wait(base, closed.size, "استراتيجية المتوسطات فقط: شروط استمرار الاتجاه بعد التصحيح غير مكتملة.")
         val score = (58.0 + body.coerceIn(0.0, 1.0) * 13.0 +
             directionalClose * 10.0 + abs(slope).coerceIn(0.0, 0.55) * 16.0 +
@@ -191,7 +191,7 @@ object BollingerBandsOnlyStrategy {
         closed: List<VisualCandle>, trigger: VisualCandle?,
         tuning: BollingerMaAdaptiveLearner.Tuning, base: IndicatorDecision
     ): IndicatorDecision {
-        if (closed.size < 40 || trigger == null) return wait(base, closed.size, "استراتيجية Bollinger مختارة؛ بانتظار تأكيد شمعة الارتداد.")
+        if (closed.size < 35 || trigger == null) return wait(base, closed.size, "استراتيجية Bollinger مختارة؛ بانتظار تأكيد شمعة الارتداد.")
         val sample = closed.takeLast(20).map { it.close }
         val mean = sample.average()
         val deviation = sqrt(sample.sumOf { (it - mean) * (it - mean) } / sample.size)
@@ -205,11 +205,11 @@ object BollingerBandsOnlyStrategy {
         val lastPos = IndependentMarketRegimeClassifier.closePosition(last)
         val triggerPos = IndependentMarketRegimeClassifier.closePosition(trigger)
         val lowerReject = last.low <= bands.lower + atr * 0.35 && last.close > bands.lower &&
-            lowerWick >= 0.18 && lastPos >= 0.52
+            lowerWick >= 0.10 && lastPos >= 0.45
         val upperReject = last.high >= bands.upper - atr * 0.35 && last.close < bands.upper &&
-            upperWick >= 0.18 && lastPos <= 0.48
-        val up = lowerReject && trigger.close > trigger.open && trigger.close > last.close && triggerPos >= 0.54
-        val down = upperReject && trigger.close < trigger.open && trigger.close < last.close && triggerPos <= 0.46
+            upperWick >= 0.10 && lastPos <= 0.55
+        val up = lowerReject && trigger.close > trigger.open && trigger.close > last.close && triggerPos >= 0.48
+        val down = upperReject && trigger.close < trigger.open && trigger.close < last.close && triggerPos <= 0.52
         if (!up && !down) return wait(base, closed.size, "السوق عرضي؛ لا يوجد رفض عند الحد الخارجي لـ Bollinger ثم تأكيد العودة.")
         val wick = if (up) lowerWick else upperWick
         val rejection = if (up) lastPos else 1.0 - lastPos
@@ -254,9 +254,9 @@ object BollingerBandsOnlyStrategy {
 
 /** One regime -> one engine. No strategy voting, merging, or cross-validation. */
 object IndependentMarketStrategyRouter {
-    const val REQUIRED_CANDLES = 55
+    const val REQUIRED_CANDLES = 40
     const val MAX_HISTORY_CANDLES = 80
-    const val MIN_FINAL_SCORE = 68
+    const val MIN_FINAL_SCORE = 52
 
     fun waitDecision(reason: String, candleCount: Int = 0, regime: String = "بانتظار تصنيف السوق", details: String = "") =
         IndicatorDecision(
