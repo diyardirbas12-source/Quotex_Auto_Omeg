@@ -256,7 +256,7 @@ object BollingerBandsOnlyStrategy {
 object IndependentMarketStrategyRouter {
     const val REQUIRED_CANDLES = 40
     const val MAX_HISTORY_CANDLES = 80
-    const val MIN_FINAL_SCORE = 58
+    const val MIN_FINAL_SCORE = 65
 
     fun waitDecision(reason: String, candleCount: Int = 0, regime: String = "بانتظار تصنيف السوق", details: String = "") =
         IndicatorDecision(
