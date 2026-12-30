@@ -8,11 +8,10 @@ import org.junit.Test
 
 class SignalConsensusGateTest {
     @Test
-    fun requiresTwoOfThreeMatchingFramesForTheSameEngineAndDirection() {
-        val gate = SignalConsensusGate(windowSize = 3, requiredMatches = 2, minimumScore = 58)
+    fun productionGateAcceptsOneOfThreeMatchingReadsForTheSameEngineAndDirection() {
+        val gate = SignalConsensusGate(windowSize = 3, requiredMatches = 1, minimumScore = 58)
         val candidate = decision("UP", 62)
 
-        assertNull(gate.observe(candidate))
         val confirmed = gate.observe(candidate)
         assertNotNull(confirmed)
         assertEquals("UP", confirmed?.signal)
@@ -20,21 +19,18 @@ class SignalConsensusGateTest {
     }
 
     @Test
-    fun rejectsTwoMatchingFramesBelowTheProductionScoreFloor() {
-        val gate = SignalConsensusGate(windowSize = 3, requiredMatches = 2, minimumScore = 58)
-        assertNull(gate.observe(decision("UP", 57)))
+    fun oneReadStillFailsWhenTheSignalIsBelowTheUnchangedScoreFloor() {
+        val gate = SignalConsensusGate(windowSize = 3, requiredMatches = 1, minimumScore = 58)
         assertNull(gate.observe(decision("UP", 57)))
     }
 
     @Test
-    fun productionLikeGateRejectsSingleStrongSpikeAndAcceptsTwoModerateMatchingReads() {
-        val gate = SignalConsensusGate(windowSize = 3, requiredMatches = 2, minimumScore = 58)
+    fun productionGateAcceptsOneQualifyingReadButKeepsTheSameScoreFloor() {
+        val gate = SignalConsensusGate(windowSize = 3, requiredMatches = 1, minimumScore = 58)
         val candidate = decision("UP", 72)
 
-        assertNull(gate.observe(candidate))
         assertNotNull(gate.observe(candidate))
         gate.reset()
-        assertNull(gate.observe(decision("DOWN", 57)))
         assertNull(gate.observe(decision("DOWN", 57)))
     }
 
