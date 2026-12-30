@@ -37,7 +37,7 @@ class MinuteStrategySelectionLatchTest {
     }
 
     @Test
-    fun allowsASelectionChangeOnlyAtTheNextM1Interval() {
+    fun regimeChangeMustPersistAcrossTwoConsecutiveM1Intervals() {
         val latch = MinuteStrategySelectionLatch(requiredStableReads = 2)
         val trend = trendBars()
         val range = rangeBars()
@@ -47,10 +47,16 @@ class MinuteStrategySelectionLatchTest {
         assertTrue(lockedTrend.locked)
         assertEquals(IndependentMarketRegime.TREND, lockedTrend.state.regime)
 
-        latch.observe(201L, range)
-        val lockedRange = latch.observe(201L, range)!!
-        assertTrue(lockedRange.locked)
-        assertEquals(IndependentMarketRegime.RANGE, lockedRange.state.regime)
+        // One new M1 classification is not enough to rotate the engine.
+        val firstRangeInterval = latch.observe(201L, range)!!
+        assertTrue(firstRangeInterval.locked)
+        assertEquals(IndependentMarketRegime.TREND, firstRangeInterval.state.regime)
+        assertEquals(lockedTrend.state.strategyName, firstRangeInterval.state.strategyName)
+
+        // The same new regime in the next consecutive M1 interval is confirmed.
+        val secondRangeInterval = latch.observe(202L, range)!!
+        assertTrue(secondRangeInterval.locked)
+        assertEquals(IndependentMarketRegime.RANGE, secondRangeInterval.state.regime)
     }
 
     @Test
