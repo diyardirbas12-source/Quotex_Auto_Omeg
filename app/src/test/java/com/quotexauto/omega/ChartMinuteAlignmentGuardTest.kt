@@ -63,6 +63,34 @@ class ChartMinuteAlignmentGuardTest {
     }
 
     @Test
+    fun acceptsTrackerVerifiedRolloverWhenTrackIdsWereRebuiltByVisualDetection() {
+        val guard = ChartMinuteAlignmentGuard()
+        assertFalse(guard.observe(70L, 699L, 700L))
+        // The tracker compared the six-candle sequence and proved a rollover,
+        // but the detector legitimately assigned new IDs after a chart rescale.
+        assertTrue(guard.observe(
+            71L,
+            latestClosedTrackId = 1701L,
+            currentFormingTrackId = 1702L,
+            rolloverVerifiedByTracker = true
+        ))
+        assertTrue(guard.isAlignedFor(71L))
+    }
+
+    @Test
+    fun trackerEvidenceCannotAlignAfterSkippingAWholeMinute() {
+        val guard = ChartMinuteAlignmentGuard()
+        assertFalse(guard.observe(80L, 799L, 800L))
+        assertFalse(guard.observe(
+            82L,
+            latestClosedTrackId = 1801L,
+            currentFormingTrackId = 1802L,
+            rolloverVerifiedByTracker = true
+        ))
+        assertFalse(guard.isAlignedFor(82L))
+    }
+
+    @Test
     fun resetRequiresANewVerifiedRollover() {
         val guard = ChartMinuteAlignmentGuard()
         assertFalse(guard.observe(60L, 499L, 500L))
