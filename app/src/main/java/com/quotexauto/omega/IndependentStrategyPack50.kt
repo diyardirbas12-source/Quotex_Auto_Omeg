@@ -198,16 +198,14 @@ private object IndependentStrategyMath {
         val directionalClose = if (up) closePosition else 1.0 - closePosition
         val confirmsDirection = if (up) {
             forming.close > forming.open &&
-                forming.close >= bars.last().close &&
                 directionalClose >= 0.46
         } else {
             forming.close < forming.open &&
-                forming.close <= bars.last().close &&
                 directionalClose >= 0.46
         }
         val averageRange = atr(bars, 14).coerceAtLeast(1e-8)
         val rangeRatio = (forming.high - forming.low) / averageRange
-        return confirmsDirection && body >= 0.14 && rangeRatio in 0.08..2.80
+        return confirmsDirection && body >= 0.06 && rangeRatio in 0.05..3.50
     }
 
     fun evaluate(
@@ -229,9 +227,9 @@ private object IndependentStrategyMath {
         val closePos = forming.closePosition()
         val directionalClose = if (up) closePos else 1.0 - closePos
         val confirming = if (up) {
-            forming.close > forming.open && forming.close >= bars.last().close && directionalClose >= 0.46
+            forming.close > forming.open && directionalClose >= 0.46
         } else {
-            forming.close < forming.open && forming.close <= bars.last().close && directionalClose >= 0.46
+            forming.close < forming.open && directionalClose >= 0.46
         }
         val atr = atr(bars, 14)
         val triggerRange = (forming.high - forming.low) / atr.coerceAtLeast(1e-8)
