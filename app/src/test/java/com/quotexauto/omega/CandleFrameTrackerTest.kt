@@ -133,6 +133,20 @@ class CandleFrameTrackerTest {
         assertTrue(completed.candles.last().trackId != oldFormingId)
     }
 
+    @Test
+    fun keepsPreRolloverBaselineWhenFirstPostBoundaryFrameDetectsNoCandles() {
+        val tracker = CandleFrameTracker()
+        val before = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 65L).candles
+        val oldFormingId = before.last().trackId
+
+        val emptyFrame = tracker.update(emptyList(), 66L)
+        assertFalse(emptyFrame.verifiedRollover)
+
+        val completed = tracker.update(frame(firstIndex = 1, mutateCandle56 = true), 66L)
+        assertTrue(completed.verifiedRollover)
+        assertEquals(oldFormingId, completed.candles[completed.candles.lastIndex - 1].trackId)
+    }
+
     private fun repeatedCandles(firstIndex: Int): List<VisualCandle> =
         (firstIndex until firstIndex + 57).map { absoluteIndex ->
             VisualCandle(
