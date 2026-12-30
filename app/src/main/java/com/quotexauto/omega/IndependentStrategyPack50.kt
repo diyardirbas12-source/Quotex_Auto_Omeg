@@ -199,15 +199,15 @@ private object IndependentStrategyMath {
         val confirmsDirection = if (up) {
             forming.close > forming.open &&
                 forming.close >= bars.last().close &&
-                directionalClose >= 0.54
+                directionalClose >= 0.51
         } else {
             forming.close < forming.open &&
                 forming.close <= bars.last().close &&
-                directionalClose >= 0.54
+                directionalClose >= 0.51
         }
         val averageRange = atr(bars, 14).coerceAtLeast(1e-8)
         val rangeRatio = (forming.high - forming.low) / averageRange
-        return confirmsDirection && body >= 0.18 && rangeRatio in 0.10..2.60
+        return confirmsDirection && body >= 0.14 && rangeRatio in 0.08..2.80
     }
 
     fun evaluate(
@@ -229,19 +229,19 @@ private object IndependentStrategyMath {
         val closePos = forming.closePosition()
         val directionalClose = if (up) closePos else 1.0 - closePos
         val confirming = if (up) {
-            forming.close > forming.open && forming.close >= bars.last().close && directionalClose >= 0.54
+            forming.close > forming.open && forming.close >= bars.last().close && directionalClose >= 0.51
         } else {
-            forming.close < forming.open && forming.close <= bars.last().close && directionalClose >= 0.54
+            forming.close < forming.open && forming.close <= bars.last().close && directionalClose >= 0.51
         }
         val atr = atr(bars, 14)
         val triggerRange = (forming.high - forming.low) / atr.coerceAtLeast(1e-8)
-        if (!confirming || body < 0.18 || triggerRange !in 0.10..2.60) {
+        if (!confirming || body < 0.14 || triggerRange !in 0.08..2.80) {
             return wait(engine, bars.size, base, "إعداد " + engine.name + " موجود، لكن شمعة التأكيد أو حدود ATR لا تسمح بإشارة.")
         }
         val score = (candidate.score + body.coerceIn(0.0, 0.9) * 8.0 +
             (directionalClose - 0.5).coerceIn(0.0, 0.5) * 10.0).toInt().coerceIn(0, 96)
-        if (score < 72) {
-            return wait(engine, bars.size, base, "جودة إعداد " + engine.name + " = " + score + "/100، دون حد الإصدار 72.")
+        if (score < 68) {
+            return wait(engine, bars.size, base, "جودة إعداد " + engine.name + " = " + score + "/100، دون حد الإصدار 68.")
         }
         val regimeLabel = when (engine.family) {
             IndependentStrategyFamily.TREND -> "اتجاه"
