@@ -28,7 +28,7 @@ class QuotexClockSynchronizer(
         // offset from the captured device time remains stable across reads.
         val times = CLOCK_REGEX.findAll(ocrText).map { match ->
             match.groupValues[1] + ":" + match.groupValues[2] + ":" + match.groupValues[3]
-        }.distinct()
+        }.distinct().toList()
 
         val candidates = times.mapNotNull { token ->
             val parts = token.split(":")
@@ -52,11 +52,11 @@ class QuotexClockSynchronizer(
                 candidateEpoch = platformDateTime.toInstant(ZoneOffset.UTC).toEpochMilli()
             }
             candidateEpoch - frameDeviceEpochMillis
-        }.distinct()
+        }.distinct().toList()
 
         if (candidates.isEmpty()) return false
         val hadPreviousCandidates = pendingCandidateOffsets.isNotEmpty()
-        val stableCandidates = if (!hadPreviousCandidates) {
+        val stableCandidates: List<Long> = if (!hadPreviousCandidates) {
             emptyList()
         } else {
             candidates.filter { current ->
