@@ -978,6 +978,7 @@ class ScreenAnalyzerService : Service() {
         // verified pair/timeframe and must not leak across a market change.
         ChartVisionAnalyzer.resetTracking()
         chartMinuteAlignmentGuard.reset()
+        minuteStrategySelectionLatch.reset()
         lastVisualFingerprint = null
         captureFrameHistory.clear()
         unchangedVisualFrames = 0
