@@ -1290,6 +1290,8 @@ class ScreenAnalyzerService : Service() {
         signalTimingGate.reset()
         consensusGate.reset()
         ChartVisionAnalyzer.resetTracking()
+        chartMinuteAlignmentGuard.reset()
+        minuteStrategySelectionLatch.reset()
         minuteClock.reset()
         quotexClock.reset()
         activeIntervalId = Long.MIN_VALUE
