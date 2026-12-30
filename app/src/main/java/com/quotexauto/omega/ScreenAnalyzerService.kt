@@ -364,14 +364,14 @@ class ScreenAnalyzerService : Service() {
         }
 
         try {
+            // Image.timestamp is source-clock dependent. It is not safe to treat
+            // it as elapsedRealtime for UTC/Quotex synchronization. Use the
+            // receiver's elapsedRealtime sample, mapped by the session anchor.
             val receiveElapsedNanos = SystemClock.elapsedRealtimeNanos()
-            recordCaptureLatency(image.timestamp, receiveElapsedNanos)
-            val elapsedNow = SystemClock.elapsedRealtime()
+            val receiveMonotonicNanos = System.nanoTime()
+            recordCaptureLatency(image.timestamp, receiveElapsedNanos, receiveMonotonicNanos)
+            val elapsedNow = receiveElapsedNanos / 1_000_000L
             val deviceNow = minuteClock.now(elapsedNow)
-            val captureElapsedMillis = image.timestamp / 1_000_000L
-            val captureDeviceEpoch = if (image.timestamp > 0L) {
-                runCatching { minuteClock.now(captureElapsedMillis) }.getOrDefault(deviceNow)
-            } else deviceNow
             val wallNow = System.currentTimeMillis()
             val clockOffsetMillis = minuteClock.wallClockOffsetMillis(wallNow, elapsedNow)
             lastFrameAt = deviceNow
@@ -388,7 +388,10 @@ class ScreenAnalyzerService : Service() {
                 if (lastVisualFingerprint == fingerprint && !detailedFrameChanged) unchangedVisualFrames++
                 else unchangedVisualFrames = 0
                 lastVisualFingerprint = fingerprint
-                maybeDetectScreenMetadata(bitmap, captureDeviceEpoch)
+                // The OCR text comes from this captured frame. Tag it with the
+                // session's stable receive-time epoch, not Image.timestamp's
+                // potentially different timebase.
+                maybeDetectScreenMetadata(bitmap, deviceNow)
                 val syncedQuotexNow = quotexClock.now(deviceNow)
                 val now = syncedQuotexNow ?: deviceNow
                 val quotexClockReady = quotexClock.isSynchronized(deviceNow)
@@ -755,15 +758,22 @@ class ScreenAnalyzerService : Service() {
 
 
     /**
-     * Image.timestamp and elapsedRealtimeNanos share Android's monotonic
-     * timestamp domain. Their difference estimates frame-to-callback latency.
-     * Keep a rolling one-minute sample window to avoid a single old spike
-     * dominating the average for the rest of the session.
+     * Image timestamps are monotonic but source-clock dependent. Compare against
+     * both Android monotonic domains and accept only a small, plausible age.
+     * This metric is diagnostic only; it is never used to synchronize Quotex.
      */
-    private fun recordCaptureLatency(frameTimestampNanos: Long, receivedAtNanos: Long) {
-        if (frameTimestampNanos <= 0L || receivedAtNanos < frameTimestampNanos) return
-        val latency = (receivedAtNanos - frameTimestampNanos) / 1_000_000L
-        if (latency > 60_000L) return
+    private fun recordCaptureLatency(
+        frameTimestampNanos: Long,
+        receivedElapsedNanos: Long,
+        receivedMonotonicNanos: Long
+    ) {
+        if (frameTimestampNanos <= 0L) return
+        val plausibleAges = listOf(
+            receivedElapsedNanos - frameTimestampNanos,
+            receivedMonotonicNanos - frameTimestampNanos
+        ).filter { it in 0L..5_000_000_000L }
+        val ageNanos = plausibleAges.minOrNull() ?: return
+        val latency = ageNanos / 1_000_000L
         lastCaptureLatencyMs = latency
         maxCaptureLatencyMs = maxOf(maxCaptureLatencyMs, latency)
         captureLatencySamples.add(latency)
