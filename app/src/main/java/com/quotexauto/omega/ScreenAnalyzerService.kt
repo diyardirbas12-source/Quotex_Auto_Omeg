@@ -95,7 +95,7 @@ class ScreenAnalyzerService : Service() {
     private val signalTimingGate = CandleCloseSignalGate()
     private val consensusGate = SignalConsensusGate(
         windowSize = 3,
-        requiredMatches = 1,
+        requiredMatches = 2,
         minimumScore = IndependentMarketStrategyRouter.MIN_FINAL_SCORE
     )
     private val minuteClock = MonotonicMinuteClock()
