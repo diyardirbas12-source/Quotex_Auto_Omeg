@@ -69,15 +69,18 @@ class CandleFrameTracker {
                         abs(normalizedHigh - old.high) * 0.45 +
                         abs(normalizedLow - old.low) * 0.45
                     )
+                // A forming candle can change body, wick proportions and even direction
+                // before it closes. Keep identity anchored primarily to horizontal position;
+                // use OHLC shape only as a light tie-breaker between nearby tracks.
                 val directionPenalty = if (candle.bullish == old.bullish) 0.0 else 0.10
-                val cost = xCost * 1.65 + priceCost * 1.75 + directionPenalty
-                if (xCost <= 0.30 && cost < bestCost) {
+                val cost = xCost * 2.8 + priceCost * 0.12 + directionPenalty * 0.05
+                if (xCost <= 0.22 && cost < bestCost) {
                     bestCost = cost
                     bestIndex = index
                 }
             }
 
-            val id = if (bestIndex >= 0 && bestCost <= 0.62) {
+            val id = if (bestIndex >= 0 && bestCost <= 0.72) {
                 used[bestIndex] = true
                 matched++
                 previous[bestIndex].id
