@@ -1,6 +1,6 @@
 # Q-LENS 23.0.0 — 53 Independent Quotex Strategies
 
-This is an independently installable Android build for visual analysis of the visible Quotex chart. Its Android application ID remains `com.quotexauto.visionalligator`, so it upgrades the Q-LENS 22.0.0 side-by-side build without replacing the earlier `com.quotexauto.vision` application.
+This is an independently installable Android build for visual analysis of the visible Quotex chart. Its Android application ID is `com.quotexauto.visionalligator23`, which is distinct from Q-LENS 22.0.0 (`com.quotexauto.visionalligator`), Q-LENS 21.0.0 (`com.quotexauto.vision`) and the legacy Omega app (`com.quotexauto.omega`). It can therefore be installed alongside those builds.
 
 ## Strategy architecture
 
@@ -60,7 +60,7 @@ This is **screen-based integration**, not a direct broker API connection. The ap
 
 ## Device and build profile
 
-- Package: `com.quotexauto.visionalligator`
+- Package: `com.quotexauto.visionalligator23`
 - Version: **23.0.0**, versionCode **53**
 - ARM64 only, intended for the Infinix X6728 target.
 - Capture target about 300 ms, subject to Android/device load.
