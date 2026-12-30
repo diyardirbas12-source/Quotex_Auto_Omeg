@@ -56,7 +56,7 @@ class SignalConsensusGate(
             reason = latest.reason +
                 " • ثبات المحرك والاتجاه: " + engine.strategy + " / " + engine.direction +
                 " في " + matching.size + "/" + windowSize +
-                " قراءات. لم تدخل نتائج محركات أخرى في التثبيت."
+                " قراءات؛ متوسط القوة " + meanScore + "/100. لم تدخل نتائج محركات أخرى في التثبيت."
         )
     }
 
@@ -89,9 +89,10 @@ class SignalConsensusGate(
         return selected.lastOrNull()?.copy(
             strengthScore = confirmedScore,
             reason = selected.last().reason +
-                " • تثبيت المحرك نفسه: " + engine.strategy + " / " + engine.direction +
+                " • أغلبية " + engine.direction + " للمحرك نفسه " + engine.strategy +
                 " في " + selected.size + "/" + windowSize +
-                " قراءات؛ لا تُجمع إشارات استراتيجيات مختلفة."
+                " قراءات؛ متوسط القوة " + meanScore +
+                "/100. لا تُجمع إشارات استراتيجيات مختلفة."
         )
     }
 
