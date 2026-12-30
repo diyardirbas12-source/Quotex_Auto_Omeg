@@ -319,7 +319,7 @@ private object IndependentStrategyMath {
 
             IndependentRule.SUPERTREND_CONTINUATION -> {
                 val current = supertrend(bars, 10, 3.0)
-                val previous = supertrend(bars.dropLast(2), 10, 3.0)
+                val previous = supertrend(bars.dropLast(1), 10, 3.0)
                 when {
                     current.bullish && previous.bullish && last.close > current.line && slopeUp ->
                         up(82, "Supertrend(10,3): اتجاه صاعد مستقر والسعر فوق الخط المتتبع.")
@@ -332,9 +332,11 @@ private object IndependentStrategyMath {
             IndependentRule.ICHIMOKU_CLOUD -> {
                 val tenkan = (highestHigh(bars, 9) + lowestLow(bars, 9)) / 2.0
                 val kijun = (highestHigh(bars, 26) + lowestLow(bars, 26)) / 2.0
+                val spanA = (tenkan + kijun) / 2.0
                 val spanB = (highestHigh(bars, 52) + lowestLow(bars, 52)) / 2.0
-                val cloudTop = max(kijun, spanB)
-                val cloudBottom = min(kijun, spanB)
+                // Evaluate the current, fully-known Kumo; do not shift historical data forward.
+                val cloudTop = max(spanA, spanB)
+                val cloudBottom = min(spanA, spanB)
                 when {
                     last.close > cloudTop && tenkan > kijun -> up(82, "Ichimoku: السعر فوق Kumo وTenkan أعلى Kijun.", cloudTop)
                     last.close < cloudBottom && tenkan < kijun -> down(82, "Ichimoku: السعر أسفل Kumo وTenkan أدنى Kijun.", cloudBottom, cloudBottom)
@@ -363,7 +365,7 @@ private object IndependentStrategyMath {
 
             IndependentRule.PARABOLIC_SAR -> {
                 val sar = parabolicSar(bars, 0.02, 0.20)
-                val priorSar = parabolicSar(bars.dropLast(2), 0.02, 0.20)
+                val priorSar = parabolicSar(bars.dropLast(1), 0.02, 0.20)
                 when {
                     sar.bullish && priorSar.bullish && last.close > sar.value ->
                         up(80, "Parabolic SAR(0.02,0.20): نقاط SAR أسفل السعر في اتجاه صاعد.", sar.value)
