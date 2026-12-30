@@ -75,7 +75,7 @@ The visual parser now separates connected pixels by bullish/bearish colour inste
 
 ## Signal gating correction in 23.3.0
 
-The chart-analysis path no longer blocks UP/DOWN candidates solely because OCR cannot uniquely read the asset name from a watchlist. Asset verification remains required for pair-specific paper journaling. The app starts in its M1-only mode and checks that a new candle rolls over every minute; a uniquely detected non-M1 interval still disables M1 signals. Clock synchronization now accepts either a UTC-labelled clock or one unique unlabelled HH:mm:ss value, and rejects screens containing multiple distinct clock values. This avoids requiring the literal text `UTC` while retaining ambiguity rejection.
+The chart-analysis path no longer blocks UP/DOWN candidates solely because OCR cannot uniquely read the asset name from a watchlist. Asset verification remains required for pair-specific paper journaling. The app starts in its M1-only mode and checks that a new candle rolls over every minute; a uniquely detected non-M1 interval still disables M1 signals. Clock synchronization accepts UTC-labelled or unlabelled HH:mm:ss candidates. When a countdown timer is also visible, it selects the candidate whose offset remains stable across successive captures; a countdown alone cannot satisfy synchronization. This avoids requiring the literal text `UTC` while retaining ambiguity rejection.
 
 ## Validation and limitations
 
