@@ -43,60 +43,60 @@ data class StandaloneM1Strategy internal constructor(
 
 object IndependentStrategyPack50 {
     val engines: List<StandaloneM1Strategy> = listOf(
-        engine("T01", "Donchian Trend Continuation", IndependentStrategyFamily.TREND, IndependentRule.DONCHIAN_TREND, 40),
-        engine("T02", "Supertrend ATR Continuation", IndependentStrategyFamily.TREND, IndependentRule.SUPERTREND_CONTINUATION, 40),
-        engine("T03", "Ichimoku Kumo Continuation", IndependentStrategyFamily.TREND, IndependentRule.ICHIMOKU_CLOUD, 55),
-        engine("T04", "ADX / DMI Directional Trend", IndependentStrategyFamily.TREND, IndependentRule.ADX_DMI, 40),
-        engine("T05", "MACD Zero-Line Continuation", IndependentStrategyFamily.TREND, IndependentRule.MACD_ZERO_LINE, 40),
-        engine("T06", "Parabolic SAR Continuation", IndependentStrategyFamily.TREND, IndependentRule.PARABOLIC_SAR, 40),
-        engine("T07", "Hull Moving Average Pullback", IndependentStrategyFamily.TREND, IndependentRule.HULL_PULLBACK, 40),
-        engine("T08", "Kaufman Adaptive MA Trend", IndependentStrategyFamily.TREND, IndependentRule.KAMA_TREND, 40),
-        engine("T09", "Linear Regression Slope Trend", IndependentStrategyFamily.TREND, IndependentRule.LINEAR_REGRESSION, 40),
-        engine("T10", "Keltner Channel Pullback", IndependentStrategyFamily.TREND, IndependentRule.KELTNER_PULLBACK, 40),
+        engine("T01", "Donchian Trend Continuation", IndependentStrategyFamily.TREND, IndependentRule.DONCHIAN_TREND, 35),
+        engine("T02", "Supertrend ATR Continuation", IndependentStrategyFamily.TREND, IndependentRule.SUPERTREND_CONTINUATION, 35),
+        engine("T03", "Ichimoku Kumo Continuation", IndependentStrategyFamily.TREND, IndependentRule.ICHIMOKU_CLOUD, 35),
+        engine("T04", "ADX / DMI Directional Trend", IndependentStrategyFamily.TREND, IndependentRule.ADX_DMI, 35),
+        engine("T05", "MACD Zero-Line Continuation", IndependentStrategyFamily.TREND, IndependentRule.MACD_ZERO_LINE, 35),
+        engine("T06", "Parabolic SAR Continuation", IndependentStrategyFamily.TREND, IndependentRule.PARABOLIC_SAR, 35),
+        engine("T07", "Hull Moving Average Pullback", IndependentStrategyFamily.TREND, IndependentRule.HULL_PULLBACK, 35),
+        engine("T08", "Kaufman Adaptive MA Trend", IndependentStrategyFamily.TREND, IndependentRule.KAMA_TREND, 35),
+        engine("T09", "Linear Regression Slope Trend", IndependentStrategyFamily.TREND, IndependentRule.LINEAR_REGRESSION, 35),
+        engine("T10", "Keltner Channel Pullback", IndependentStrategyFamily.TREND, IndependentRule.KELTNER_PULLBACK, 35),
 
-        engine("R01", "RSI(2) Extreme Reversion", IndependentStrategyFamily.RANGE, IndependentRule.RSI2_REVERSION, 40),
-        engine("R02", "Stochastic K/D Re-entry", IndependentStrategyFamily.RANGE, IndependentRule.STOCHASTIC_REENTRY, 40),
-        engine("R03", "Williams %R Re-entry", IndependentStrategyFamily.RANGE, IndependentRule.WILLIAMS_REENTRY, 40),
-        engine("R04", "CCI ±100 Re-entry", IndependentStrategyFamily.RANGE, IndependentRule.CCI_REENTRY, 40),
-        engine("R05", "Z-Score Mean Reversion", IndependentStrategyFamily.RANGE, IndependentRule.ZSCORE_REVERSION, 40),
-        engine("R06", "ATR Envelope Rejection", IndependentStrategyFamily.RANGE, IndependentRule.ATR_ENVELOPE, 40),
-        engine("R07", "Classic Pivot Rejection", IndependentStrategyFamily.RANGE, IndependentRule.PIVOT_REJECTION, 40),
-        engine("R08", "Donchian Midline Reversion", IndependentStrategyFamily.RANGE, IndependentRule.DONCHIAN_MIDLINE, 40),
-        engine("R09", "Bollinger %B Re-entry", IndependentStrategyFamily.RANGE, IndependentRule.BB_PERCENT_B, 40),
-        engine("R10", "Range-Edge Wick Rejection", IndependentStrategyFamily.RANGE, IndependentRule.RANGE_WICK_REJECTION, 40),
+        engine("R01", "RSI(2) Extreme Reversion", IndependentStrategyFamily.RANGE, IndependentRule.RSI2_REVERSION, 35),
+        engine("R02", "Stochastic K/D Re-entry", IndependentStrategyFamily.RANGE, IndependentRule.STOCHASTIC_REENTRY, 35),
+        engine("R03", "Williams %R Re-entry", IndependentStrategyFamily.RANGE, IndependentRule.WILLIAMS_REENTRY, 35),
+        engine("R04", "CCI ±100 Re-entry", IndependentStrategyFamily.RANGE, IndependentRule.CCI_REENTRY, 35),
+        engine("R05", "Z-Score Mean Reversion", IndependentStrategyFamily.RANGE, IndependentRule.ZSCORE_REVERSION, 35),
+        engine("R06", "ATR Envelope Rejection", IndependentStrategyFamily.RANGE, IndependentRule.ATR_ENVELOPE, 35),
+        engine("R07", "Classic Pivot Rejection", IndependentStrategyFamily.RANGE, IndependentRule.PIVOT_REJECTION, 35),
+        engine("R08", "Donchian Midline Reversion", IndependentStrategyFamily.RANGE, IndependentRule.DONCHIAN_MIDLINE, 35),
+        engine("R09", "Bollinger %B Re-entry", IndependentStrategyFamily.RANGE, IndependentRule.BB_PERCENT_B, 35),
+        engine("R10", "Range-Edge Wick Rejection", IndependentStrategyFamily.RANGE, IndependentRule.RANGE_WICK_REJECTION, 35),
 
-        engine("B01", "NR7 Range Expansion", IndependentStrategyFamily.BREAKOUT, IndependentRule.NR7_EXPANSION, 40),
-        engine("B02", "Bollinger Squeeze Release", IndependentStrategyFamily.BREAKOUT, IndependentRule.BB_SQUEEZE_RELEASE, 40),
-        engine("B03", "Keltner Squeeze Release", IndependentStrategyFamily.BREAKOUT, IndependentRule.KELTNER_SQUEEZE, 40),
-        engine("B04", "Inside-Bar Breakout", IndependentStrategyFamily.BREAKOUT, IndependentRule.INSIDE_BAR_BREAKOUT, 40),
-        engine("B05", "Micro-Triangle Breakout", IndependentStrategyFamily.BREAKOUT, IndependentRule.TRIANGLE_BREAKOUT, 40),
-        engine("B06", "Six-Bar Compression Breakout", IndependentStrategyFamily.BREAKOUT, IndependentRule.COMPRESSION_BREAKOUT, 40),
-        engine("B07", "Donchian 20-Bar Breakout", IndependentStrategyFamily.BREAKOUT, IndependentRule.DONCHIAN_BREAKOUT, 40),
-        engine("B08", "ATR Expansion Breakout", IndependentStrategyFamily.BREAKOUT, IndependentRule.ATR_EXPANSION, 40),
-        engine("B09", "Swing High / Low Breakout", IndependentStrategyFamily.BREAKOUT, IndependentRule.SWING_BREAKOUT, 40),
-        engine("B10", "Breakout Retest Continuation", IndependentStrategyFamily.BREAKOUT, IndependentRule.RANGE_RETEST, 40),
+        engine("B01", "NR7 Range Expansion", IndependentStrategyFamily.BREAKOUT, IndependentRule.NR7_EXPANSION, 35),
+        engine("B02", "Bollinger Squeeze Release", IndependentStrategyFamily.BREAKOUT, IndependentRule.BB_SQUEEZE_RELEASE, 35),
+        engine("B03", "Keltner Squeeze Release", IndependentStrategyFamily.BREAKOUT, IndependentRule.KELTNER_SQUEEZE, 35),
+        engine("B04", "Inside-Bar Breakout", IndependentStrategyFamily.BREAKOUT, IndependentRule.INSIDE_BAR_BREAKOUT, 35),
+        engine("B05", "Micro-Triangle Breakout", IndependentStrategyFamily.BREAKOUT, IndependentRule.TRIANGLE_BREAKOUT, 35),
+        engine("B06", "Six-Bar Compression Breakout", IndependentStrategyFamily.BREAKOUT, IndependentRule.COMPRESSION_BREAKOUT, 35),
+        engine("B07", "Donchian 20-Bar Breakout", IndependentStrategyFamily.BREAKOUT, IndependentRule.DONCHIAN_BREAKOUT, 35),
+        engine("B08", "ATR Expansion Breakout", IndependentStrategyFamily.BREAKOUT, IndependentRule.ATR_EXPANSION, 35),
+        engine("B09", "Swing High / Low Breakout", IndependentStrategyFamily.BREAKOUT, IndependentRule.SWING_BREAKOUT, 35),
+        engine("B10", "Breakout Retest Continuation", IndependentStrategyFamily.BREAKOUT, IndependentRule.RANGE_RETEST, 35),
 
-        engine("V01", "RSI Price Divergence", IndependentStrategyFamily.REVERSAL, IndependentRule.RSI_DIVERGENCE, 40),
-        engine("V02", "MACD Histogram Divergence", IndependentStrategyFamily.REVERSAL, IndependentRule.MACD_DIVERGENCE, 40),
-        engine("V03", "Stochastic Divergence", IndependentStrategyFamily.REVERSAL, IndependentRule.STOCH_DIVERGENCE, 40),
-        engine("V04", "CCI Price Divergence", IndependentStrategyFamily.REVERSAL, IndependentRule.CCI_DIVERGENCE, 40),
-        engine("V05", "Failed Breakout Trap", IndependentStrategyFamily.REVERSAL, IndependentRule.FAILED_BREAKOUT, 40),
-        engine("V06", "Liquidity-Sweep Reversal", IndependentStrategyFamily.REVERSAL, IndependentRule.LIQUIDITY_SWEEP, 40),
-        engine("V07", "Engulfing Reversal", IndependentStrategyFamily.REVERSAL, IndependentRule.ENGULFING_REVERSAL, 40),
-        engine("V08", "Morning / Evening Star", IndependentStrategyFamily.REVERSAL, IndependentRule.MORNING_EVENING_STAR, 40),
-        engine("V09", "Tweezer Top / Bottom", IndependentStrategyFamily.REVERSAL, IndependentRule.TWEEZER_REVERSAL, 40),
-        engine("V10", "Swing-Edge Pin Bar", IndependentStrategyFamily.REVERSAL, IndependentRule.PINBAR_REVERSAL, 40),
+        engine("V01", "RSI Price Divergence", IndependentStrategyFamily.REVERSAL, IndependentRule.RSI_DIVERGENCE, 35),
+        engine("V02", "MACD Histogram Divergence", IndependentStrategyFamily.REVERSAL, IndependentRule.MACD_DIVERGENCE, 35),
+        engine("V03", "Stochastic Divergence", IndependentStrategyFamily.REVERSAL, IndependentRule.STOCH_DIVERGENCE, 35),
+        engine("V04", "CCI Price Divergence", IndependentStrategyFamily.REVERSAL, IndependentRule.CCI_DIVERGENCE, 35),
+        engine("V05", "Failed Breakout Trap", IndependentStrategyFamily.REVERSAL, IndependentRule.FAILED_BREAKOUT, 35),
+        engine("V06", "Liquidity-Sweep Reversal", IndependentStrategyFamily.REVERSAL, IndependentRule.LIQUIDITY_SWEEP, 35),
+        engine("V07", "Engulfing Reversal", IndependentStrategyFamily.REVERSAL, IndependentRule.ENGULFING_REVERSAL, 35),
+        engine("V08", "Morning / Evening Star", IndependentStrategyFamily.REVERSAL, IndependentRule.MORNING_EVENING_STAR, 35),
+        engine("V09", "Tweezer Top / Bottom", IndependentStrategyFamily.REVERSAL, IndependentRule.TWEEZER_REVERSAL, 35),
+        engine("V10", "Swing-Edge Pin Bar", IndependentStrategyFamily.REVERSAL, IndependentRule.PINBAR_REVERSAL, 35),
 
-        engine("M01", "ROC Zero-Cross Momentum", IndependentStrategyFamily.MOMENTUM, IndependentRule.ROC_ZERO_CROSS, 40),
-        engine("M02", "MACD Histogram Acceleration", IndependentStrategyFamily.MOMENTUM, IndependentRule.MACD_HIST_ACCELERATION, 40),
-        engine("M03", "Three-Candle Momentum Sequence", IndependentStrategyFamily.MOMENTUM, IndependentRule.THREE_CANDLE_MOMENTUM, 40),
-        engine("M04", "Heikin-Ashi Trend Flip", IndependentStrategyFamily.MOMENTUM, IndependentRule.HEIKIN_ASHI_FLIP, 40),
-        engine("M05", "Marubozu Continuation", IndependentStrategyFamily.MOMENTUM, IndependentRule.MARUBOZU_CONTINUATION, 40),
-        engine("M06", "Three Soldiers / Three Crows", IndependentStrategyFamily.MOMENTUM, IndependentRule.THREE_SOLDIERS_CROWS, 40),
-        engine("M07", "Momentum Pullback Resume", IndependentStrategyFamily.MOMENTUM, IndependentRule.MOMENTUM_PULLBACK, 40),
-        engine("M08", "RSI Momentum Range Break", IndependentStrategyFamily.MOMENTUM, IndependentRule.RSI_MOMENTUM_BREAK, 40),
-        engine("M09", "Confirmed Fractal Breakout", IndependentStrategyFamily.MOMENTUM, IndependentRule.FRACTAL_BREAKOUT, 40),
-        engine("M10", "Candle-Body Expansion Sequence", IndependentStrategyFamily.MOMENTUM, IndependentRule.BODY_EXPANSION_SEQUENCE, 40)
+        engine("M01", "ROC Zero-Cross Momentum", IndependentStrategyFamily.MOMENTUM, IndependentRule.ROC_ZERO_CROSS, 35),
+        engine("M02", "MACD Histogram Acceleration", IndependentStrategyFamily.MOMENTUM, IndependentRule.MACD_HIST_ACCELERATION, 35),
+        engine("M03", "Three-Candle Momentum Sequence", IndependentStrategyFamily.MOMENTUM, IndependentRule.THREE_CANDLE_MOMENTUM, 35),
+        engine("M04", "Heikin-Ashi Trend Flip", IndependentStrategyFamily.MOMENTUM, IndependentRule.HEIKIN_ASHI_FLIP, 35),
+        engine("M05", "Marubozu Continuation", IndependentStrategyFamily.MOMENTUM, IndependentRule.MARUBOZU_CONTINUATION, 35),
+        engine("M06", "Three Soldiers / Three Crows", IndependentStrategyFamily.MOMENTUM, IndependentRule.THREE_SOLDIERS_CROWS, 35),
+        engine("M07", "Momentum Pullback Resume", IndependentStrategyFamily.MOMENTUM, IndependentRule.MOMENTUM_PULLBACK, 35),
+        engine("M08", "RSI Momentum Range Break", IndependentStrategyFamily.MOMENTUM, IndependentRule.RSI_MOMENTUM_BREAK, 35),
+        engine("M09", "Confirmed Fractal Breakout", IndependentStrategyFamily.MOMENTUM, IndependentRule.FRACTAL_BREAKOUT, 35),
+        engine("M10", "Candle-Body Expansion Sequence", IndependentStrategyFamily.MOMENTUM, IndependentRule.BODY_EXPANSION_SEQUENCE, 35)
     )
 
     init {
@@ -158,21 +158,21 @@ object IndependentStrategyPack50 {
         val priorLow = previous.minOf { it.low }
 
         val sweepHigh = last.high > priorHigh && last.close < priorHigh &&
-            upperWick >= 0.42 && last.closePosition() <= 0.52
+            upperWick >= 0.30 && last.closePosition() <= 0.58
         val sweepLow = last.low < priorLow && last.close > priorLow &&
-            lowerWick >= 0.42 && last.closePosition() >= 0.48
+            lowerWick >= 0.30 && last.closePosition() >= 0.42
         if (sweepHigh || sweepLow) return IndependentMarketRegime.REVERSAL
 
         val compression = bars.dropLast(1).takeLast(7)
-            .map { it.high - it.low }.average() < atr * 0.78
-        val breakoutUp = last.close > priorHigh && body >= 0.52 && last.closePosition() >= 0.68
-        val breakoutDown = last.close < priorLow && body >= 0.52 && last.closePosition() <= 0.32
+            .map { it.high - it.low }.average() < atr * 0.92
+        val breakoutUp = last.close > priorHigh && body >= 0.38 && last.closePosition() >= 0.60
+        val breakoutDown = last.close < priorLow && body >= 0.38 && last.closePosition() <= 0.40
         if (compression && (breakoutUp || breakoutDown)) return IndependentMarketRegime.BREAKOUT
 
         val run = bars.takeLast(4)
         val sameUp = run.all { it.close > it.open }
         val sameDown = run.all { it.close < it.open }
-        val strongBodies = run.map { it.bodyRatio() }.average() >= 0.60
+        val strongBodies = run.map { it.bodyRatio() }.average() >= 0.45
         if ((sameUp || sameDown) && strongBodies) return IndependentMarketRegime.MOMENTUM
         return null
     }
@@ -199,11 +199,11 @@ private object IndependentStrategyMath {
         val confirmsDirection = if (up) {
             forming.close > forming.open &&
                 forming.close >= bars.last().close &&
-                directionalClose >= 0.51
+                directionalClose >= 0.46
         } else {
             forming.close < forming.open &&
                 forming.close <= bars.last().close &&
-                directionalClose >= 0.51
+                directionalClose >= 0.46
         }
         val averageRange = atr(bars, 14).coerceAtLeast(1e-8)
         val rangeRatio = (forming.high - forming.low) / averageRange
@@ -229,19 +229,19 @@ private object IndependentStrategyMath {
         val closePos = forming.closePosition()
         val directionalClose = if (up) closePos else 1.0 - closePos
         val confirming = if (up) {
-            forming.close > forming.open && forming.close >= bars.last().close && directionalClose >= 0.51
+            forming.close > forming.open && forming.close >= bars.last().close && directionalClose >= 0.46
         } else {
-            forming.close < forming.open && forming.close <= bars.last().close && directionalClose >= 0.51
+            forming.close < forming.open && forming.close <= bars.last().close && directionalClose >= 0.46
         }
         val atr = atr(bars, 14)
         val triggerRange = (forming.high - forming.low) / atr.coerceAtLeast(1e-8)
-        if (!confirming || body < 0.14 || triggerRange !in 0.08..2.80) {
+        if (!confirming || body < 0.06 || triggerRange !in 0.05..3.50) {
             return wait(engine, bars.size, base, "إعداد " + engine.name + " موجود، لكن شمعة التأكيد أو حدود ATR لا تسمح بإشارة.")
         }
         val score = (candidate.score + body.coerceIn(0.0, 0.9) * 8.0 +
             (directionalClose - 0.5).coerceIn(0.0, 0.5) * 10.0).toInt().coerceIn(0, 96)
-        if (score < 68) {
-            return wait(engine, bars.size, base, "جودة إعداد " + engine.name + " = " + score + "/100، دون حد الإصدار 68.")
+        if (score < 52) {
+            return wait(engine, bars.size, base, "جودة إعداد " + engine.name + " = " + score + "/100، دون حد الإصدار 52.")
         }
         val regimeLabel = when (engine.family) {
             IndependentStrategyFamily.TREND -> "اتجاه"
@@ -307,7 +307,7 @@ private object IndependentStrategyMath {
         bars: List<VisualCandle>,
         trigger: VisualCandle?
     ): IndependentCandidate? {
-        if (bars.size < 35 || bars.any { !IndependentMarketRegimeClassifier.valid(it) }) return null
+        if (bars.size < 30 || bars.any { !IndependentMarketRegimeClassifier.valid(it) }) return null
         val lastIndex = bars.lastIndex
         val last = bars[lastIndex]
         val previous = bars[lastIndex - 1]
@@ -343,9 +343,9 @@ private object IndependentStrategyMath {
                 val current = supertrend(bars, 10, 3.0)
                 val previous = supertrend(bars.dropLast(1), 10, 3.0)
                 when {
-                    current.bullish && previous.bullish && last.close > current.line && slopeUp ->
+                    current.bullish && last.close > current.line ->
                         up(82, "Supertrend(10,3): اتجاه صاعد مستقر والسعر فوق الخط المتتبع.")
-                    !current.bullish && !previous.bullish && last.close < current.line && slopeDown ->
+                    !current.bullish && last.close < current.line ->
                         down(82, "Supertrend(10,3): اتجاه هابط مستقر والسعر أسفل الخط المتتبع.")
                     else -> null
                 }
