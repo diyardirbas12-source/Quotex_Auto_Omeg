@@ -84,6 +84,27 @@ class CandleFrameTrackerTest {
         assertEquals(liveId, changed.last().trackId)
     }
 
+    @Test
+    fun recognizesRolloverAfterChartVerticalTranslationAndScaleChange() {
+        val tracker = CandleFrameTracker()
+        val before = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 35L).candles
+        val oldFormingId = before.last().trackId
+        val rescaled = frame(firstIndex = 1, mutateCandle56 = true).map { candle ->
+            candle.copy(
+                open = 500.0 + candle.open * 2.7,
+                high = 500.0 + candle.high * 2.7,
+                low = 500.0 + candle.low * 2.7,
+                close = 500.0 + candle.close * 2.7
+            )
+        }
+
+        val result = tracker.update(rescaled, 36L)
+
+        assertTrue(result.verifiedRollover)
+        assertEquals(oldFormingId, result.candles[result.candles.lastIndex - 1].trackId)
+        assertTrue(result.candles.last().trackId != oldFormingId)
+    }
+
     private fun frame(firstIndex: Int, mutateCandle56: Boolean): List<VisualCandle> =
         (firstIndex until firstIndex + 57).map { absoluteIndex ->
             val center = 100.0 + absoluteIndex * 0.02
