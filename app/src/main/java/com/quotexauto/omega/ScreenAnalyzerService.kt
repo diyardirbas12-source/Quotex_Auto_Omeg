@@ -441,7 +441,8 @@ class ScreenAnalyzerService : Service() {
                     chartMinuteAlignmentGuard.observe(
                         intervalId = intervalId,
                         latestClosedTrackId = visionResult.closedCandles.lastOrNull()?.trackId ?: 0L,
-                        currentFormingTrackId = visionResult.allCandles.lastOrNull()?.trackId ?: 0L
+                        currentFormingTrackId = visionResult.allCandles.lastOrNull()?.trackId ?: 0L,
+                        rolloverVerifiedByTracker = visionResult.verifiedMinuteRollover
                     )
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
                 val selectedDecision = when {
@@ -453,9 +454,10 @@ class ScreenAnalyzerService : Service() {
                         "بانتظار قراءتين ثابتتين لساعة الشاشة قبل محاذاة شموع M1 مع الدقيقة الحالية.",
                         visionResult.closedCandles.size
                     )
-                    !chartMinuteAligned -> IndependentMarketStrategyRouter.waitDecision(
-                        "تقدمت ساعة الشاشة، لكن الشارت لم يؤكد بعد انتقال الشمعة السابقة إلى مغلقة وظهور شمعة دقيقة جديدة؛ تم تعليق الإشارة.",
-                        visionResult.closedCandles.size
+                    !chartMinuteAligned -> IndependentMarketStrategyRouter.preview(
+                        visibleClosedCandles = visionResult.closedCandles
+                    ).copy(
+                        reason = "المحاذاة الزمنية لم تكتمل بعد؛ تم تصنيف السوق واختيار المحرك المرشح دون إصدار دخول حتى يتأكد انتقال الشمعة."
                     )
                     visionResult.diagnostics.visualFreezeFrames >= 7 -> IndependentMarketStrategyRouter.waitDecision(
                         "الرسم متجمّد؛ تم إيقاف تحليل الاستراتيجية المختارة حتى تعود بيانات الشموع للتحديث.",
@@ -590,6 +592,10 @@ class ScreenAnalyzerService : Service() {
                         rawAnalysis.closedCandles.size
                     ).copy(
                         marketRegime = rawAnalysis.decision.marketRegime,
+                        overallTrend = rawAnalysis.decision.overallTrend,
+                        instantTrend = rawAnalysis.decision.instantTrend,
+                        strategyName = rawAnalysis.decision.strategyName,
+                        directionBias = rawAnalysis.decision.directionBias,
                         strategyConsensus = rawAnalysis.decision.strategyConsensus
                     )
                     hasLockedSignal -> stableDecision
