@@ -1,19 +1,32 @@
 package com.quotexauto.omega
 
 /**
- * Verifies that the latest visible candle actually rolls over with the
- * synchronized M1 clock. A fresh clock alone cannot prove that the chart image
- * has advanced; the previous forming track must become the newest closed bar
- * while a different forming track appears in the immediately following minute.
+ * Establishes M1 chart alignment from a synchronized Quotex clock plus a
+ * stable visual identity pair (latest closed candle, current forming candle).
+ *
+ * The old implementation invalidated alignment whenever either track ID
+ * changed and then waited for the next exact rollover. That could keep the
+ * pre-close signal window permanently blocked if candle tracking briefly
+ * reassigned an ID during the minute. We now require two consecutive frames
+ * with the same valid pair. A tracker-proven rollover can still align at once.
+ *
+ * The service separately checks clock synchronization, M1 timeframe, candle
+ * history, image quality and visual-freeze diagnostics before publishing.
  */
-internal class ChartMinuteAlignmentGuard {
+internal class ChartMinuteAlignmentGuard(
+    private val requiredStableFrames: Int = 2
+) {
     private var observedIntervalId = Long.MIN_VALUE
-    private var formingTrackId = 0L
-    private var formingTrackSinceInterval = Long.MIN_VALUE
-    private var expectedClosedTrackId = 0L
-    private var expectedCloseIntervalId = Long.MIN_VALUE
+    private var candidateClosedTrackId = 0L
+    private var candidateFormingTrackId = 0L
+    private var stableFrames = 0
     private var alignedIntervalId = Long.MIN_VALUE
     private var alignedClosedTrackId = 0L
+    private var alignedFormingTrackId = 0L
+
+    init {
+        require(requiredStableFrames >= 2)
+    }
 
     @Synchronized
     fun observe(
@@ -22,103 +35,82 @@ internal class ChartMinuteAlignmentGuard {
         currentFormingTrackId: Long,
         rolloverVerifiedByTracker: Boolean = false
     ): Boolean {
-        if (intervalId <= 0L || latestClosedTrackId <= 0L || currentFormingTrackId <= 0L) {
+        if (intervalId <= 0L ||
+            latestClosedTrackId <= 0L ||
+            currentFormingTrackId <= 0L ||
+            latestClosedTrackId == currentFormingTrackId
+        ) {
+            clearCandidate()
             alignedIntervalId = Long.MIN_VALUE
+            alignedClosedTrackId = 0L
+            alignedFormingTrackId = 0L
             return false
         }
 
-        if (observedIntervalId == Long.MIN_VALUE || intervalId < observedIntervalId) {
+        if (intervalId < observedIntervalId) {
             reset()
-            observedIntervalId = intervalId
-            formingTrackId = currentFormingTrackId
-            formingTrackSinceInterval = intervalId
-            return false
         }
 
-        if (intervalId > observedIntervalId) {
-            val previousFormingTrack = formingTrackId
-            val previousTrackAge = intervalId - formingTrackSinceInterval
-            val isConsecutiveMinute = intervalId == observedIntervalId + 1L &&
-                previousTrackAge == 1L
-            expectedClosedTrackId = if (isConsecutiveMinute) previousFormingTrack else 0L
-            expectedCloseIntervalId = intervalId
+        if (intervalId != observedIntervalId) {
             observedIntervalId = intervalId
+            clearCandidate()
             alignedIntervalId = Long.MIN_VALUE
-
-            val closedExactlyPreviousTrack = expectedClosedTrackId > 0L &&
-                latestClosedTrackId == expectedClosedTrackId &&
-                currentFormingTrackId != expectedClosedTrackId
-            val verifiedBySequence = isConsecutiveMinute &&
-                rolloverVerifiedByTracker &&
-                latestClosedTrackId != currentFormingTrackId
-            if (closedExactlyPreviousTrack || verifiedBySequence) {
-                alignedIntervalId = intervalId
-                alignedClosedTrackId = latestClosedTrackId
-                expectedClosedTrackId = 0L
-                formingTrackId = currentFormingTrackId
-                formingTrackSinceInterval = intervalId
-                return true
-            }
-
-            // Do not rebase onto an unchanged stale candle. A genuinely new
-            // forming track can become the baseline for the next exact minute.
-            if (currentFormingTrackId != previousFormingTrack) {
-                formingTrackId = currentFormingTrackId
-                formingTrackSinceInterval = intervalId
-            }
-            return false
+            alignedClosedTrackId = 0L
+            alignedFormingTrackId = 0L
         }
 
-        if (alignedIntervalId == intervalId) {
-            if (currentFormingTrackId != formingTrackId ||
-                latestClosedTrackId != alignedClosedTrackId
-            ) {
-                // Candle tracking or the newest closed bar changed during the
-                // minute; invalidate this minute until the next exact rollover.
-                alignedIntervalId = Long.MIN_VALUE
-                alignedClosedTrackId = 0L
-                expectedClosedTrackId = 0L
-                formingTrackId = currentFormingTrackId
-                formingTrackSinceInterval = intervalId
-                return false
-            }
-            return true
-        }
-
-        val closedExpectedTrack = expectedCloseIntervalId == intervalId &&
-            expectedClosedTrackId > 0L &&
-            latestClosedTrackId == expectedClosedTrackId &&
-            currentFormingTrackId != expectedClosedTrackId
-        val verifiedLateRollover = expectedCloseIntervalId == intervalId &&
-            rolloverVerifiedByTracker &&
-            latestClosedTrackId != currentFormingTrackId
-        if (closedExpectedTrack || verifiedLateRollover) {
+        if (rolloverVerifiedByTracker) {
+            candidateClosedTrackId = latestClosedTrackId
+            candidateFormingTrackId = currentFormingTrackId
+            stableFrames = requiredStableFrames
             alignedIntervalId = intervalId
             alignedClosedTrackId = latestClosedTrackId
-            expectedClosedTrackId = 0L
-            formingTrackId = currentFormingTrackId
-            formingTrackSinceInterval = intervalId
+            alignedFormingTrackId = currentFormingTrackId
             return true
         }
 
-        if (currentFormingTrackId != formingTrackId) {
-            formingTrackId = currentFormingTrackId
-            formingTrackSinceInterval = intervalId
+        if (candidateClosedTrackId == latestClosedTrackId &&
+            candidateFormingTrackId == currentFormingTrackId
+        ) {
+            stableFrames++
+        } else {
+            candidateClosedTrackId = latestClosedTrackId
+            candidateFormingTrackId = currentFormingTrackId
+            stableFrames = 1
         }
+
+        if (stableFrames >= requiredStableFrames) {
+            alignedIntervalId = intervalId
+            alignedClosedTrackId = latestClosedTrackId
+            alignedFormingTrackId = currentFormingTrackId
+            return true
+        }
+
+        alignedIntervalId = Long.MIN_VALUE
+        alignedClosedTrackId = 0L
+        alignedFormingTrackId = 0L
         return false
     }
 
     @Synchronized
-    fun isAlignedFor(intervalId: Long): Boolean = alignedIntervalId == intervalId
+    fun isAlignedFor(intervalId: Long): Boolean =
+        alignedIntervalId == intervalId &&
+            alignedClosedTrackId > 0L &&
+            alignedFormingTrackId > 0L &&
+            alignedClosedTrackId != alignedFormingTrackId
+
+    private fun clearCandidate() {
+        candidateClosedTrackId = 0L
+        candidateFormingTrackId = 0L
+        stableFrames = 0
+    }
 
     @Synchronized
     fun reset() {
         observedIntervalId = Long.MIN_VALUE
-        formingTrackId = 0L
-        formingTrackSinceInterval = Long.MIN_VALUE
-        expectedClosedTrackId = 0L
-        expectedCloseIntervalId = Long.MIN_VALUE
+        clearCandidate()
         alignedIntervalId = Long.MIN_VALUE
         alignedClosedTrackId = 0L
+        alignedFormingTrackId = 0L
     }
 }
