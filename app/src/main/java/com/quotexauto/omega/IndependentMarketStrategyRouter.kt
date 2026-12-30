@@ -323,6 +323,7 @@ object IndependentMarketStrategyRouter {
                 val standalone = state.strategyName?.let { IndependentStrategyPack50.engineByName(it) }
                 if (standalone != null) {
                     standalone.evaluate(closed, formingCandle, diagnosticBase)
+                        .copy(marketRegime = state.regime.label)
                 } else {
                     waitDecision(
                         "تم تصنيف السوق على أنه " + state.regime.label + "، لكن لا يوجد إعداد مؤهل داخل استراتيجيات هذه الحالة.",
