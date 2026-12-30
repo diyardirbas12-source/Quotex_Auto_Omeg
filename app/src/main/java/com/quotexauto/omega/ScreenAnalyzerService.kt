@@ -669,7 +669,7 @@ class ScreenAnalyzerService : Service() {
                     !timeframeConfirmedForSession ->
                         "بانتظار تأكيد إطار الرسم من قراءتين OCR."
                     activeTimeframe != "M1" ->
-                        "اختر إطار M1 في Quotex؛ المحرك يستخدم 40 شمعة M1 مغلقة وقراءة شمعة جارية."
+                        "اختر إطار M1 في Quotex؛ موجّه الاستراتيجيات يحتاج 55 شمعة M1 مغلقة على الأقل مع شمعة جارية."
                     !quotexClockReady ->
                         "بانتظار قراءتين متطابقتين لساعة UTC في Quotex."
                     !chartMinuteAligned ->
@@ -1220,7 +1220,7 @@ class ScreenAnalyzerService : Service() {
             !clockSynced ->
                 "بانتظار قراءتين متطابقتين لساعة UTC؛ لا تدخل الآن."
             MarketScreenMetadataStore.timeframe(this) != "M1" ->
-                "اختر إطار M1 في Quotex؛ MA/Bollinger تحتاجان 40 شمعة مغلقة، وAlligator يحتاج 50."
+                "اختر إطار M1 في Quotex؛ النسخة الحالية تحتاج 55 شمعة M1 مغلقة على الأقل لتصنيف السوق واختيار المحرك المستقل."
             decision.closedCandles < IndependentMarketStrategyRouter.REQUIRED_CANDLES ->
                 "اعرض 55 شمعة M1 مغلقة على الأقل؛ بعض المحركات تحتاج تاريخًا أطول حتى 52 شمعة."
             hasSignal ->
