@@ -126,12 +126,14 @@ object IndependentStrategyPack50 {
         bars: List<VisualCandle>,
         forming: VisualCandle?
     ): StandaloneM1Strategy? {
-        // Ordered setup dispatch is intentional: select one first eligible engine,
-        // then evaluate only that engine. No score aggregation or strategy voting.
+        // Select from completed-candle setups only. The forming candle is checked
+        // by the selected engine's evaluate() call; it must not make the strategy
+        // disappear from the panel before its live confirmation has formed.
+        // Exactly one engine is still returned and evaluated; no votes are combined.
         return engines.firstOrNull { engine ->
             engine.family == family &&
                 bars.size >= engine.requiredCandles &&
-                IndependentStrategyMath.hasSetup(engine, bars, forming)
+                IndependentStrategyMath.hasSetup(engine, bars, null)
         }
     }
 
@@ -197,15 +199,15 @@ private object IndependentStrategyMath {
         val confirmsDirection = if (up) {
             forming.close > forming.open &&
                 forming.close >= bars.last().close &&
-                directionalClose >= 0.58
+                directionalClose >= 0.54
         } else {
             forming.close < forming.open &&
                 forming.close <= bars.last().close &&
-                directionalClose >= 0.58
+                directionalClose >= 0.54
         }
         val averageRange = atr(bars, 14).coerceAtLeast(1e-8)
         val rangeRatio = (forming.high - forming.low) / averageRange
-        return confirmsDirection && body >= 0.24 && rangeRatio in 0.12..2.45
+        return confirmsDirection && body >= 0.18 && rangeRatio in 0.10..2.60
     }
 
     fun evaluate(
@@ -227,19 +229,19 @@ private object IndependentStrategyMath {
         val closePos = forming.closePosition()
         val directionalClose = if (up) closePos else 1.0 - closePos
         val confirming = if (up) {
-            forming.close > forming.open && forming.close >= bars.last().close && directionalClose >= 0.58
+            forming.close > forming.open && forming.close >= bars.last().close && directionalClose >= 0.54
         } else {
-            forming.close < forming.open && forming.close <= bars.last().close && directionalClose >= 0.58
+            forming.close < forming.open && forming.close <= bars.last().close && directionalClose >= 0.54
         }
         val atr = atr(bars, 14)
         val triggerRange = (forming.high - forming.low) / atr.coerceAtLeast(1e-8)
-        if (!confirming || body < 0.24 || triggerRange !in 0.12..2.45) {
+        if (!confirming || body < 0.24 || triggerRange !in 0.10..2.60) {
             return wait(engine, bars.size, base, "إعداد " + engine.name + " موجود، لكن شمعة التأكيد أو حدود ATR لا تسمح بإشارة.")
         }
         val score = (candidate.score + body.coerceIn(0.0, 0.9) * 8.0 +
             (directionalClose - 0.5).coerceIn(0.0, 0.5) * 10.0).toInt().coerceIn(0, 96)
-        if (score < 74) {
-            return wait(engine, bars.size, base, "جودة إعداد " + engine.name + " = " + score + "/100، دون حد الإصدار 74.")
+        if (score < 72) {
+            return wait(engine, bars.size, base, "جودة إعداد " + engine.name + " = " + score + "/100، دون حد الإصدار 72.")
         }
         val regimeLabel = when (engine.family) {
             IndependentStrategyFamily.TREND -> "اتجاه"
