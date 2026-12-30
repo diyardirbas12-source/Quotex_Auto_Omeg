@@ -11,7 +11,10 @@ data class PriceActionConfirmationResult(
     val reason: String,
     val bodyRatio: Double? = null,
     val closePosition: Double? = null
-)
+) {
+    val confirmed: Boolean
+        get() = decision != null
+}
 
 class PriceActionConfirmationGate(
     private val minimumBodyRatio: Double = 0.15,
