@@ -19,19 +19,20 @@ class MinuteStrategySelectionLatchTest {
         val second = latch.observe(100L, trend)
         val third = latch.observe(100L, trend)
 
-        assertNotNull(first)
-        assertNotNull(second)
-        assertNotNull(third)
-        assertTrue(!first!!.locked)
-        assertTrue(!second!!.locked)
-        assertTrue(third!!.locked)
-        assertEquals(IndependentMarketRegime.TREND, third.state.regime)
+        val firstSelection = first ?: error("First regime read was not classified")
+        val secondSelection = second ?: error("Second regime read was not classified")
+        val thirdSelection = third ?: error("Third regime read was not classified")
+        assertTrue(!firstSelection.locked)
+        assertTrue(!secondSelection.locked)
+        assertTrue(thirdSelection.locked)
+        assertEquals(IndependentMarketRegime.TREND, thirdSelection.state.regime)
 
         // Even if a later visual frame temporarily classifies as RANGE, the
         // engine selected for this minute cannot switch.
         val duringSameMinute = latch.observe(100L, range)
-        assertEquals(IndependentMarketRegime.TREND, duringSameMinute!!.state.regime)
-        assertEquals(third.state.strategyName, duringSameMinute.state.strategyName)
+            ?: error("Locked selection disappeared inside the same minute")
+        assertEquals(IndependentMarketRegime.TREND, duringSameMinute.state.regime)
+        assertEquals(thirdSelection.state.strategyName, duringSameMinute.state.strategyName)
         assertTrue(duringSameMinute.locked)
     }
 
