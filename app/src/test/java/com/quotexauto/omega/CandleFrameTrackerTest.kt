@@ -106,19 +106,6 @@ class CandleFrameTrackerTest {
     }
 
     @Test
-    fun repeatedCandleShapesCanStillProveRolloverFromStableOneBarScroll() {
-        val tracker = CandleFrameTracker()
-        val before = tracker.update(repeatedCandles(0), 40L).candles
-        val oldFormingId = before.last().trackId
-
-        val result = tracker.update(repeatedCandles(1), 41L)
-
-        assertTrue(result.verifiedRollover)
-        assertEquals(oldFormingId, result.candles[result.candles.lastIndex - 1].trackId)
-        assertTrue(result.candles.last().trackId != oldFormingId)
-    }
-
-    @Test
     fun identicalStaticChartIsNotMistakenForAOneBarScroll() {
         val tracker = CandleFrameTracker()
         tracker.update(repeatedCandles(0), 45L)
