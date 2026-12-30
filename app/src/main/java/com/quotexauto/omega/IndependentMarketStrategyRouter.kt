@@ -358,7 +358,14 @@ object IndependentMarketStrategyRouter {
                             liveTrend.evaluate(closed, formingCandle, diagnosticBase)
                                 .copy(marketRegime = state.regime.label)
                         } else {
-                            alligator.copy(marketRegime = state.regime.label)
+                            MovingAverageOnlyStrategy.evaluate(
+                                closed.takeLast(REQUIRED_CANDLES), formingCandle,
+                                tuningForSetup(MovingAverageOnlyStrategy.SETUP_KEY), diagnosticBase
+                            ).copy(
+                                marketRegime = state.regime.label,
+                                reason = "تعذّر تأكيد شروط Alligator؛ تم تقييم المتوسطات المستقلة كبديل للاتجاه. " +
+                                    " " + diagnosticBase.reason
+                            )
                         }
                     }
                 } else {
@@ -383,16 +390,16 @@ object IndependentMarketStrategyRouter {
                 val liveRange = IndependentStrategyPack50.select(
                     IndependentStrategyFamily.RANGE, closed, formingCandle
                 )
-                val standalone = liveRange ?: state.strategyName?.let {
-                    IndependentStrategyPack50.engineByName(it)
-                }
-                if (standalone != null) {
-                    standalone.evaluate(closed, formingCandle, diagnosticBase)
+                if (liveRange != null) {
+                    liveRange.evaluate(closed, formingCandle, diagnosticBase)
                         .copy(marketRegime = state.regime.label)
                 } else {
                     BollingerBandsOnlyStrategy.evaluate(
                         closed.takeLast(REQUIRED_CANDLES), formingCandle,
                         tuningForSetup(BollingerBandsOnlyStrategy.SETUP_KEY), diagnosticBase
+                    ).copy(
+                        marketRegime = state.regime.label,
+                        reason = "لم يؤكد المحرك العرضي الأول الشمعة الجارية؛ تم تقييم ارتداد Bollinger المستقل كبديل."
                     )
                 }
             }
