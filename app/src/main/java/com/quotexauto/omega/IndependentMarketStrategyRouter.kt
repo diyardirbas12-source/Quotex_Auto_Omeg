@@ -296,6 +296,7 @@ object IndependentMarketStrategyRouter {
                     val standalone = state.strategyName?.let { IndependentStrategyPack50.engineByName(it) }
                     if (standalone != null) {
                         standalone.evaluate(closed, formingCandle, diagnosticBase)
+                            .copy(marketRegime = state.regime.label)
                     } else {
                         MovingAverageOnlyStrategy.evaluate(
                             closed.takeLast(REQUIRED_CANDLES), formingCandle,
@@ -308,6 +309,7 @@ object IndependentMarketStrategyRouter {
                 val standalone = state.strategyName?.let { IndependentStrategyPack50.engineByName(it) }
                 if (standalone != null) {
                     standalone.evaluate(closed, formingCandle, diagnosticBase)
+                        .copy(marketRegime = state.regime.label)
                 } else {
                     BollingerBandsOnlyStrategy.evaluate(
                         closed.takeLast(REQUIRED_CANDLES), formingCandle,
