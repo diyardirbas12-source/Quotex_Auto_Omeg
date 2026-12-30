@@ -297,7 +297,7 @@ class ScreenAnalyzerService : Service() {
         quotexClock.reset()
         chartMinuteAlignmentGuard.reset()
         latchedDecision = IndependentMarketStrategyRouter.waitDecision(
-            "اختر إطار M1؛ يفحص محرك M4 إعداد استمرار الاتجاه أو الاختراق الكاذب فقط.",
+            "اختر إطار M1؛ يختار موجّه السوق محركًا مستقلًا واحدًا من 53 محركًا وفق حالة السوق.",
             0
         )
         lastFrameAt = 0L
@@ -1222,7 +1222,7 @@ class ScreenAnalyzerService : Service() {
             MarketScreenMetadataStore.timeframe(this) != "M1" ->
                 "اختر إطار M1 في Quotex؛ MA/Bollinger تحتاجان 40 شمعة مغلقة، وAlligator يحتاج 50."
             decision.closedCandles < IndependentMarketStrategyRouter.REQUIRED_CANDLES ->
-                "اعرض 40 شمعة لمحركي MA/Bollinger أو 50 شمعة لمحرك Alligator؛ وسّع الرسم للخلف."
+                "اعرض 55 شمعة M1 مغلقة على الأقل؛ بعض المحركات تحتاج تاريخًا أطول حتى 52 شمعة."
             hasSignal ->
                 "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."
             else ->
