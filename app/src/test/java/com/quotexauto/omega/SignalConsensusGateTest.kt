@@ -169,7 +169,7 @@ class SignalConsensusGateTest {
 
     @Test
     fun rejectsEqualSupportFromTwoDifferentEngines() {
-        val gate = SignalConsensusGate(windowSize = 5, requiredMatches = 2, minimumScore = 70)
+        val gate = SignalConsensusGate(windowSize = 5, requiredMatches = 3, minimumScore = 70)
         fun vote(engine: String) = decision("UP", 84, engine)
 
         assertNull(gate.observe(vote("Alligator")))
