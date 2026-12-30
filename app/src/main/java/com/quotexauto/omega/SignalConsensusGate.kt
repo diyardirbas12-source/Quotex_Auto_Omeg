@@ -35,12 +35,10 @@ class SignalConsensusGate(
         while (history.size > windowSize) history.removeAt(0)
 
         val groups = history.filterNotNull().groupBy { key(it) }
-        val winner = groups.entries
-            .sortedWith(
-                compareByDescending<Map.Entry<EngineDirection, List<IndicatorDecision>>> { it.value.size }
-                    .thenByDescending { group -> group.value.map { it.strengthScore }.average() }
-            )
-            .firstOrNull { it.value.size >= requiredMatches } ?: return null
+        val ranked = groups.entries.sortedByDescending { it.value.size }
+        val winner = ranked.firstOrNull { it.value.size >= requiredMatches } ?: return null
+        // Two engines or directions with equal repeated support are ambiguous.
+        if (ranked.getOrNull(1)?.value?.size == winner.value.size) return null
 
         val matching = winner.value
         val engine = winner.key
@@ -67,13 +65,11 @@ class SignalConsensusGate(
         val valid = history.filterNotNull()
         if (valid.isEmpty()) return null
 
-        val winner = valid.groupBy { key(it) }.entries
-            .sortedWith(
-                compareByDescending<Map.Entry<EngineDirection, List<IndicatorDecision>>> { it.value.size }
-                    .thenByDescending { group -> group.value.map { it.strengthScore }.average() }
-            )
-            .firstOrNull() ?: return null
+        val ranked = valid.groupBy { key(it) }.entries.sortedByDescending { it.value.size }
+        val winner = ranked.firstOrNull() ?: return null
         if (winner.value.size < minimumMatches) return null
+        // Never break an equal-count tie by comparing scores across strategies.
+        if (ranked.getOrNull(1)?.value?.size == winner.value.size) return null
 
         val engine = winner.key
         val selected = winner.value
