@@ -105,6 +105,39 @@ class CandleFrameTrackerTest {
         assertTrue(result.candles.last().trackId != oldFormingId)
     }
 
+    @Test
+    fun repeatedCandleShapesCanStillProveRolloverFromStableOneBarScroll() {
+        val tracker = CandleFrameTracker()
+        val before = tracker.update(repeatedCandles(0), 40L).candles
+        val oldFormingId = before.last().trackId
+
+        val result = tracker.update(repeatedCandles(1), 41L)
+
+        assertTrue(result.verifiedRollover)
+        assertEquals(oldFormingId, result.candles[result.candles.lastIndex - 1].trackId)
+        assertTrue(result.candles.last().trackId != oldFormingId)
+    }
+
+    @Test
+    fun identicalStaticChartIsNotMistakenForAOneBarScroll() {
+        val tracker = CandleFrameTracker()
+        tracker.update(repeatedCandles(0), 45L)
+        val result = tracker.update(repeatedCandles(0), 46L)
+        assertTrue(!result.verifiedRollover)
+    }
+
+    private fun repeatedCandles(firstIndex: Int): List<VisualCandle> =
+        (firstIndex until firstIndex + 57).map { absoluteIndex ->
+            VisualCandle(
+                x = (absoluteIndex - firstIndex) * 10,
+                open = 100.0,
+                high = 100.05,
+                low = 99.95,
+                close = 100.01,
+                bullish = true
+            )
+        }
+
     private fun frame(firstIndex: Int, mutateCandle56: Boolean): List<VisualCandle> =
         (firstIndex until firstIndex + 57).map { absoluteIndex ->
             val center = 100.0 + absoluteIndex * 0.02
