@@ -1,4 +1,4 @@
-# Q-LENS 23.1.0 — 53 Independent Quotex Strategies
+# Q-LENS 23.2.0 — 53 Independent Quotex Strategies
 
 This is an independently installable Android build for visual analysis of the visible Quotex chart. Its Android application ID is `com.quotexauto.visionalligator23`, which is distinct from Q-LENS 22.0.0 (`com.quotexauto.visionalligator`), Q-LENS 21.0.0 (`com.quotexauto.vision`) and the legacy Omega app (`com.quotexauto.omega`). It can therefore be installed alongside those builds.
 
@@ -68,6 +68,10 @@ This is **screen-based integration**, not a direct broker API connection. The ap
 - Fixed-size history ring of three chart-only RGB_565 thumbnails capped at 420×760.
 - R8 and resource shrinking enabled.
 - GitHub Actions builds the APK and runs unit tests.
+
+## Candle-vision correction in 23.2.0
+
+The visual parser now separates connected pixels by bullish/bearish colour instead of merging adjacent red and green candle components. It also lowers the component pixel-area and confidence cut-offs slightly so narrow bodies and wick-heavy bars are less likely to be discarded. OHLC geometry validation, pair/timeframe checks, visible UTC clock checks, and same-engine 2-of-3 signal confirmation remain enabled. The fix is intended to improve extraction, not to manufacture signals.
 
 ## Validation and limitations
 
