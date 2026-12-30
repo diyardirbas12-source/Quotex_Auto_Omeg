@@ -95,7 +95,7 @@ class ScreenAnalyzerService : Service() {
     private val signalTimingGate = CandleCloseSignalGate()
     private val consensusGate = SignalConsensusGate(
         windowSize = 3,
-        requiredMatches = 2,
+        requiredMatches = 1,
         minimumScore = IndependentMarketStrategyRouter.MIN_FINAL_SCORE
     )
     private val minuteClock = MonotonicMinuteClock()
@@ -693,7 +693,7 @@ class ScreenAnalyzerService : Service() {
                     diagnostics.visualFreezeFrames >= 7 ->
                         "الرسم متجمّد؛ حرّك الرسم أو أعد تشغيل الالتقاط."
                     activeTimeframe != "M1" ->
-                        "اختر إطار M1 في Quotex؛ موجّه الاستراتيجيات يحتاج 55 شمعة M1 مغلقة على الأقل مع شمعة جارية."
+                        "اختر إطار M1 في Quotex؛ موجّه الاستراتيجيات يحتاج 40 شمعة M1 مغلقة على الأقل مع شمعة جارية."
                     !quotexClockReady ->
                         "بانتظار قراءتين متتاليتين متوافقتين لساعة الشاشة."
                     !chartMinuteAligned ->
@@ -1230,9 +1230,9 @@ class ScreenAnalyzerService : Service() {
             !clockSynced ->
                 "بانتظار قراءتين متطابقتين لساعة UTC؛ لا تدخل الآن."
             MarketScreenMetadataStore.timeframe(this) != "M1" ->
-                "اختر إطار M1 في Quotex؛ النسخة الحالية تحتاج 55 شمعة M1 مغلقة على الأقل لتصنيف السوق واختيار المحرك المستقل."
+                "اختر إطار M1 في Quotex؛ النسخة الحالية تحتاج 40 شمعة M1 مغلقة على الأقل لتصنيف السوق واختيار المحرك المستقل."
             decision.closedCandles < IndependentMarketStrategyRouter.REQUIRED_CANDLES ->
-                "اعرض 55 شمعة M1 مغلقة على الأقل؛ بعض المحركات تحتاج تاريخًا أطول حتى 52 شمعة."
+                "اعرض 40 شمعة M1 مغلقة على الأقل؛ المحركات تحتاج الآن 35–40 شمعة تاريخية بحسب المؤشر."
             hasSignal ->
                 "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."
             else ->
