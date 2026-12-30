@@ -282,7 +282,6 @@ class ScreenAnalyzerService : Service() {
         ) ?: throw IllegalStateException("تعذر إنشاء شاشة الالتقاط الافتراضية")
 
         signalTimingGate.reset()
-        consensusGate.reset()
         ChartVisionAnalyzer.resetTracking()
         activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
         minuteLatch.reset()
@@ -501,8 +500,7 @@ class ScreenAnalyzerService : Service() {
                 )
                 if (intervalId != activeIntervalId) {
                     activeIntervalId = intervalId
-                    consensusGate.reset()
-                    val preparedForThisMinute = minuteLatch.decisionFor(intervalId)
+                                val preparedForThisMinute = minuteLatch.decisionFor(intervalId)
                     if (preparedForThisMinute != null) {
                         missedOpportunityMinutes = 0
                         lastQualificationReason = "تم العثور على فرصة الاستراتيجية المختارة اجتازت شروط الدخول قبل افتتاح هذه الدقيقة."
@@ -983,7 +981,6 @@ class ScreenAnalyzerService : Service() {
         lastVisualFingerprint = null
         captureFrameHistory.clear()
         unchangedVisualFrames = 0
-        consensusGate.reset()
         minuteLatch.reset()
         missedOpportunityMinutes = 0
         lastQualificationReason = "أُعيد بدء الانتقاء بسبب تغيير الزوج أو إطار الرسم."
@@ -1289,7 +1286,6 @@ class ScreenAnalyzerService : Service() {
         workerThread = null
         workerHandler = null
         signalTimingGate.reset()
-        consensusGate.reset()
         ChartVisionAnalyzer.resetTracking()
         chartMinuteAlignmentGuard.reset()
         minuteStrategySelectionLatch.reset()
