@@ -119,7 +119,7 @@ class PriceActionConfirmationGate(
         bearishBodyTotal = bearishBodyTotal
     )
 
-    private fun signedPercent(value: Double): Int {
+    private fun signedPercent(value: Double): String {
         val rounded = kotlin.math.round(value * 100.0).toInt()
         return if (rounded > 0) "+$rounded" else rounded.toString()
     }
