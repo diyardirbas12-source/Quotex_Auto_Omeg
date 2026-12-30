@@ -51,6 +51,31 @@ class CandleFrameTrackerTest {
     }
 
     @Test
+    fun retriesRolloverWhenClockAdvancesBeforeTheChartDrawsTheNewCandle() {
+        val tracker = CandleFrameTracker()
+        val before = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 25L).candles
+        val oldFormingId = before.last().trackId
+        val guard = ChartMinuteAlignmentGuard()
+        assertFalse(guard.observe(
+            25L,
+            before[before.lastIndex - 1].trackId,
+            before.last().trackId
+        ))
+
+        val stale = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 26L).candles
+        assertFalse(guard.observe(
+            26L,
+            stale[stale.lastIndex - 1].trackId,
+            stale.last().trackId
+        ))
+
+        // The chart finally advances, but the synchronized clock is still in minute 26.
+        val rolled = tracker.update(frame(firstIndex = 1, mutateCandle56 = true), 26L).candles
+        assertEquals(oldFormingId, rolled[rolled.lastIndex - 1].trackId)
+        assertTrue(guard.observe(26L, rolled[rolled.lastIndex - 1].trackId, rolled.last().trackId))
+    }
+
+    @Test
     fun keepsTheLiveCandleIdStableAcrossLargeShapeChangesWithinOneMinute() {
         val tracker = CandleFrameTracker()
         val first = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 30L).candles

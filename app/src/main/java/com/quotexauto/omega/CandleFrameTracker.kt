@@ -60,9 +60,11 @@ class CandleFrameTracker {
             minuteIntervalId - lastMinuteIntervalId!!
         } else null
 
+        val verifiedRollover = minuteDelta == 1L &&
+            previousVisible.isNotEmpty() &&
+            verifiedMinuteRollover(previousVisible, candles)
         val payload = when {
-            minuteDelta == 1L && previousVisible.isNotEmpty() &&
-                verifiedMinuteRollover(previousVisible, candles) ->
+            verifiedRollover ->
                 trackMinuteRollover(candles, previousVisible, minX, span)
 
             minuteDelta != null && minuteDelta != 0L && minuteDelta != 1L ->
@@ -71,7 +73,13 @@ class CandleFrameTracker {
             else -> trackWithinMinute(candles, minX, span)
         }
 
-        if (minuteIntervalId != null) lastMinuteIntervalId = minuteIntervalId
+        // If the visible Quotex clock advanced before the chart rendered its new
+        // candle, keep the old interval as the pending baseline and retry on each
+        // frame in this minute. If another minute passes, the delta becomes > 1
+        // and the tracker rebases instead of accepting a late rollover.
+        if (minuteIntervalId != null && !(minuteDelta == 1L && !verifiedRollover)) {
+            lastMinuteIntervalId = minuteIntervalId
+        }
         previous = payload.tracks
         return CandleTrackingResult(
             candles = payload.candles,
