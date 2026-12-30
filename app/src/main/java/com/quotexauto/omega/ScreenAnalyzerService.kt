@@ -465,13 +465,6 @@ class ScreenAnalyzerService : Service() {
                         "بانتظار قراءتين ثابتتين لساعة الشاشة قبل محاذاة شموع M1 مع الدقيقة الحالية.",
                         visionResult.closedCandles.size
                     )
-                    !chartMinuteAligned -> IndependentMarketStrategyRouter.preview(
-                        visibleClosedCandles = visionResult.closedCandles,
-                        selectedState = selectedMarketState,
-                        selectionLocked = selectionLocked
-                    ).copy(
-                        reason = "المحاذاة الزمنية لم تكتمل بعد؛ تم تثبيت/ترشيح محرك الدقيقة دون إصدار دخول حتى يتأكد انتقال الشمعة."
-                    )
                     !selectionLocked -> IndependentMarketStrategyRouter.preview(
                         visibleClosedCandles = visionResult.closedCandles,
                         selectedState = selectedMarketState,
@@ -609,17 +602,31 @@ class ScreenAnalyzerService : Service() {
                         marketRegime = rawAnalysis.decision.marketRegime,
                         strategyConsensus = rawAnalysis.decision.strategyConsensus
                     )
-                    !chartMinuteAligned -> IndependentMarketStrategyRouter.waitDecision(
-                        "توقيت الشاشة تحرّك، لكن هوية الشمعة المغلقة والجارية لم تتطابق بعد مع الدقيقة الحالية؛ لا أعرض إشارة متأخرة.",
-                        rawAnalysis.closedCandles.size
-                    ).copy(
-                        marketRegime = rawAnalysis.decision.marketRegime,
-                        overallTrend = rawAnalysis.decision.overallTrend,
-                        instantTrend = rawAnalysis.decision.instantTrend,
-                        strategyName = rawAnalysis.decision.strategyName,
-                        directionBias = rawAnalysis.decision.directionBias,
-                        strategyConsensus = rawAnalysis.decision.strategyConsensus
-                    )
+                    !chartMinuteAligned -> {
+                        val candidate = rawAnalysis.decision
+                        val hasUnalignedCandidate = candidate.signal == "UP" || candidate.signal == "DOWN"
+                        val diagnostic = if (hasUnalignedCandidate) {
+                            "المحرك أنتج مرشح " + candidate.signal + " بدرجة " +
+                                candidate.strengthScore + "/100، لكنه غير قابل للنشر حتى تتأكد محاذاة شمعة M1."
+                        } else {
+                            "لم ينتج المحرك مرشح UP/DOWN بعد. تشخيصه: " + candidate.reason
+                        }
+                        IndependentMarketStrategyRouter.waitDecision(
+                            "محاذاة شمعة M1 غير مكتملة؛ لا تُنشر إشارة دخول حتى يتأكد انتقال الشمعة.",
+                            rawAnalysis.closedCandles.size
+                        ).copy(
+                            reason = diagnostic,
+                            marketRegime = candidate.marketRegime,
+                            overallTrend = candidate.overallTrend,
+                            instantTrend = candidate.instantTrend,
+                            strategyName = candidate.strategyName,
+                            directionBias = if (hasUnalignedCandidate) {
+                                "مرشح " + candidate.signal + " غير مقفل — انتظار محاذاة M1"
+                            } else candidate.directionBias,
+                            strengthScore = candidate.strengthScore,
+                            strategyConsensus = candidate.strategyConsensus
+                        )
+                    }
                     hasLockedSignal -> stableDecision
                     hasLiveCandidate -> rawAnalysis.decision.copy(
                         signal = "SCAN",
