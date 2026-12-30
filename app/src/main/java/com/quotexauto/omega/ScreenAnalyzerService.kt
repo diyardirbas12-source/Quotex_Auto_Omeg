@@ -582,7 +582,7 @@ class ScreenAnalyzerService : Service() {
                             }
                         } else {
                             lastQualificationReason =
-                                "لم يكرر المحرك المستقل نفسه والاتجاه في قراءتين على الأقل من ثلاث قراءات، أو لم تتزامن ساعة Quotex؛ لن نصدر إشارة متأخرة."
+                                "لم يظهر مرشح صالح من المحرك نفسه والاتجاه نفسه ضمن آخر ثلاث قراءات، أو فقدت محاذاة الساعة/الشمعة؛ لن نصدر إشارة متأخرة."
                         }
                     }
                 } else if (signalTimingGate.isDeadlineMissed(now) &&
