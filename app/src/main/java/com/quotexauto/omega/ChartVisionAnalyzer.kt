@@ -95,7 +95,8 @@ data class VisionAnalysis(
     // Preview from the forming candle; the service evaluates it 40–30 seconds before
     // the next M1 entry and publishes only after strict multi-frame qualification.
     val preCloseDecision: IndicatorDecision? = null,
-    val allCandles: List<VisualCandle> = emptyList()
+    val allCandles: List<VisualCandle> = emptyList(),
+    val verifiedMinuteRollover: Boolean = false
 )
 
 object ChartVisionAnalyzer {
@@ -394,7 +395,8 @@ object ChartVisionAnalyzer {
             closedCloses = closeValues,
             closedCandles = closed,
             preCloseDecision = preCloseDecision,
-            allCandles = tracked
+            allCandles = tracked,
+            verifiedMinuteRollover = tracking.verifiedRollover
         )
     }
 
