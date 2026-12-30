@@ -1,4 +1,4 @@
-# Q-LENS 23.2.0 — 53 Independent Quotex Strategies
+# Q-LENS 23.3.0 — 53 Independent Quotex Strategies
 
 This is an independently installable Android build for visual analysis of the visible Quotex chart. Its Android application ID is `com.quotexauto.visionalligator23`, which is distinct from Q-LENS 22.0.0 (`com.quotexauto.visionalligator`), Q-LENS 21.0.0 (`com.quotexauto.vision`) and the legacy Omega app (`com.quotexauto.omega`). It can therefore be installed alongside those builds.
 
@@ -72,6 +72,10 @@ This is **screen-based integration**, not a direct broker API connection. The ap
 ## Candle-vision correction in 23.2.0
 
 The visual parser now separates connected pixels by bullish/bearish colour instead of merging adjacent red and green candle components. It also lowers the component pixel-area and confidence cut-offs slightly so narrow bodies and wick-heavy bars are less likely to be discarded. OHLC geometry validation, pair/timeframe checks, visible UTC clock checks, and same-engine 2-of-3 signal confirmation remain enabled. The fix is intended to improve extraction, not to manufacture signals.
+
+## Signal gating correction in 23.3.0
+
+The chart-analysis path no longer blocks UP/DOWN candidates solely because OCR cannot uniquely read the asset name from a watchlist. Asset verification remains required for pair-specific paper journaling. The app starts in its M1-only mode and checks that a new candle rolls over every minute; a uniquely detected non-M1 interval still disables M1 signals. Clock synchronization now accepts either a UTC-labelled clock or one unique unlabelled HH:mm:ss value, and rejects screens containing multiple distinct clock values. This avoids requiring the literal text `UTC` while retaining ambiguity rejection.
 
 ## Validation and limitations
 
