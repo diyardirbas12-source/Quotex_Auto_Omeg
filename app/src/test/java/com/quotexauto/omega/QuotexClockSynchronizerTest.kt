@@ -19,11 +19,21 @@ class QuotexClockSynchronizerTest {
     }
 
     @Test
-    fun doesNotSynchronizeWhenUtcTextIsMissing() {
+    fun syncsFromTwoConsistentUnlabelledClockReadsWhenUnique() {
         val sync = QuotexClockSynchronizer()
-        val now = LocalDateTime.of(2026, 12, 28, 0, 0, 0)
+        val base = LocalDateTime.of(2026, 12, 28, 22, 36, 50)
             .toInstant(ZoneOffset.UTC).toEpochMilli()
-        assertFalse(sync.observe("22:36:50", now))
+        assertFalse(sync.observe("22:36:50", base))
+        assertTrue(sync.observe("22:36:55", base + 5_000L))
+        assertEquals(base + 5_000L, sync.now(base + 5_000L))
+    }
+
+    @Test
+    fun refusesAmbiguousUnlabelledScreenTimes() {
+        val sync = QuotexClockSynchronizer()
+        val now = LocalDateTime.of(2026, 12, 28, 22, 36, 50)
+            .toInstant(ZoneOffset.UTC).toEpochMilli()
+        assertFalse(sync.observe("22:36:50 00:01:00", now))
         assertEquals(null, sync.now(now))
     }
 
