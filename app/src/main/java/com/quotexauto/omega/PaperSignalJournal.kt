@@ -78,19 +78,21 @@ object PaperSignalJournal {
     private const val DB_VERSION = 8
     private const val TABLE = "paper_signals"
     private const val SETTINGS = "q_lens_journal_settings"
-    private const val ACTIVE_STRATEGY_NAME = MovingAverageOnlyStrategy.NAME
-    private const val SECONDARY_STRATEGY_NAME = BollingerBandsOnlyStrategy.NAME
-    private const val TERTIARY_STRATEGY_NAME = M1AlligatorStrategy.STRATEGY_NAME
-    private const val TRACKED_STRATEGY_FILTER =
-        "(strategy_name = ? OR strategy_name = ? OR strategy_name = ?)"
+    private val TRACKED_STRATEGY_NAMES: List<String> by lazy {
+        listOf(
+            MovingAverageOnlyStrategy.NAME,
+            BollingerBandsOnlyStrategy.NAME,
+            M1AlligatorStrategy.STRATEGY_NAME
+        ) + IndependentStrategyPack50.names()
+    }
+    private val TRACKED_STRATEGY_FILTER: String by lazy {
+        "strategy_name IN (" + TRACKED_STRATEGY_NAMES.joinToString(",") { "?" } + ")"
+    }
 
-    private fun trackedStrategyArgs() =
-        arrayOf(ACTIVE_STRATEGY_NAME, SECONDARY_STRATEGY_NAME, TERTIARY_STRATEGY_NAME)
+    private fun trackedStrategyArgs() = TRACKED_STRATEGY_NAMES.toTypedArray()
 
     internal fun isTrackedStrategy(strategyName: String): Boolean =
-        strategyName == ACTIVE_STRATEGY_NAME ||
-            strategyName == SECONDARY_STRATEGY_NAME ||
-            strategyName == TERTIARY_STRATEGY_NAME
+        strategyName in TRACKED_STRATEGY_NAMES
 
     fun activePair(context: Context): String = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
         .getString("active_pair", "غير محدد") ?: "غير محدد"
