@@ -22,6 +22,7 @@ data class MarketStrategyState(
 
 /** Classifies the market only; it never creates or combines signal votes. */
 object IndependentMarketRegimeClassifier {
+    @Suppress("UNUSED_PARAMETER")
     fun classify(bars: List<VisualCandle>, forming: VisualCandle? = null): MarketStrategyState {
         if (bars.size < 24 || bars.any { !valid(it) }) return state(IndependentMarketRegime.INSUFFICIENT_DATA)
         val atr = averageTrueRange(bars, 14)
