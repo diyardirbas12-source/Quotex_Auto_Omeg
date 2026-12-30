@@ -37,7 +37,7 @@ object IndependentMarketRegimeClassifier {
         val displacementAtr = displacement / atr
         val basicRegime = when {
             efficiency >= 0.38 && displacementAtr >= 0.65 -> IndependentMarketRegime.TREND
-            efficiency <= 0.38 || displacementAtr <= 0.90 -> IndependentMarketRegime.RANGE
+            efficiency <= 0.38 && displacementAtr <= 0.90 -> IndependentMarketRegime.RANGE
             else -> IndependentMarketRegime.TRANSITIONAL
         }
         // Keep a special regime only when its own family has a closed-candle setup.
