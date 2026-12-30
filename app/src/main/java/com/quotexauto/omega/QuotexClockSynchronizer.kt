@@ -94,7 +94,7 @@ class QuotexClockSynchronizer(
 
     companion object {
         private val CLOCK_REGEX = Regex(
-            """\b(\d{1,2}):(\d{2}):(\d{2})\s*UTC\b""",
+            """(?:\bUTC\s*)?(\d{1,2}):(\d{2}):(\d{2})(?:\s*\bUTC)?""",
             RegexOption.IGNORE_CASE
         )
     }
