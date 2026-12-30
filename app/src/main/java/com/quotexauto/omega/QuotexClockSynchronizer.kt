@@ -18,42 +18,60 @@ class QuotexClockSynchronizer(
     private val maxOffsetSpreadMillis: Long = 2_500L
 ) {
     private val offsets = ArrayDeque<Long>()
+    private var pendingCandidateOffsets = emptyList<Long>()
     private var lastSampleDeviceEpochMillis = 0L
 
     @Synchronized
     fun observe(ocrText: String, frameDeviceEpochMillis: Long): Boolean {
-        // Prefer a clearly labelled UTC clock, but accept an unlabelled clock only
-        // when OCR found exactly one distinct HH:mm:ss value on the screen. This
-        // accommodates platform time-zone settings without guessing between timers.
-        val matches = CLOCK_REGEX.findAll(ocrText).toList()
-        val distinctTimes = matches.map {
-            it.groupValues[1] + ":" + it.groupValues[2] + ":" + it.groupValues[3]
+        // Prefer a clock labelled UTC. If the screen has several HH:mm:ss values
+        // (for example a clock plus an expiry timer), identify the one whose
+        // offset from the captured device time remains stable across reads.
+        val times = CLOCK_REGEX.findAll(ocrText).map { match ->
+            match.groupValues[1] + ":" + match.groupValues[2] + ":" + match.groupValues[3]
         }.distinct()
-        if (distinctTimes.size != 1) return false
-        val match = matches.firstOrNull {
-            it.groupValues[1] + ":" + it.groupValues[2] + ":" + it.groupValues[3] == distinctTimes.single()
-        } ?: return false
-        val hour = match.groupValues[1].toIntOrNull() ?: return false
-        val minute = match.groupValues[2].toIntOrNull() ?: return false
-        val second = match.groupValues[3].toIntOrNull() ?: return false
-        if (hour !in 0..23 || minute !in 0..59 || second !in 0..59) return false
 
-        val deviceDate = Instant.ofEpochMilli(frameDeviceEpochMillis)
-            .atZone(ZoneOffset.UTC).toLocalDate()
-        var platformDateTime = LocalDateTime.of(
-            deviceDate, LocalTime.of(hour, minute, second)
-        )
-        var candidateEpoch = platformDateTime.toInstant(ZoneOffset.UTC).toEpochMilli()
-        val dayDelta = candidateEpoch - frameDeviceEpochMillis
-        if (dayDelta > 12L * 60L * 60L * 1000L) {
-            platformDateTime = platformDateTime.minusDays(1)
-            candidateEpoch = platformDateTime.toInstant(ZoneOffset.UTC).toEpochMilli()
-        } else if (dayDelta < -12L * 60L * 60L * 1000L) {
-            platformDateTime = platformDateTime.plusDays(1)
-            candidateEpoch = platformDateTime.toInstant(ZoneOffset.UTC).toEpochMilli()
+        val candidates = times.mapNotNull { token ->
+            val parts = token.split(":")
+            val hour = parts.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
+            val minute = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+            val second = parts.getOrNull(2)?.toIntOrNull() ?: return@mapNotNull null
+            if (hour !in 0..23 || minute !in 0..59 || second !in 0..59) return@mapNotNull null
+
+            val deviceDate = Instant.ofEpochMilli(frameDeviceEpochMillis)
+                .atZone(ZoneOffset.UTC).toLocalDate()
+            var platformDateTime = LocalDateTime.of(
+                deviceDate, LocalTime.of(hour, minute, second)
+            )
+            var candidateEpoch = platformDateTime.toInstant(ZoneOffset.UTC).toEpochMilli()
+            val dayDelta = candidateEpoch - frameDeviceEpochMillis
+            if (dayDelta > 12L * 60L * 60L * 1000L) {
+                platformDateTime = platformDateTime.minusDays(1)
+                candidateEpoch = platformDateTime.toInstant(ZoneOffset.UTC).toEpochMilli()
+            } else if (dayDelta < -12L * 60L * 60L * 1000L) {
+                platformDateTime = platformDateTime.plusDays(1)
+                candidateEpoch = platformDateTime.toInstant(ZoneOffset.UTC).toEpochMilli()
+            }
+            candidateEpoch - frameDeviceEpochMillis
+        }.distinct()
+
+        if (candidates.isEmpty()) return false
+        val stableCandidates = if (pendingCandidateOffsets.isEmpty()) {
+            emptyList()
+        } else {
+            candidates.filter { current ->
+                pendingCandidateOffsets.any { previous ->
+                    abs(current - previous) <= maxOffsetSpreadMillis
+                }
+            }
         }
+        pendingCandidateOffsets = candidates
+        if (stableCandidates.isEmpty()) return false
 
-        val newOffset = candidateEpoch - frameDeviceEpochMillis
+        val spread = (stableCandidates.maxOrNull() ?: return false) -
+            (stableCandidates.minOrNull() ?: return false)
+        if (spread > 1_000L) return false
+        val newOffset = median(stableCandidates)
+
         if (offsets.isNotEmpty()) {
             val current = median(offsets.toList())
             if (abs(newOffset - current) > maxOffsetSpreadMillis) offsets.clear()
@@ -63,7 +81,6 @@ class QuotexClockSynchronizer(
         lastSampleDeviceEpochMillis = frameDeviceEpochMillis
         return isSynchronized(frameDeviceEpochMillis)
     }
-
     @Synchronized
     fun now(deviceEpochMillis: Long): Long? {
         if (!isSynchronized(deviceEpochMillis)) return null
@@ -84,6 +101,7 @@ class QuotexClockSynchronizer(
     @Synchronized
     fun reset() {
         offsets.clear()
+        pendingCandidateOffsets = emptyList()
         lastSampleDeviceEpochMillis = 0L
     }
 
