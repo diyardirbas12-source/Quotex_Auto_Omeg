@@ -67,6 +67,25 @@ class MinuteStrategySelectionLatchTest {
         assertTrue(selection == null || !selection.locked)
     }
 
+    @Test
+    fun resetClearsCommittedEngineBeforeSwitchingTheChartPair() {
+        val latch = MinuteStrategySelectionLatch(requiredStableReads = 2)
+        val trend = trendBars()
+        val range = rangeBars()
+
+        latch.observe(400L, trend)
+        val committed = latch.observe(400L, trend)
+            ?: error("Initial trend selection was not produced")
+        assertTrue(committed.locked)
+        assertEquals(IndependentMarketRegime.TREND, committed.state.regime)
+
+        latch.reset()
+        val firstNewChartRead = latch.observe(400L, range)
+            ?: error("New chart regime was not classified")
+        assertTrue(!firstNewChartRead.locked)
+        assertEquals(IndependentMarketRegime.RANGE, firstNewChartRead.state.regime)
+    }
+
     private fun trendBars(): List<VisualCandle> = (0 until 60).map { i ->
         val close = 100.0 + i * 0.10
         val open = close - 0.04
