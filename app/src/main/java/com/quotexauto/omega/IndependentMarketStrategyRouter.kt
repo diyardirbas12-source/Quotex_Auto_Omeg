@@ -361,11 +361,7 @@ object IndependentMarketStrategyRouter {
                             MovingAverageOnlyStrategy.evaluate(
                                 closed.takeLast(REQUIRED_CANDLES), formingCandle,
                                 tuningForSetup(MovingAverageOnlyStrategy.SETUP_KEY), diagnosticBase
-                            ).copy(
-                                marketRegime = state.regime.label,
-                                reason = "تعذّر تأكيد شروط Alligator؛ تم تقييم المتوسطات المستقلة كبديل للاتجاه. " +
-                                    " " + diagnosticBase.reason
-                            )
+                            ).copy(marketRegime = state.regime.label)
                         }
                     }
                 } else {
@@ -397,10 +393,7 @@ object IndependentMarketStrategyRouter {
                     BollingerBandsOnlyStrategy.evaluate(
                         closed.takeLast(REQUIRED_CANDLES), formingCandle,
                         tuningForSetup(BollingerBandsOnlyStrategy.SETUP_KEY), diagnosticBase
-                    ).copy(
-                        marketRegime = state.regime.label,
-                        reason = "لم يؤكد المحرك العرضي الأول الشمعة الجارية؛ تم تقييم ارتداد Bollinger المستقل كبديل."
-                    )
+                    ).copy(marketRegime = state.regime.label)
                 }
             }
             IndependentMarketRegime.BREAKOUT,
