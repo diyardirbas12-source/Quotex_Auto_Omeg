@@ -39,7 +39,7 @@ class CandleFrameTrackerTest {
     }
 
     @Test
-    fun clockAdvanceAloneDoesNotAlignAnUnchangedChart() {
+    fun requiresTwoFreshVisualReadsOfTheCurrentCandlePairAfterClockAdvance() {
         val tracker = CandleFrameTracker()
         val before = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 20L).candles
         val guard = ChartMinuteAlignmentGuard()
@@ -57,6 +57,15 @@ class CandleFrameTrackerTest {
             unchanged.last().trackId
         ))
         assertFalse(guard.isAlignedFor(21L))
+
+        // A second fresh screenshot carrying the same valid closed/forming pair
+        // is enough to establish that the current chart frame is readable.
+        assertTrue(guard.observe(
+            21L,
+            unchanged[unchanged.lastIndex - 1].trackId,
+            unchanged.last().trackId
+        ))
+        assertTrue(guard.isAlignedFor(21L))
     }
 
     @Test
