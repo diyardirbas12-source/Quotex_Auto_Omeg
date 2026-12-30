@@ -44,7 +44,10 @@ The router checks eligibility in a fixed order within the selected family; it do
 - Ichimoku requires up to 52 bars; Alligator calculates from its own 50-bar window.
 - Up to 80 visible closed bars are retained for rules that need a wider context.
 - A forming M1 candle is used only as the live confirmation candle; an incomplete confirmation results in SCAN.
-- The existing Quotex clock synchronization, pair/timeframe confirmation, chart-minute alignment, 2-of-3 repeated-read consensus and minute-boundary publication gate remain enabled.
+- **Signal publication:** the candidate window opens 11 seconds before the next M1 boundary. The UP/DOWN signal is locked and shown only inside the final 5.0-to-4.5-second window before that boundary, using the synchronized visible Quotex UTC clock. The displayed entry time is the exact next M1 boundary.
+- **No late signal:** if the five-second lock window is missed, the app skips that minute instead of publishing a delayed direction.
+- **Same-engine confirmation:** at least 2 of 3 reads must repeat the same strategy name and the same direction. Two different engines cannot combine their votes, even if both point UP or both point DOWN.
+- The existing Quotex clock synchronization, pair/timeframe confirmation, chart-minute alignment and minute-boundary latch remain enabled. Once locked, the signal cannot change direction or strategy for that target minute.
 
 ## Quotex integration
 
