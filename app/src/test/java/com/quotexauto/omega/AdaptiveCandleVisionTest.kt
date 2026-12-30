@@ -72,4 +72,13 @@ class AdaptiveCandleVisionTest {
             val open = close - 0.12
             VisualCandle(index * 18 + shift, open, close + 0.2, open - 0.18, close, true, 6, 12, 5)
         }
+    @Test
+    fun oppositeCandleColorsAreNotMergedIntoOneComponent() {
+        assertTrue(belongsToSameCandleComponent(1, 1))
+        assertTrue(belongsToSameCandleComponent(-1, -1))
+        org.junit.Assert.assertFalse(belongsToSameCandleComponent(1, -1))
+        org.junit.Assert.assertFalse(belongsToSameCandleComponent(-1, 1))
+        org.junit.Assert.assertFalse(belongsToSameCandleComponent(0, 1))
+    }
+
 }
