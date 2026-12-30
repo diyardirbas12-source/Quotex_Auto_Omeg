@@ -146,7 +146,25 @@ class SignalConsensusGateTest {
         assertNotNull(confirmed)
         assertEquals("UP", confirmed?.signal)
         assertEquals("CHoCH", confirmed?.strategyName)
-        assertTrue(confirmed!!.reason.contains("تثبيت المحرك نفسه"))
+        assertTrue(confirmed!!.reason.contains("ثبات المحرك والاتجاه"))
+    }
+
+    @Test
+    fun liveTwoOfThreeGateNeverCombinesDifferentStrategyVotes() {
+        val gate = SignalConsensusGate(windowSize = 3, requiredMatches = 2, minimumScore = 72)
+        fun vote(name: String) = decision("UP", 84, name)
+
+        assertNull(gate.observe(vote("Alligator")))
+        assertNull(gate.observe(vote("Donchian")))
+        assertNull(gate.observe(vote("CHoCH")))
+        assertNull(gate.bestAvailable(minimumMatches = 2))
+
+        gate.reset()
+        assertNull(gate.observe(vote("CHoCH")))
+        val confirmed = gate.observe(vote("CHoCH"))
+        assertNotNull(confirmed)
+        assertEquals("CHoCH", confirmed?.strategyName)
+        assertEquals("UP", confirmed?.signal)
     }
 
     private fun decision(signal: String, score: Int, strategy: String = "Test Strategy") = IndicatorDecision(
