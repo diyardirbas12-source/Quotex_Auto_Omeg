@@ -617,7 +617,7 @@ class ScreenAnalyzerService : Service() {
                             "لم ينتج المحرك مرشح UP/DOWN بعد. تشخيصه: " + candidate.reason
                         }
                         IndependentMarketStrategyRouter.waitDecision(
-                            "محاذاة شمعة M1 غير مكتملة؛ لا تُنشر إشارة دخول حتى يتأكد انتقال الشمعة.",
+                            "هوية آخر شمعة مغلقة والشمعة الجارية غير ثابتة بعد؛ لا تُنشر إشارة قبل قراءتين بصريتين متوافقتين.",
                             rawAnalysis.closedCandles.size
                         ).copy(
                             reason = diagnostic,
