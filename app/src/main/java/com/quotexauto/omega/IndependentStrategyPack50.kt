@@ -45,7 +45,7 @@ object IndependentStrategyPack50 {
     val engines: List<StandaloneM1Strategy> = listOf(
         engine("T01", "Donchian Trend Continuation", IndependentStrategyFamily.TREND, IndependentRule.DONCHIAN_TREND, 35),
         engine("T02", "Supertrend ATR Continuation", IndependentStrategyFamily.TREND, IndependentRule.SUPERTREND_CONTINUATION, 35),
-        engine("T03", "Ichimoku Kumo Continuation", IndependentStrategyFamily.TREND, IndependentRule.ICHIMOKU_CLOUD, 35),
+        engine("T03", "Ichimoku Kumo Continuation", IndependentStrategyFamily.TREND, IndependentRule.ICHIMOKU_CLOUD, 55),
         engine("T04", "ADX / DMI Directional Trend", IndependentStrategyFamily.TREND, IndependentRule.ADX_DMI, 35),
         engine("T05", "MACD Zero-Line Continuation", IndependentStrategyFamily.TREND, IndependentRule.MACD_ZERO_LINE, 35),
         engine("T06", "Parabolic SAR Continuation", IndependentStrategyFamily.TREND, IndependentRule.PARABOLIC_SAR, 35),
