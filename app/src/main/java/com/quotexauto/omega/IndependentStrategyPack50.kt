@@ -198,14 +198,14 @@ private object IndependentStrategyMath {
         val directionalClose = if (up) closePosition else 1.0 - closePosition
         val confirmsDirection = if (up) {
             forming.close > forming.open &&
-                directionalClose >= 0.46
+                directionalClose >= 0.50
         } else {
             forming.close < forming.open &&
-                directionalClose >= 0.46
+                directionalClose >= 0.50
         }
         val averageRange = atr(bars, 14).coerceAtLeast(1e-8)
         val rangeRatio = (forming.high - forming.low) / averageRange
-        return confirmsDirection && body >= 0.06 && rangeRatio in 0.05..3.50
+        return confirmsDirection && body >= 0.10 && rangeRatio in 0.10..3.20
     }
 
     fun evaluate(
@@ -227,19 +227,19 @@ private object IndependentStrategyMath {
         val closePos = forming.closePosition()
         val directionalClose = if (up) closePos else 1.0 - closePos
         val confirming = if (up) {
-            forming.close > forming.open && directionalClose >= 0.46
+            forming.close > forming.open && directionalClose >= 0.50
         } else {
-            forming.close < forming.open && directionalClose >= 0.46
+            forming.close < forming.open && directionalClose >= 0.50
         }
         val atr = atr(bars, 14)
         val triggerRange = (forming.high - forming.low) / atr.coerceAtLeast(1e-8)
-        if (!confirming || body < 0.06 || triggerRange !in 0.05..3.50) {
+        if (!confirming || body < 0.10 || triggerRange !in 0.10..3.20) {
             return wait(engine, bars.size, base, "إعداد " + engine.name + " موجود، لكن شمعة التأكيد أو حدود ATR لا تسمح بإشارة.")
         }
         val score = (candidate.score + body.coerceIn(0.0, 0.9) * 8.0 +
             (directionalClose - 0.5).coerceIn(0.0, 0.5) * 10.0).toInt().coerceIn(0, 96)
-        if (score < 52) {
-            return wait(engine, bars.size, base, "جودة إعداد " + engine.name + " = " + score + "/100، دون حد الإصدار 52.")
+        if (score < 56) {
+            return wait(engine, bars.size, base, "جودة إعداد " + engine.name + " = " + score + "/100، دون حد الإصدار 56.")
         }
         val regimeLabel = when (engine.family) {
             IndependentStrategyFamily.TREND -> "اتجاه"
