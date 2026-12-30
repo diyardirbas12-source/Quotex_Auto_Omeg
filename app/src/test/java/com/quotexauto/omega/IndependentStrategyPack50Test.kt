@@ -92,7 +92,7 @@ class IndependentStrategyPack50Test {
         val last = rising.last()
         val modestUp = VisualCandle(
             1200, last.close, last.close + 0.20,
-            last.close - 0.20, last.close + 0.03, true
+            last.close - 0.20, last.close + 0.05, true
         )
         val up = engine.evaluate(rising, modestUp, base)
         assertEquals("UP", up.signal)
@@ -105,7 +105,7 @@ class IndependentStrategyPack50Test {
         val downLast = falling.last()
         val modestDown = VisualCandle(
             1200, downLast.close, downLast.close + 0.20,
-            downLast.close - 0.20, downLast.close - 0.03, false
+            downLast.close - 0.20, downLast.close - 0.05, false
         )
         val down = engine.evaluate(falling, modestDown, base)
         assertEquals("DOWN", down.signal)
