@@ -29,13 +29,13 @@ object BollingerMaAdaptiveLearner {
         val rate = if (decisive > 0) wins.toDouble() / decisive else null
 
         if (decisive < MIN_SAMPLES_FOR_ADAPTATION || rate == null) {
-            return Tuning(55, 0.08, 0.50, 2.60, decisive, rate)
+            return Tuning(60, 0.10, 0.45, 2.45, decisive, rate)
         }
 
         return when {
-            rate < 0.47 -> Tuning(64, 0.12, 0.42, 2.20, decisive, rate)
-            rate >= 0.62 -> Tuning(55, 0.08, 0.52, 2.60, decisive, rate)
-            else -> Tuning(58, 0.10, 0.48, 2.40, decisive, rate)
+            rate < 0.47 -> Tuning(68, 0.14, 0.40, 2.10, decisive, rate)
+            rate >= 0.62 -> Tuning(60, 0.10, 0.47, 2.45, decisive, rate)
+            else -> Tuning(63, 0.12, 0.43, 2.25, decisive, rate)
         }
     }
 
