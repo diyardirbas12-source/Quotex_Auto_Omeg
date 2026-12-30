@@ -427,6 +427,7 @@ class ScreenAnalyzerService : Service() {
                     )
                 }
                 val activePair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
+                val tuningPair = if (pairConfirmedForSession) activePair else "UNVERIFIED-VISIBLE-CHART"
                 val activeTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
                 val intervalId = signalTimingGate.intervalId(now)
                 val chartMinuteAligned = quotexClockReady && syncedQuotexNow != null &&
@@ -443,11 +444,11 @@ class ScreenAnalyzerService : Service() {
                         visionResult.closedCandles.size
                     )
                     !quotexClockReady || syncedQuotexNow == null -> IndependentMarketStrategyRouter.waitDecision(
-                        "بانتظار مزامنة ساعة Quotex UTC قبل محاذاة شموع M1 مع الدقيقة الحالية.",
+                        "بانتظار قراءتين ثابتتين لساعة الشاشة قبل محاذاة شموع M1 مع الدقيقة الحالية.",
                         visionResult.closedCandles.size
                     )
                     !chartMinuteAligned -> IndependentMarketStrategyRouter.waitDecision(
-                        "ساعة UTC تقدمت، لكن الشارت لم يؤكد بعد انتقال الشمعة السابقة إلى مغلقة وظهور شمعة دقيقة جديدة؛ تم تعليق الإشارة.",
+                        "تقدمت ساعة الشاشة، لكن الشارت لم يؤكد بعد انتقال الشمعة السابقة إلى مغلقة وظهور شمعة دقيقة جديدة؛ تم تعليق الإشارة.",
                         visionResult.closedCandles.size
                     )
                     visionResult.diagnostics.visualFreezeFrames >= 7 -> IndependentMarketStrategyRouter.waitDecision(
@@ -461,7 +462,7 @@ class ScreenAnalyzerService : Service() {
                             formingCandle = liveFormingCandle,
                             tuningForSetup = { setup ->
                                 BollingerMaAdaptiveLearner.tuning(
-                                    this@ScreenAnalyzerService, setup, activePair
+                                    this@ScreenAnalyzerService, setup, tuningPair
                                 )
                             },
                             diagnosticBase = baseDecision.copy(
@@ -524,7 +525,7 @@ class ScreenAnalyzerService : Service() {
                         strengthScore = 0,
                         reason = when {
                             activeTimeframe != "M1" -> "اختر إطار M1؛ استراتيجية الاستراتيجية المختارة تعمل على شموع الدقيقة مباشرة."
-                            !quotexClockReady -> "بانتظار مزامنة توقيت UTC الظاهر في Quotex."
+                            !quotexClockReady -> "بانتظار قراءتين ثابتتين لساعة الشاشة."
                             !chartMinuteAligned -> "ساعة UTC تقدمت لكن انتقال الشمعة على الرسم لم يتأكد بعد."
                             !historyReady -> "يلزم ظهور " + IndependentMarketStrategyRouter.REQUIRED_CANDLES + " شمعة M1 مغلقة وقراءة شمعة جارية؛ وسّع الرسم للخلف إن لزم."
                             !visualReady -> "جودة قراءة الشموع غير كافية؛ أعد ضبط الرسم."
@@ -543,7 +544,7 @@ class ScreenAnalyzerService : Service() {
                             finalCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
-                                    " الإشارة تثبت قبل موعد الدخول بخمس ثوانٍ بتوقيت UTC المقروء من Quotex."
+                                    " الإشارة تثبت قبل موعد الدخول بخمس ثوانٍ بتوقيت الشاشة المقروء بصرياً."
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
@@ -572,7 +573,7 @@ class ScreenAnalyzerService : Service() {
                     rawAnalysis.decision.signal == "UP" || rawAnalysis.decision.signal == "DOWN"
                 val displayDecision = when {
                     !quotexClockReady -> IndependentMarketStrategyRouter.waitDecision(
-                        "ساعة Quotex UTC غير متزامنة؛ لا أعرض إشارة دخول قبل قراءتين حديثتين ومتوافقتين من الشاشة.",
+                        "ساعة الشاشة غير متزامنة؛ لا أعرض إشارة دخول قبل قراءتين حديثتين ومتوافقتين.",
                         rawAnalysis.closedCandles.size
                     ).copy(
                         marketRegime = rawAnalysis.decision.marketRegime,
@@ -653,7 +654,7 @@ class ScreenAnalyzerService : Service() {
                     activeTimeframe != "M1" ->
                         "اختر إطار M1 في Quotex؛ موجّه الاستراتيجيات يحتاج 55 شمعة M1 مغلقة على الأقل مع شمعة جارية."
                     !quotexClockReady ->
-                        "بانتظار قراءتين متطابقتين لساعة UTC في Quotex."
+                        "بانتظار قراءتين متتاليتين متوافقتين لساعة الشاشة."
                     !chartMinuteAligned ->
                         "بانتظار تأكيد انتقال الشمعة على الرسم مع الدقيقة UTC الحالية."
                     visionResult.closedCandles.size < IndependentMarketStrategyRouter.REQUIRED_CANDLES ->
@@ -684,10 +685,10 @@ class ScreenAnalyzerService : Service() {
                     null,
                     null,
                     if (quotexClockReady) {
-                        "ساعة UTC مقروءة من شاشة Quotex؛ فرق التقدير عن Android: " +
+                        "ساعة الشاشة مقروءة بصرياً؛ فرق التقدير عن Android: " +
                             (quotexClock.offsetMillis(deviceNow) ?: 0L) + " ms."
                     } else {
-                        "ساعة UTC المقروءة من شاشة Quotex غير متزامنة؛ تم تعليق إشارات الدخول."
+                        "ساعة الشاشة غير مقروءة أو غير متزامنة؛ تم تعليق إشارات الدخول."
                     },
                     CaptureLatencyStats(
                         lastMs = lastCaptureLatencyMs,
