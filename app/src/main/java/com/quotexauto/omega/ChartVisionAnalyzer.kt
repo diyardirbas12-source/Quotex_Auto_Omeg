@@ -177,7 +177,8 @@ object ChartVisionAnalyzer {
 
         for (start in (chartTop * scanWidth) until (chartBottom * scanWidth)) {
             if (ws.visited[start]) continue
-            if (palette.classify(ws.pixels[start]) == 0) continue
+            val startKind = palette.classify(ws.pixels[start])
+            if (startKind == 0) continue
 
             componentCount++
             var head = 0
@@ -219,7 +220,8 @@ object ChartVisionAnalyzer {
                         if (nx !in 0 until scanWidth) continue
                         val neighbor = ny * scanWidth + nx
                         if (ws.visited[neighbor]) continue
-                        if (palette.classify(ws.pixels[neighbor]) != 0) {
+                        val neighbourKind = palette.classify(ws.pixels[neighbor])
+                        if (belongsToSameCandleComponent(startKind, neighbourKind)) {
                             ws.visited[neighbor] = true
                             ws.queue[tail++] = neighbor
                         }
@@ -237,7 +239,7 @@ object ChartVisionAnalyzer {
             val colorTotal = red + green
             val colorPurity = if (colorTotal > 0) majorityPixels.toDouble() / colorTotal else 0.0
             if (componentWidth < 2 || componentWidth > maxComponentWidth || componentHeight < minComponentHeight ||
-                componentHeight > chartHeight * 0.64f || componentPixels < max(6, componentWidth)
+                componentHeight > chartHeight * 0.64f || componentPixels < max(4, componentWidth * 2)
             ) {
                 java.util.Arrays.fill(ws.rowCounts, minY.coerceAtLeast(0), (maxY + 1).coerceAtMost(scanHeight), 0)
                 continue
@@ -285,7 +287,7 @@ object ChartVisionAnalyzer {
             val bodyRatio = (bodyHeight.toDouble() / componentHeight).coerceIn(0.0, 1.0)
             val density = (componentPixels.toDouble() / (componentWidth * componentHeight)).coerceIn(0.0, 1.0)
             val confidence = (0.50 * colorPurity + 0.30 * bodyRatio + 0.20 * density).coerceIn(0.0, 1.0)
-            if (confidence < 0.66) continue
+            if (confidence < 0.60) continue
 
             val high = relativeValue(minY.toDouble())
             val low = relativeValue(maxY.toDouble())
