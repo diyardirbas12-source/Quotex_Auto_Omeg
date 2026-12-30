@@ -124,8 +124,8 @@ object MovingAverageOnlyStrategy {
         val i = closed.lastIndex
         val slope = (fast.last() - fast[(i - 4).coerceAtLeast(0)]) / atr
         val direction = when {
-            fast.last() > slow.last() && slope >= 0.010 -> "UP"
-            fast.last() < slow.last() && slope <= -0.010 -> "DOWN"
+            fast.last() > slow.last() && slope >= 0.015 -> "UP"
+            fast.last() < slow.last() && slope <= -0.015 -> "DOWN"
             else -> return wait(base, closed.size, "اصطفاف EMA20/EMA40 غير مؤكد؛ لم تُستخدم Bollinger.")
         }
         val up = direction == "UP"
@@ -144,8 +144,8 @@ object MovingAverageOnlyStrategy {
         val extension = abs(trigger.close - fast.last()) / atr
         val aligned = if (up) trigger.close > trigger.open && trigger.close > fast.last()
             else trigger.close < trigger.open && trigger.close < fast.last()
-        if (!aligned || impulse < atr * 0.08 || body < tuning.minimumBodyRatio ||
-            directionalClose < 0.46 || rangeAtr !in 0.05..3.2 || extension > tuning.maximumExtensionAtr
+        if (!aligned || impulse < atr * 0.12 || body < tuning.minimumBodyRatio ||
+            directionalClose < 0.50 || rangeAtr !in 0.10..3.0 || extension > tuning.maximumExtensionAtr
         ) return wait(base, closed.size, "استراتيجية المتوسطات فقط: شروط استمرار الاتجاه بعد التصحيح غير مكتملة.")
         val score = (58.0 + body.coerceIn(0.0, 1.0) * 13.0 +
             directionalClose * 10.0 + abs(slope).coerceIn(0.0, 0.55) * 16.0 +
@@ -205,11 +205,11 @@ object BollingerBandsOnlyStrategy {
         val lastPos = IndependentMarketRegimeClassifier.closePosition(last)
         val triggerPos = IndependentMarketRegimeClassifier.closePosition(trigger)
         val lowerReject = last.low <= bands.lower + atr * 0.35 && last.close > bands.lower &&
-            lowerWick >= 0.10 && lastPos >= 0.45
+            lowerWick >= 0.14 && lastPos >= 0.48
         val upperReject = last.high >= bands.upper - atr * 0.35 && last.close < bands.upper &&
-            upperWick >= 0.10 && lastPos <= 0.55
-        val up = lowerReject && trigger.close > trigger.open && trigger.close > last.close && triggerPos >= 0.48
-        val down = upperReject && trigger.close < trigger.open && trigger.close < last.close && triggerPos <= 0.52
+            upperWick >= 0.14 && lastPos <= 0.52
+        val up = lowerReject && trigger.close > trigger.open && trigger.close > last.close && triggerPos >= 0.52
+        val down = upperReject && trigger.close < trigger.open && trigger.close < last.close && triggerPos <= 0.48
         if (!up && !down) return wait(base, closed.size, "السوق عرضي؛ لا يوجد رفض عند الحد الخارجي لـ Bollinger ثم تأكيد العودة.")
         val wick = if (up) lowerWick else upperWick
         val rejection = if (up) lastPos else 1.0 - lastPos
@@ -256,7 +256,7 @@ object BollingerBandsOnlyStrategy {
 object IndependentMarketStrategyRouter {
     const val REQUIRED_CANDLES = 40
     const val MAX_HISTORY_CANDLES = 80
-    const val MIN_FINAL_SCORE = 52
+    const val MIN_FINAL_SCORE = 58
 
     fun waitDecision(reason: String, candleCount: Int = 0, regime: String = "بانتظار تصنيف السوق", details: String = "") =
         IndicatorDecision(
