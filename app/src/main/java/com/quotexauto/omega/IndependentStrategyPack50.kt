@@ -276,7 +276,7 @@ private object IndependentStrategyMath {
         strengthScore = 0,
         instantTrend = "بانتظار شروط " + engine.name,
         strategyName = engine.name,
-        strategyConsensus = "الاستراتيجية المختارة مستقلة. لم تدخل أصوات من أي محرك آخر.",
+        strategyConsensus = "الاستراتيجية المختارة مستقلة: " + engine.name + ". لم تدخل أصوات من أي محرك آخر.",
         modelPrediction = null
     )
 
