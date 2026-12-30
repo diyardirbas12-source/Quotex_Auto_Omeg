@@ -352,8 +352,8 @@ object IndependentMarketStrategyRouter {
                         // for diagnostics; fallback dispatch is only for a live M1 entry.
                         alligator.copy(
                             marketRegime = state.regime.label,
-                            strategyConsensus = "تصنيف السوق: اتجاه ناضج؛ يعمل " +
-                                M1AlligatorStrategy.STRATEGY_NAME + " وحده. بانتظار شمعة M1 جارية للتأكيد."
+                            strategyConsensus = "تصنيف السوق: اتجاه ناضج؛ تعمل استراتيجية " +
+                                M1AlligatorStrategy.STRATEGY_NAME + " وحدها. بانتظار شمعة M1 جارية للتأكيد."
                         )
                     } else {
                         // If Alligator's extra oscillator/pullback filters reject the live
