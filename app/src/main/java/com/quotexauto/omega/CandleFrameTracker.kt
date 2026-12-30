@@ -7,7 +7,8 @@ data class CandleTrackingResult(
     val candles: List<VisualCandle>,
     val matched: Int,
     val newTracks: Int,
-    val activeTracks: Int
+    val activeTracks: Int,
+    val verifiedRollover: Boolean = false
 )
 
 /**
@@ -85,7 +86,8 @@ class CandleFrameTracker {
             candles = payload.candles,
             matched = payload.matched,
             newTracks = payload.created,
-            activeTracks = payload.tracks.size
+            activeTracks = payload.tracks.size,
+            verifiedRollover = verifiedRollover
         )
     }
 
@@ -118,23 +120,27 @@ class CandleFrameTracker {
 
         val priorStart = prior.size - samples
         val currentStart = currentEnd - samples
-        val ranges = buildList {
-            for (i in priorStart until prior.size) add(prior[i].priceHigh - prior[i].priceLow)
-            for (i in currentStart until currentEnd) add(current[i].high - current[i].low)
-        }.filter { it.isFinite() && it > 1e-8 }.sorted()
-        if (ranges.isEmpty()) return Double.MAX_VALUE
-        val priceScale = ranges[ranges.size / 2].coerceAtLeast(1e-6)
+        val priorSample = prior.subList(priorStart, prior.size)
+        val currentSample = current.subList(currentStart, currentEnd)
+        val priorScale = median(priorSample.map { it.priceHigh - it.priceLow }).coerceAtLeast(1e-6)
+        val currentScale = median(currentSample.map { it.high - it.low }).coerceAtLeast(1e-6)
+        // Candle OHLC values are chart-relative pixel coordinates, not broker prices.
+        // Quotex can auto-scale or vertically translate the chart at a minute boundary.
+        // Normalize each frame independently so a harmless affine rescale does not
+        // prevent the tracker from recognizing the same six-candle sequence.
+        val priorCenter = median(priorSample.map { it.priceClose })
+        val currentCenter = median(currentSample.map { it.close })
 
         var total = 0.0
         for (offset in 0 until samples) {
-            val old = prior[priorStart + offset]
-            val now = current[currentStart + offset]
+            val old = priorSample[offset]
+            val now = currentSample[offset]
             val priceDistance = (
-                abs(old.priceOpen - now.open) +
-                    abs(old.priceHigh - now.high) +
-                    abs(old.priceLow - now.low) +
-                    abs(old.priceClose - now.close)
-                ) / (4.0 * priceScale)
+                abs((old.priceOpen - priorCenter) / priorScale - (now.open - currentCenter) / currentScale) +
+                    abs((old.priceHigh - priorCenter) / priorScale - (now.high - currentCenter) / currentScale) +
+                    abs((old.priceLow - priorCenter) / priorScale - (now.low - currentCenter) / currentScale) +
+                    abs((old.priceClose - priorCenter) / priorScale - (now.close - currentCenter) / currentScale)
+                ) / 4.0
             val normalized = normalizedValues(now)
             val shapeDistance = abs(old.close - normalized[3]) +
                 abs(old.open - normalized[0]) * 0.75 +
@@ -143,6 +149,17 @@ class CandleFrameTracker {
             total += priceDistance * 0.72 + shapeDistance * 0.28
         }
         return total / samples
+    }
+
+    private fun median(values: List<Double>): Double {
+        val sorted = values.filter { it.isFinite() }.sorted()
+        if (sorted.isEmpty()) return 0.0
+        val middle = sorted.size / 2
+        return if (sorted.size % 2 == 0) {
+            (sorted[middle - 1] + sorted[middle]) / 2.0
+        } else {
+            sorted[middle]
+        }
     }
 
     private fun trackMinuteRollover(
