@@ -302,7 +302,7 @@ object IndependentMarketStrategyRouter {
         val detail = if (strategy != null) {
             (if (selectionLocked) "المحرك المثبت لهذه الدقيقة: " else "المحرك المرشح: ") +
                 strategy + "؛ التصنيف: " + state.regime.label +
-                ". لم يصدر دخول لأن محاذاة الدقيقة لم تكتمل."
+                ". لم يصدر دخول لأن تثبيت المحرك لم يكتمل بعد."
         } else {
             "حالة السوق: " + state.regime.label + "؛ لم يُختَر محرك حتى الآن."
         }
