@@ -534,13 +534,19 @@ class ScreenAnalyzerService : Service() {
                         diagnostics.acceptedCandles >= 4 &&
                         diagnostics.detectionQuality >= 0.55 &&
                         diagnostics.geometryQuality >= 0.55
-                val candidateQualified =
+                // Frame readiness is independent from whether this exact frame
+                // carries a directional candidate. A valid UP/DOWN seen in any one
+                // of the last three reads may be finalized, provided clock, candle
+                // alignment, history and image quality remain valid at finalization.
+                val frameReady =
                     quotexClockReady &&
                         chartMinuteAligned &&
-                        hasDirection &&
-                        liveCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE &&
                         historyReady &&
                         visualReady
+                val candidateQualified =
+                    frameReady &&
+                        hasDirection &&
+                        liveCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE
 
                 if (inSignalWindow && !minuteLatch.isLockedFor(nextIntervalId)) {
                     val consensusInput = if (candidateQualified) liveCandidate else liveCandidate.copy(
@@ -560,8 +566,7 @@ class ScreenAnalyzerService : Service() {
 
                     if (signalTimingGate.isFinalizationTime(now)) {
                         val finalCandidate = confirmedCandidate?.takeIf {
-                            candidateQualified &&
-                                it.signal == liveCandidate.signal
+                            frameReady
                         }
                         if (finalCandidate != null &&
                             finalCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE) {
