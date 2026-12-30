@@ -89,6 +89,27 @@ class IndependentMarketStrategyRouterTest {
         assertNull(state.strategyName)
     }
 
+    @Test
+    fun moderateChoppyDriftDoesNotRemainInTheTransitionalDeadZone() {
+        val bars = (0 until 60).map { i ->
+            val close = 100.0 + i * 0.015 + sin(i * 1.1) * 0.10
+            val open = if (i == 0) close else 100.0 + (i - 1) * 0.015 + sin((i - 1) * 1.1) * 0.10
+            VisualCandle(
+                i * 20,
+                open,
+                max(open, close) + 0.05,
+                min(open, close) - 0.05,
+                close,
+                close >= open
+            )
+        }
+        val state = IndependentMarketRegimeClassifier.classify(bars)
+        assertEquals(IndependentMarketRegime.RANGE, state.regime)
+        assertTrue(state.strategyName == BollingerBandsOnlyStrategy.NAME ||
+            IndependentStrategyPack50.isKnownStrategy(state.strategyName.orEmpty()))
+        assertEquals(state.strategyName, route(bars).strategyName)
+    }
+
     private fun route(bars: List<VisualCandle>, forming: VisualCandle? = null) =
         IndependentMarketStrategyRouter.evaluate(
             visibleClosedCandles = bars,
