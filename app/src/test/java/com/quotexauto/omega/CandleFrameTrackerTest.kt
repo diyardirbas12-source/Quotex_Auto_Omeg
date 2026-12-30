@@ -1,35 +1,54 @@
 package com.quotexauto.omega
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CandleFrameTrackerTest {
     @Test
-    fun keepsFormingCandleIdentityWhenItsBodyWickAndDirectionChangeAtRollover() {
+    fun carriesPreviousFormingTrackToNewestClosedCandleOnMinuteRollover() {
         val tracker = CandleFrameTracker()
-        val before = tracker.update(frame(firstIndex = 0, mutateClosedCandle = false)).candles
-        val formingIdBeforeClose = before.last().trackId
+        val before = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 10L).candles
+        val oldFormingId = before.last().trackId
+        val guard = ChartMinuteAlignmentGuard()
 
-        // The visible chart scrolls by one candle. The previously forming candle
-        // is now closed and has changed shape and direction as its final price arrived.
-        val after = tracker.update(frame(firstIndex = 1, mutateClosedCandle = true)).candles
-        val previousFormingCandleAfterClose = after[after.lastIndex - 1]
+        assertFalse(guard.observe(
+            10L,
+            before[before.lastIndex - 1].trackId,
+            before.last().trackId
+        ))
 
-        assertEquals(formingIdBeforeClose, previousFormingCandleAfterClose.trackId)
-        assertTrue(after.last().trackId != formingIdBeforeClose)
+        // The chart scrolls by one candle. The last candle is now closed and its
+        // final OHLC differs materially from the previous live rendering.
+        val after = tracker.update(frame(firstIndex = 1, mutateCandle56 = true), 11L).candles
+        val newestClosed = after[after.lastIndex - 1]
+
+        assertEquals(oldFormingId, newestClosed.trackId)
+        assertTrue(after.last().trackId != oldFormingId)
+        assertTrue(guard.observe(11L, newestClosed.trackId, after.last().trackId))
+        assertTrue(guard.isAlignedFor(11L))
     }
 
-    private fun frame(firstIndex: Int, mutateClosedCandle: Boolean): List<VisualCandle> {
-        return (firstIndex until firstIndex + 57).map { absoluteIndex ->
+    @Test
+    fun keepsTheLiveCandleIdStableAcrossLargeShapeChangesWithinOneMinute() {
+        val tracker = CandleFrameTracker()
+        val first = tracker.update(frame(firstIndex = 0, mutateCandle56 = false), 20L).candles
+        val liveId = first.last().trackId
+        val changed = tracker.update(frame(firstIndex = 0, mutateCandle56 = true), 20L).candles
+        assertEquals(liveId, changed.last().trackId)
+    }
+
+    private fun frame(firstIndex: Int, mutateCandle56: Boolean): List<VisualCandle> =
+        (firstIndex until firstIndex + 57).map { absoluteIndex ->
             val center = 100.0 + absoluteIndex * 0.02
             val x = (absoluteIndex - firstIndex) * 10
             when {
-                absoluteIndex == 56 && !mutateClosedCandle -> VisualCandle(
+                absoluteIndex == 56 && !mutateCandle56 -> VisualCandle(
                     x = x, open = center, high = center + 0.03,
                     low = center - 0.02, close = center + 0.005, bullish = true
                 )
-                absoluteIndex == 56 && mutateClosedCandle -> VisualCandle(
+                absoluteIndex == 56 && mutateCandle56 -> VisualCandle(
                     x = x, open = center, high = center + 0.03,
                     low = center - 0.02, close = center - 0.015, bullish = false
                 )
@@ -39,5 +58,4 @@ class CandleFrameTrackerTest {
                 )
             }
         }
-    }
 }

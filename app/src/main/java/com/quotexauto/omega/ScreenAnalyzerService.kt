@@ -387,10 +387,17 @@ class ScreenAnalyzerService : Service() {
                 else unchangedVisualFrames = 0
                 lastVisualFingerprint = fingerprint
                 maybeDetectScreenMetadata(bitmap, captureDeviceEpoch)
-                val detectedVision = ChartVisionAnalyzer.analyze(bitmap)
                 val syncedQuotexNow = quotexClock.now(deviceNow)
                 val now = syncedQuotexNow ?: deviceNow
                 val quotexClockReady = quotexClock.isSynchronized(deviceNow)
+                val intervalId = signalTimingGate.intervalId(now)
+                val trackingTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
+                val detectedVision = ChartVisionAnalyzer.analyze(
+                    bitmap,
+                    minuteIntervalId = intervalId.takeIf {
+                        quotexClockReady && syncedQuotexNow != null && trackingTimeframe == "M1"
+                    }
+                )
                 // A quiet chart may legitimately render identical candle pixels.
                 // Treat it as frozen only after the visible UTC clock also stops
                 // providing a fresh, consistent synchronization sample.
@@ -429,7 +436,6 @@ class ScreenAnalyzerService : Service() {
                 val activePair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
                 val tuningPair = if (pairConfirmedForSession) activePair else "UNVERIFIED-VISIBLE-CHART"
                 val activeTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
-                val intervalId = signalTimingGate.intervalId(now)
                 val chartMinuteAligned = quotexClockReady && syncedQuotexNow != null &&
                     activeTimeframe == "M1" &&
                     chartMinuteAlignmentGuard.observe(

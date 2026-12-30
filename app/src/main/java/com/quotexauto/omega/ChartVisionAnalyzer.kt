@@ -121,7 +121,7 @@ object ChartVisionAnalyzer {
      * serialized capture worker to reduce garbage collection and memory spikes.
      */
     @Synchronized
-    fun analyze(bitmap: Bitmap): VisionAnalysis {
+    fun analyze(bitmap: Bitmap, minuteIntervalId: Long? = null): VisionAnalysis {
         val width = bitmap.width
         val height = bitmap.height
         val scanLeft = (width * 0.015f).toInt().coerceAtLeast(0)
@@ -329,7 +329,7 @@ object ChartVisionAnalyzer {
 
         val mergedWicks = mergeDetachedWicks(ordered, fragments, scanLeft, scanTop, chartTop, chartHeight, maxComponentWidth)
         val validation = CandleGeometryValidator.validate(mergedWicks)
-        val tracking = candleTracker.update(validation.candles)
+        val tracking = candleTracker.update(validation.candles, minuteIntervalId)
         val tracked = tracking.candles
         val closed = if (tracked.size > 1) tracked.dropLast(1) else emptyList()
         val closeValues = closed.map { it.close }
