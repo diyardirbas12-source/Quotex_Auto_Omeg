@@ -36,14 +36,14 @@ The router classifies one of the following regimes:
 - **Momentum sequence:** select one momentum engine.
 - **Transitional, extreme-volatility or invalid visual data:** no strategy is activated and no signal is forced.
 
-The router checks eligibility in a fixed order within the selected family; it does not collect votes from engines. The name of the one selected engine is shown in the live panel and stored in the paper journal. The 50 new engines use their own rule conditions and are not trained with another engine's outcomes.
+The router checks completed-candle setups in the selected family and keeps one engine selected while the live M1 candle is still forming. The live candle confirms that same engine; it does not decide whether the engine is visible in the panel. If a special family has no completed-candle setup, the router falls back to the base trend/range classification rather than leaving an otherwise classifiable market without an engine. The router does not collect votes from engines. The name of the one selected engine is shown in the live panel and stored in the paper journal. The 50 new engines use their own rule conditions and are not trained with another engine's outcomes.
 
 ## History and timing requirements
 
 - Minimum router history: **55 closed M1 candles**.
 - Ichimoku requires up to 52 bars; Alligator calculates from its own 50-bar window.
 - Up to 80 visible closed bars are retained for rules that need a wider context.
-- A forming M1 candle is used only as the live confirmation candle; an incomplete confirmation results in SCAN.
+- A forming M1 candle is used only as the live confirmation candle; an incomplete confirmation results in SCAN. The confirmation tolerance was eased slightly (body ratio 0.18, directional close 0.54, live range 0.10–2.60 ATR; engine score floor 72/100).
 - **Signal publication:** the candidate window opens 11 seconds before the next M1 boundary. The UP/DOWN signal is locked and shown only inside the final 5.0-to-4.5-second window before that boundary, using the synchronized visible Quotex UTC clock. The displayed entry time is the exact next M1 boundary.
 - **No late signal:** if the five-second lock window is missed, the app skips that minute instead of publishing a delayed direction.
 - **Same-engine confirmation:** at least 2 of 3 reads must repeat the same strategy name and the same direction. Two different engines cannot combine their votes, even if both point UP or both point DOWN.
@@ -63,7 +63,7 @@ This is **screen-based integration**, not a direct broker API connection. The ap
 - Package: `com.quotexauto.visionalligator23`
 - Version: **23.0.0**, versionCode **53**
 - ARM64 only, intended for the Infinix X6728 target.
-- Capture target about 300 ms, subject to Android/device load.
+- Capture target about 300 ms, subject to Android/device load. Pair/timeframe OCR rechecks are attempted every 3 seconds rather than every 5 seconds; two matching reads are still required.
 - Image dimension cap 1024×2048; ImageReader queue of three buffers.
 - Fixed-size history ring of three chart-only RGB_565 thumbnails capped at 420×760.
 - R8 and resource shrinking enabled.
