@@ -208,7 +208,7 @@ object PaperSignalJournal {
                             pair = it.getString(11) ?: selectedPair,
                             mlFeatures = it.getString(12) ?: "",
                             mlProbabilityUp = it.getDouble(13),
-                            strategy = it.getString(14) ?: ACTIVE_STRATEGY_NAME
+                            strategy = it.getString(14) ?: MovingAverageOnlyStrategy.NAME
                         )
                     )
                 }
