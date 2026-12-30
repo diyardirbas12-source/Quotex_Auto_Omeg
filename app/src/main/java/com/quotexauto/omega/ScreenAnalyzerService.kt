@@ -757,7 +757,7 @@ class ScreenAnalyzerService : Service() {
     }
 
     private fun maybeDetectScreenMetadata(bitmap: Bitmap, now: Long) {
-        if (metadataScanInFlight || now - lastMetadataScanAt < 5_000L) return
+        if (metadataScanInFlight || now - lastMetadataScanAt < 3_000L) return
         lastMetadataScanAt = now
         metadataScanInFlight = true
         var inputBitmap: Bitmap? = null
