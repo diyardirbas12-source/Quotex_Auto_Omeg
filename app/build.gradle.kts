@@ -10,8 +10,8 @@ android {
         applicationId = "com.quotexauto.visionalligator23"
         minSdk = 26
         targetSdk = 35
-        versionCode = 53
-        versionName = "23.0.0"
+        versionCode = 54
+        versionName = "23.1.0"
         ndk {
             // Target the user's ARM64 Infinix X6728 and omit x86/32-bit OCR binaries.
             abiFilters += listOf("arm64-v8a")
