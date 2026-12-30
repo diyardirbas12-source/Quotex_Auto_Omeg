@@ -69,7 +69,7 @@ class M1AlligatorStrategyTest {
     fun strategyDoesNotRequireASpecificAssetParameter() {
         assertEquals("Alligator Trend Continuation", M1AlligatorStrategy.STRATEGY_NAME)
         assertEquals(40, M1AlligatorStrategy.REQUIRED_CANDLES)
-        assertEquals(55, M1AlligatorStrategy.MIN_SCORE)
+        assertEquals(60, M1AlligatorStrategy.MIN_SCORE)
     }
 
     private fun risingBars(size: Int): List<VisualCandle> =
