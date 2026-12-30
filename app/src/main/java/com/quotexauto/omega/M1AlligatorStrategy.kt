@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
  */
 object M1AlligatorStrategy {
     const val REQUIRED_CANDLES = 50
-    const val MIN_SCORE = 76
+    const val MIN_SCORE = 74
     const val STRATEGY_NAME = "Alligator Trend Continuation"
     const val SETUP_KEY = "ALLIGATOR · Mature Trend Continuation"
 
@@ -207,9 +207,9 @@ object M1AlligatorStrategy {
         val bodyRatio = abs(current.close - current.open) / range
         val closePosition = ((current.close - current.low) / range).coerceIn(0.0, 1.0)
         val candleConfirmed = if (direction == "UP") {
-            current.close > current.open && bodyRatio >= 0.30 && closePosition >= 0.60
+            current.close > current.open && bodyRatio >= 0.25 && closePosition >= 0.56
         } else {
-            current.close < current.open && bodyRatio >= 0.30 && closePosition <= 0.40
+            current.close < current.open && bodyRatio >= 0.25 && closePosition <= 0.44
         }
         if (!candleConfirmed) {
             return scan(
