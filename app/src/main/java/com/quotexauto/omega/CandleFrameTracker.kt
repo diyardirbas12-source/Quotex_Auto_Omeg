@@ -199,9 +199,16 @@ class CandleFrameTracker {
         val updated = ArrayList<Track>(candles.size)
         val output = ArrayList<VisualCandle>(candles.size)
 
-        candles.forEach { candle ->
+        candles.forEachIndexed { candleIndex, candle ->
             val fraction = (candle.x - minX) / span
             val normalized = normalizedValues(candle)
+            // Closed candles should retain identity only when both horizontal
+            // position and OHLC shape still agree. The newest candle is still
+            // forming, so allow its body/wicks to change during the minute.
+            val isFormingCandle = candleIndex == candles.lastIndex
+            val maxXDistance = if (isFormingCandle) 0.22 else 0.08
+            val shapeWeight = if (isFormingCandle) 0.12 else 0.80
+            val matchLimit = if (isFormingCandle) 0.72 else 0.35
             var bestIndex = -1
             var bestCost = Double.MAX_VALUE
             previous.forEachIndexed { index, old ->
@@ -212,14 +219,14 @@ class CandleFrameTracker {
                     abs(normalized[1] - old.high) * 0.45 +
                     abs(normalized[2] - old.low) * 0.45
                 val directionPenalty = if (candle.bullish == old.bullish) 0.0 else 0.10
-                val cost = xCost * 2.8 + priceCost * 0.12 + directionPenalty * 0.05
-                if (xCost <= 0.22 && cost < bestCost) {
+                val cost = xCost * 2.8 + priceCost * shapeWeight + directionPenalty * 0.05
+                if (xCost <= maxXDistance && cost < bestCost) {
                     bestCost = cost
                     bestIndex = index
                 }
             }
 
-            val id = if (bestIndex >= 0 && bestCost <= 0.72) {
+            val id = if (bestIndex >= 0 && bestCost <= matchLimit) {
                 used[bestIndex] = true
                 matched++
                 previous[bestIndex].id
