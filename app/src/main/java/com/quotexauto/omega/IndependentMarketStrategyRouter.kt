@@ -23,7 +23,11 @@ data class MarketStrategyState(
 /** Classifies the market only; it never creates or combines signal votes. */
 object IndependentMarketRegimeClassifier {
     @Suppress("UNUSED_PARAMETER")
-    fun classify(bars: List<VisualCandle>, forming: VisualCandle? = null): MarketStrategyState {
+    fun classify(
+        bars: List<VisualCandle>,
+        forming: VisualCandle? = null,
+        honorUserEnablement: Boolean = true
+    ): MarketStrategyState {
         if (bars.size < 24 || bars.any { !valid(it) }) return state(IndependentMarketRegime.INSUFFICIENT_DATA)
         val atr = averageTrueRange(bars, 14)
         if (!atr.isFinite() || atr <= 1e-6) return state(IndependentMarketRegime.INSUFFICIENT_DATA)
@@ -46,7 +50,9 @@ object IndependentMarketRegimeClassifier {
         val detectedSpecial = IndependentStrategyPack100.detectSpecialRegime(bars, atr)
         val specialFamily = detectedSpecial?.let { IndependentStrategyPack100.familyFor(it) }
         val specialHasSetup = specialFamily?.let {
-            IndependentStrategyPack100.select(it, bars, null, detectedSpecial?.label) != null
+            IndependentStrategyPack100.select(
+                it, bars, null, detectedSpecial?.label, honorUserEnablement
+            ) != null
         } ?: false
         val regime = if (detectedSpecial != null && specialHasSetup) detectedSpecial else basicRegime
         val trendMature = bars.size >= M1AlligatorStrategy.REQUIRED_CANDLES &&
@@ -68,17 +74,23 @@ object IndependentMarketRegimeClassifier {
         val selected = when (regime) {
             IndependentMarketRegime.TREND -> when {
                 alligatorClosedSetup -> M1AlligatorStrategy.STRATEGY_NAME
-                else -> IndependentStrategyPack100.select(IndependentStrategyFamily.TREND, bars, null, regime.label)?.name
+                else -> IndependentStrategyPack100.select(
+                    IndependentStrategyFamily.TREND, bars, null, regime.label, honorUserEnablement
+                )?.name
                     ?: MovingAverageOnlyStrategy.NAME
             }
             IndependentMarketRegime.RANGE ->
-                IndependentStrategyPack100.select(IndependentStrategyFamily.RANGE, bars, null, regime.label)?.name
+                IndependentStrategyPack100.select(
+                    IndependentStrategyFamily.RANGE, bars, null, regime.label, honorUserEnablement
+                )?.name
                     ?: BollingerBandsOnlyStrategy.NAME
             IndependentMarketRegime.BREAKOUT,
             IndependentMarketRegime.REVERSAL,
             IndependentMarketRegime.MOMENTUM -> {
                 val family = IndependentStrategyPack100.familyFor(regime)
-                if (family == null) null else IndependentStrategyPack100.select(family, bars, null, regime.label)?.name
+                if (family == null) null else IndependentStrategyPack100.select(
+                    family, bars, null, regime.label, honorUserEnablement
+                )?.name
             }
             else -> null
         }
