@@ -54,9 +54,23 @@ object AtlasAutoStrategySelector {
             )
         }
 
+        // The closed history is stable throughout the forming minute. Return
+        // the cached decision before classifying/ranking 100 engines on every
+        // screen frame; recompute only when history, pair or enablement changes.
+        val lastClosed = closedCandles.last()
+        val enabledIds = StrategyEnablementStore.enabledIds(context)
+        val key = buildString {
+            append(pair.trim().uppercase(Locale.ROOT))
+            append('|').append(closedCandles.size)
+            append('|').append(closedCandles.hashCode())
+            append('|').append(lastClosed.trackId)
+            append('|').append(lastClosed.x)
+            append('|').append(enabledIds.sorted().joinToString(","))
+        }
+        if (key == cachedKey) cachedResult?.let { return it }
+
         // Refresh enablement before classification so disabled engines cannot
         // make an otherwise unavailable special regime appear eligible.
-        val enabledIds = StrategyEnablementStore.enabledIds(context)
         val state = IndependentMarketRegimeClassifier.classify(
             closedCandles, forming = null, selectCandidate = false
         )
@@ -68,17 +82,6 @@ object AtlasAutoStrategySelector {
                 "AUTO لم يختر محركاً بسبب تذبذب شديد أو بيانات غير كافية؛ لم تُلغَ شروط سلامة السوق."
             )
         }
-
-        val lastClosed = closedCandles.last()
-        val key = buildString {
-            append(pair.trim().uppercase(Locale.ROOT))
-            append('|').append(regime.name)
-            append('|').append(lastClosed.trackId)
-            append('|').append(lastClosed.x)
-            append('|').append(String.format(Locale.US, "%.6f", lastClosed.close))
-            append('|').append(enabledIds.sorted().joinToString(","))
-        }
-        if (key == cachedKey) cachedResult?.let { return it }
 
         val setupBase = IndicatorEngine.waitDecision(
             "ترتيب الإعدادات المغلقة لهذه الفئة دون اشتراط شمعة تأكيد ثانية",
