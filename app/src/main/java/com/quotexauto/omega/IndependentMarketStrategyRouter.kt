@@ -39,29 +39,30 @@ object IndependentMarketRegimeClassifier {
         val displacement = abs(sample.last().close - sample.first().close)
         val efficiency = if (path > 1e-8) (displacement / path).coerceIn(0.0, 1.0) else 0.0
         val displacementAtr = displacement / atr
-        // Non-overlapping regime boundaries: an ambiguous middle state is
-        // TRANSITIONAL rather than silently favouring TREND because of branch order.
+        // Softer boundaries leave a much narrower TRANSITIONAL zone.
         val basicRegime = when {
-            efficiency >= 0.45 && displacementAtr >= 0.75 -> IndependentMarketRegime.TREND
-            efficiency <= 0.32 || displacementAtr <= 0.55 -> IndependentMarketRegime.RANGE
+            efficiency >= 0.42 && displacementAtr >= 0.68 -> IndependentMarketRegime.TREND
+            efficiency <= 0.35 || displacementAtr <= 0.58 -> IndependentMarketRegime.RANGE
             else -> IndependentMarketRegime.TRANSITIONAL
         }
-        // First classify the market from price/volatility structure only.
-        // AUTO performs its own full-family candidate ranking after this step.
         val detectedSpecial = IndependentStrategyPack100.detectSpecialRegime(bars, atr)
+        val specialFamily = detectedSpecial?.let { IndependentStrategyPack100.familyFor(it) }
+        // A special label is only routed when at least one enabled engine in
+        // that family has a closed-candle setup. This discovers eligibility;
+        // it does not select the first engine or combine signals.
+        val specialHasSetup = specialFamily?.let { family ->
+            IndependentStrategyPack100.qualifiedCandidates(
+                family = family,
+                bars = bars,
+                honorEnablement = honorUserEnablement
+            ).isNotEmpty()
+        } ?: false
         if (!selectCandidate) {
             return MarketStrategyState(
-                detectedSpecial ?: basicRegime, null, efficiency, displacementAtr, volatility
+                if (detectedSpecial != null && specialHasSetup) detectedSpecial else basicRegime,
+                null, efficiency, displacementAtr, volatility
             )
         }
-        // Legacy one-candidate classification remains for non-Atlas callers.
-        // It is intentionally not used by the new AUTO router.
-        val specialFamily = detectedSpecial?.let { IndependentStrategyPack100.familyFor(it) }
-        val specialHasSetup = specialFamily?.let {
-            IndependentStrategyPack100.select(
-                it, bars, null, detectedSpecial?.label, honorUserEnablement
-            ) != null
-        } ?: false
         val regime = if (detectedSpecial != null && specialHasSetup) detectedSpecial else basicRegime
         val trendMature = bars.size >= M1AlligatorStrategy.REQUIRED_CANDLES &&
             efficiency >= 0.48 && displacementAtr >= 0.75
