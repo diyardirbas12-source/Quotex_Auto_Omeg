@@ -8,7 +8,7 @@ import org.junit.Test
 
 class PaperSignalJournalStrategyFilterTest {
     @Test
-    fun threeTrioEnginesAreTrackedUnderTheirOwnNames() {
+    fun specialistEnginesAreTrackedUnderTheirOwnNames() {
         assertTrue(PaperSignalJournal.isTrackedStrategy(TrioStrategyEngine.ALLIGATOR.title))
         assertTrue(PaperSignalJournal.isTrackedStrategy(MacdHistogramIndependentStrategy.NAME))
         assertTrue(PaperSignalJournal.isTrackedStrategy(SupertrendIndependentStrategy.NAME))
@@ -23,9 +23,6 @@ class PaperSignalJournalStrategyFilterTest {
             assertTrue("Missing independent strategy in paper journal: $name",
                 PaperSignalJournal.isTrackedStrategy(name))
         }
-        assertFalse(PaperSignalJournal.isTrackedStrategy("M1 Trend Pullback Continuation"))
-        assertFalse(PaperSignalJournal.isTrackedStrategy("M1 False Breakout Reversal"))
-        assertFalse(PaperSignalJournal.isTrackedStrategy("Donchian Channel Breakout"))
         assertFalse(PaperSignalJournal.isTrackedStrategy("Adaptive · M1 Router · Ichimoku Cloud"))
         assertFalse(PaperSignalJournal.isTrackedStrategy("Change of Character (CHoCH)"))
     }
