@@ -17,7 +17,7 @@ class IndependentMarketStrategyRouterTest {
         assertTrue(
             state.strategyName == MovingAverageOnlyStrategy.NAME ||
                 state.strategyName == M1AlligatorStrategy.STRATEGY_NAME ||
-                IndependentStrategyPack50.isKnownStrategy(state.strategyName.orEmpty())
+                IndependentStrategyCatalogue.byName(state.strategyName.orEmpty()) != null
         )
         val decision = route(bars)
         assertEquals(state.strategyName, decision.strategyName)
@@ -39,7 +39,7 @@ class IndependentMarketStrategyRouterTest {
         assertTrue(state.strategyName != M1AlligatorStrategy.STRATEGY_NAME)
         assertTrue(
             state.strategyName == MovingAverageOnlyStrategy.NAME ||
-                IndependentStrategyPack50.isKnownStrategy(state.strategyName.orEmpty())
+                IndependentStrategyCatalogue.byName(state.strategyName.orEmpty()) != null
         )
         val decision = route(bars)
         assertEquals(state.strategyName, decision.strategyName)
@@ -52,7 +52,7 @@ class IndependentMarketStrategyRouterTest {
         assertEquals(IndependentMarketRegime.RANGE, state.regime)
         assertTrue(
             state.strategyName == BollingerBandsOnlyStrategy.NAME ||
-                IndependentStrategyPack50.isKnownStrategy(state.strategyName.orEmpty())
+                IndependentStrategyCatalogue.byName(state.strategyName.orEmpty()) != null
         )
         val decision = route(bars)
         assertEquals(state.strategyName, decision.strategyName)
@@ -143,7 +143,7 @@ class IndependentMarketStrategyRouterTest {
         val state = IndependentMarketRegimeClassifier.classify(bars)
         assertEquals(IndependentMarketRegime.RANGE, state.regime)
         assertTrue(state.strategyName == BollingerBandsOnlyStrategy.NAME ||
-            IndependentStrategyPack50.isKnownStrategy(state.strategyName.orEmpty()))
+            IndependentStrategyCatalogue.byName(state.strategyName.orEmpty()) != null)
         assertEquals(state.strategyName, route(bars).strategyName)
     }
 
