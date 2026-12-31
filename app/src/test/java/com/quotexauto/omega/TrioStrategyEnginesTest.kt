@@ -46,6 +46,8 @@ class TrioStrategyEnginesTest {
         val result = MacdHistogramIndependentStrategy.evaluate(bars, forming, base)
 
         assertEquals(MacdHistogramIndependentStrategy.NAME, result.strategyName)
+        assertEquals("UP", result.signal)
+        assertTrue(result.strengthScore >= TrioStrategyRouter.MIN_FINAL_SCORE)
         assertTrue(result.macdLine == null || result.macdLine!!.isFinite())
         assertTrue(result.macdSignal == null || result.macdSignal!!.isFinite())
         assertTrue(result.macdHistogram == null || result.macdHistogram!!.isFinite())
@@ -85,7 +87,7 @@ class TrioStrategyEnginesTest {
         val bars = risingBars(55).toMutableList()
         val beforeRetest = SupertrendIndependentStrategy.calculateSeries(bars).last()
         val atr = beforeRetest.atr
-        val low = beforeRetest.line + atr * 0.05
+        val low = beforeRetest.line - atr * 0.05
         val open = beforeRetest.line + atr * 0.07
         val close = beforeRetest.line + atr * 0.25
         bars += VisualCandle(
@@ -119,8 +121,8 @@ class TrioStrategyEnginesTest {
         )
         val result = SupertrendIndependentStrategy.evaluate(bars, forming, base)
         assertEquals(SupertrendIndependentStrategy.NAME, result.strategyName)
-        assertTrue("Expected a confirmed trend retest entry, got: ${result.reason}", result.signal == "UP" || result.signal == "SCAN")
-        if (result.signal == "UP") assertTrue(result.strengthScore >= TrioStrategyRouter.MIN_FINAL_SCORE)
+        assertEquals("Expected a valid Supertrend retest entry: ${result.reason}", "UP", result.signal)
+        assertTrue(result.strengthScore >= TrioStrategyRouter.MIN_FINAL_SCORE)
     }
 
     @Test
