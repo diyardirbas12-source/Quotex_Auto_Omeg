@@ -66,6 +66,7 @@ class MinuteStrategySelectionLatchTest {
         val replacementEngine = state(IndependentMarketRegime.TREND, "Trend engine B")
 
         latch.observeClassified(500L, firstEngine)
+        latch.observeClassified(500L, firstEngine)
         val initialLock = latch.observeClassified(500L, firstEngine)!!
         assertTrue(initialLock.locked)
         assertEquals("Trend engine A", initialLock.state.strategyName)
