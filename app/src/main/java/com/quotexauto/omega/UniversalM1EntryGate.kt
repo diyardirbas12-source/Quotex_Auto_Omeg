@@ -13,6 +13,8 @@ import kotlin.math.roundToInt
  * placed directly into a nearby opposing swing level. It does not create or
  * reverse a signal and does not treat a technical score as a win probability.
  */
+enum class TrioGateFamily { TREND, MOMENTUM, RANGE, BREAKOUT, REVERSAL }
+
 data class UniversalM1EntryGateResult(
     val accepted: Boolean,
     val adjustedScore: Int,
@@ -22,7 +24,7 @@ data class UniversalM1EntryGateResult(
 
 object UniversalM1EntryGate {
     const val MIN_HISTORY = 35
-    const val DEFAULT_MIN_SCORE = IndependentMarketStrategyRouter.MIN_FINAL_SCORE
+    const val DEFAULT_MIN_SCORE = TrioStrategyRouter.MIN_FINAL_SCORE
 
     private const val ATR_PERIOD = 14
     private const val MAX_TRIGGER_RANGE_ATR = 2.60
@@ -78,9 +80,9 @@ object UniversalM1EntryGate {
         val closes = closedCandles.map { it.close }
         val ema20 = ema(closes, 20).last()
         val trendFamily = family in setOf(
-            IndependentStrategyFamily.TREND,
-            IndependentStrategyFamily.MOMENTUM,
-            IndependentStrategyFamily.BREAKOUT
+            TrioGateFamily.TREND,
+            TrioGateFamily.MOMENTUM,
+            TrioGateFamily.BREAKOUT
         )
         val directionalExtensionAtr = sign * (trigger.close - ema20) / atr
 
@@ -166,23 +168,19 @@ object UniversalM1EntryGate {
         diagnostics = "لم يجتز المرشح فحص صلاحية الدخول العام."
     )
 
-    internal fun strategyFamily(candidate: IndicatorDecision): IndependentStrategyFamily {
-        IndependentStrategyCatalogue.byName(candidate.strategyName)?.let { return it.family }
+    internal fun strategyFamily(candidate: IndicatorDecision): TrioGateFamily {
         val name = candidate.strategyName.uppercase()
         return when {
-            name.contains("ALLIGATOR") || name.contains("MOVING AVERAGE") ||
-                name.contains("EMA") || name.contains("TREND CONTINUATION") ->
-                IndependentStrategyFamily.TREND
-            name.contains("BOLLINGER") || name.contains("BBMA") ->
-                if (candidate.strategyName.contains("Range", ignoreCase = true) ||
-                    candidate.strategyName.contains("Re-entry", ignoreCase = true) ||
-                    candidate.marketRegime.contains("عرضي")
-                ) IndependentStrategyFamily.RANGE else IndependentStrategyFamily.TREND
-            candidate.marketRegime.contains("اختراق") -> IndependentStrategyFamily.BREAKOUT
-            candidate.marketRegime.contains("انعكاس") -> IndependentStrategyFamily.REVERSAL
-            candidate.marketRegime.contains("زخم") -> IndependentStrategyFamily.MOMENTUM
-            candidate.marketRegime.contains("عرضي") -> IndependentStrategyFamily.RANGE
-            else -> IndependentStrategyFamily.TREND
+            name.contains("MACD") -> TrioGateFamily.MOMENTUM
+            name.contains("ALLIGATOR") || name.contains("SUPERTREND") ||
+                name.contains("MOVING AVERAGE") || name.contains("EMA") ||
+                name.contains("TREND CONTINUATION") -> TrioGateFamily.TREND
+            name.contains("BOLLINGER") || name.contains("BBMA") ||
+                candidate.marketRegime.contains("عرضي") -> TrioGateFamily.RANGE
+            candidate.marketRegime.contains("اختراق") -> TrioGateFamily.BREAKOUT
+            candidate.marketRegime.contains("انعكاس") -> TrioGateFamily.REVERSAL
+            candidate.marketRegime.contains("زخم") -> TrioGateFamily.MOMENTUM
+            else -> TrioGateFamily.TREND
         }
     }
 
