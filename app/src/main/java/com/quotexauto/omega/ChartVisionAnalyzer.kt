@@ -122,7 +122,11 @@ object ChartVisionAnalyzer {
      * serialized capture worker to reduce garbage collection and memory spikes.
      */
     @Synchronized
-    fun analyze(bitmap: Bitmap, minuteIntervalId: Long? = null): VisionAnalysis {
+    fun analyze(
+        bitmap: Bitmap,
+        minuteIntervalId: Long? = null,
+        excludedRegion: NormalizedScreenRegion? = null
+    ): VisionAnalysis {
         val width = bitmap.width
         val height = bitmap.height
         val scanLeft = (width * 0.015f).toInt().coerceAtLeast(0)
@@ -160,6 +164,20 @@ object ChartVisionAnalyzer {
         java.util.Arrays.fill(ws.activeColumns, false)
         java.util.Arrays.fill(ws.rowCounts, 0)
         bitmap.getPixels(ws.pixels, 0, scanWidth, scanLeft, scanTop, scanWidth, scanHeight)
+        excludedRegion?.toPixelBounds(width, height)?.let { mask ->
+            val maskLeft = (mask.left - scanLeft).coerceIn(0, scanWidth)
+            val maskTop = (mask.top - scanTop).coerceIn(0, scanHeight)
+            val maskRight = (mask.right - scanLeft).coerceIn(0, scanWidth)
+            val maskBottom = (mask.bottom - scanTop).coerceIn(0, scanHeight)
+            if (maskRight > maskLeft && maskBottom > maskTop) {
+                for (row in maskTop until maskBottom) {
+                    val start = row * scanWidth + maskLeft
+                    java.util.Arrays.fill(
+                        ws.pixels, start, start + (maskRight - maskLeft), android.graphics.Color.BLACK
+                    )
+                }
+            }
+        }
 
         val palette = AdaptiveCandlePalette.estimate(ws.pixels)
         val detectedRegion = ChartRegionDetector.detect(ws.pixels, scanWidth, scanHeight, palette)
