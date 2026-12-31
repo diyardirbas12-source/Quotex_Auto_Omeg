@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
                 mutableStateOf(AtlasStrategySelectionStore.selectedId(this@MainActivity))
             }
             var paper by remember { mutableStateOf(PaperSignalJournal.readSummary(this@MainActivity)) }
+            var strategyMetrics by remember { mutableStateOf(PaperStrategyOutcomeMetrics()) }
             var strategyQuery by remember { mutableStateOf("") }
             var historyAsset by remember { mutableStateOf("EURUSD") }
             var payoutInput by remember { mutableStateOf("0.80") }
@@ -131,6 +132,9 @@ class MainActivity : ComponentActivity() {
                     snapshot = VisionStateStore.read(this@MainActivity)
                     selectedEngine = AtlasStrategySelectionStore.selectedId(this@MainActivity)
                     paper = PaperSignalJournal.readSummary(this@MainActivity)
+                    strategyMetrics = PaperSignalJournal.readStrategyOutcomeMetrics(
+                        this@MainActivity, paper.activePair, snapshot.strategyName
+                    )
                     overlayAllowed = Settings.canDrawOverlays(this@MainActivity)
                     delay(800L)
                 }
@@ -143,13 +147,13 @@ class MainActivity : ComponentActivity() {
                 !snapshot.active || snapshot.lastFrameAt <= 0L ||
                     System.currentTimeMillis() - snapshot.lastFrameAt > 3_000L ||
                     snapshot.closedCandles < AtlasStrategyRouter.REQUIRED_CANDLES -> "WAIT"
-                snapshot.signal == "UP" -> "UP"
-                snapshot.signal == "DOWN" -> "DOWN"
+                snapshot.signal == "UP" -> "CALL"
+                snapshot.signal == "DOWN" -> "PUT"
                 else -> "WAIT"
             }
             val signalColor = when (signal) {
-                "UP" -> Color(0xFF42D69A)
-                "DOWN" -> Color(0xFFFF727A)
+                "CALL" -> Color(0xFF42D69A)
+                "PUT" -> Color(0xFFFF727A)
                 else -> Color(0xFFFFC56B)
             }
             val frameTime = if (snapshot.lastFrameAt > 0L) {
@@ -158,6 +162,13 @@ class MainActivity : ComponentActivity() {
             val winRate = paper.winRatePercent?.let {
                 String.format(Locale.getDefault(), "%.1f%%", it)
             } ?: "—"
+            val expectedValueText = strategyMetrics.expectedValuePerStake?.let {
+                String.format(Locale.US, "%+.3f وحدة/وحدة ( %+.1f%% )", it, it * 100.0)
+            } ?: if (strategyMetrics.decisiveSamples == 0) {
+                "— لا توجد نتائج محسومة"
+            } else {
+                "غير محسوب؛ احفظ معامل العائد الصافي الفعلي للزوج"
+            }
 
             MaterialTheme(colorScheme = darkColorScheme(primary = accent, background = background, surface = panel)) {
                 Surface(Modifier.fillMaxSize(), color = background) {
@@ -165,8 +176,8 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Q-ATLAS PRO 1.2.0", color = accent, fontSize = 23.sp)
-                        Text("105 INDEPENDENT STRATEGIES · M1", color = Color.LightGray, fontSize = 11.sp)
+                        Text("Q-ENGINE PRO MAX 1.0.0", color = accent, fontSize = 23.sp)
+                        Text("105 INDEPENDENT ENGINES · M1 · LOCAL VISION", color = Color.LightGray, fontSize = 11.sp)
                         Text(
                             "يحتوي الكتالوج على 105 محركات مستقلة. في الوضع اليدوي تختار محركاً واحداً؛ وفي AUTO يصنّف السوق ويستدعي محركاً واحداً فقط دون دمج أو تصويت.",
                             color = Color.White,
@@ -293,7 +304,23 @@ class MainActivity : ComponentActivity() {
                                 Text("PAPER RESULTS · OBSERVED M1", color = accent, fontSize = 12.sp)
                                 Text("الإشارات: ${paper.total} | معلّقة: ${paper.pending}", color = Color.White, fontSize = 12.sp)
                                 Text("محسومة: ${paper.resolved} | فوز: ${paper.wins} | خسارة: ${paper.losses} | تعادل: ${paper.draws}", color = Color.White, fontSize = 11.sp)
-                                Text("النجاح المسجل إجمالاً: $winRate", color = Color.White, fontSize = 12.sp)
+                                Text("النجاح المسجل إجمالاً في السجل الورقي: $winRate", color = Color.White, fontSize = 12.sp)
+                                Text(
+                                    "أداء المحرك الحالي على ${paper.activePair}: فوز ${strategyMetrics.wins} · خسارة ${strategyMetrics.losses} · تعادل ${strategyMetrics.draws} · عينة حاسمة ${strategyMetrics.decisiveSamples}",
+                                    color = Color.White, fontSize = 11.sp
+                                )
+                                Text(
+                                    "أقصى سلسلة خسائر متتالية لهذا المحرك/الزوج: ${strategyMetrics.maximumLosingStreak}",
+                                    color = Color.White, fontSize = 11.sp
+                                )
+                                Text(
+                                    "العائد المتوقع الصافي لكل وحدة مخاطرة: $expectedValueText",
+                                    color = Color.White, fontSize = 11.sp
+                                )
+                                Text(
+                                    "الهدف 60%+ معيار اختبار وليس نتيجة مضمونة؛ قوة 0–100 ليست نسبة نجاح.",
+                                    color = Color(0xFFFFC56B), fontSize = 10.sp
+                                )
                                 if (paper.strategyRows.isEmpty()) {
                                     Text("لا توجد نتائج محسومة لكل استراتيجية بعد.", color = Color.LightGray, fontSize = 10.sp)
                                 } else {
@@ -315,7 +342,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("105-ENGINE WALK-FORWARD LAB", color = accent, fontSize = 12.sp)
+                                Text("105-ENGINE WALK-FORWARD LAB · 60% TARGET", color = accent, fontSize = 12.sp)
                                 OutlinedTextField(
                                     value = historyAsset,
                                     onValueChange = { historyAsset = it.uppercase(Locale.ROOT) },
@@ -326,10 +353,36 @@ class MainActivity : ComponentActivity() {
                                 OutlinedTextField(
                                     value = payoutInput,
                                     onValueChange = { payoutInput = it },
-                                    label = { Text("العائد الصافي لكل فوز (مثال 0.80)") },
+                                    label = { Text("العائد الصافي الفعلي لكل فوز (مثال 0.80)") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                                OutlinedButton(
+                                    onClick = {
+                                        val ratio = payoutInput.trim().toDoubleOrNull()
+                                        val activePair = PaperSignalJournal.activePair(this@MainActivity)
+                                        if (ratio == null || !ratio.isFinite() || ratio !in 0.0..5.0) {
+                                            labStatus = "أدخل العائد الصافي كرقم بين 0 و5، مثل 0.80."
+                                        } else if (activePair == "غير محدد") {
+                                            labStatus = "ابدأ التقاط الشاشة وتأكد من اسم الزوج قبل حفظ معامل العائد."
+                                        } else {
+                                            try {
+                                                PaperSignalJournal.setPairNetPayoutRatio(
+                                                    this@MainActivity, activePair, ratio
+                                                )
+                                                strategyMetrics = PaperSignalJournal.readStrategyOutcomeMetrics(
+                                                    this@MainActivity, activePair, snapshot.strategyName
+                                                )
+                                                labStatus = "تم حفظ العائد الصافي $ratio للزوج $activePair؛ سيستخدم في EV وحد التعادل الإحصائي لـ AUTO."
+                                            } catch (error: Exception) {
+                                                labStatus = error.message ?: "تعذر حفظ معامل العائد."
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("SAVE NET PAYOUT FOR ACTIVE PAIR")
+                                }
                                 Button(
                                     onClick = {
                                         historyPicker.launch(
