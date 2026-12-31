@@ -462,6 +462,10 @@ class ScreenAnalyzerService : Service() {
                     )
                     else -> {
                         StrategyEnablementStore.refresh(this@ScreenAnalyzerService)
+                        StrategyPerformanceRanking.refresh(
+                            this@ScreenAnalyzerService,
+                            PaperSignalJournal.activePair(this@ScreenAnalyzerService)
+                        )
                         val selection = minuteStrategySelectionLatch.observe(
                             intervalId = intervalId,
                             closedCandles = visionResult.closedCandles
