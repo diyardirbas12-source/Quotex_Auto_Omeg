@@ -51,8 +51,11 @@ data class StandaloneM1Strategy internal constructor(
     fun evaluate(
         closed: List<VisualCandle>,
         forming: VisualCandle?,
-        diagnosticBase: IndicatorDecision
-    ): IndicatorDecision = IndependentStrategyMath.evaluate(this, closed, forming, diagnosticBase)
+        diagnosticBase: IndicatorDecision,
+        minimumScore: Int = 56
+    ): IndicatorDecision = IndependentStrategyMath.evaluate(
+        this, closed, forming, diagnosticBase, minimumScore.coerceIn(0, 100)
+    )
 
     /** Closed-history-only setup estimate. Used by anti-lookahead OHLC tests, not live entry. */
     internal fun evaluateClosedSetup(
@@ -289,6 +292,17 @@ object IndependentStrategyPack100 {
     fun detectSpecialRegime(bars: List<VisualCandle>, atr: Double): IndependentMarketRegime? =
         IndependentStrategyPack50.detectSpecialRegime(bars, atr)
 
+    fun qualifiedCandidates(
+        family: IndependentStrategyFamily,
+        bars: List<VisualCandle>,
+        honorEnablement: Boolean = true
+    ): List<StandaloneM1Strategy> = engines.filter { strategy ->
+        (!honorEnablement || StrategyEnablementStore.isEnabled(strategy.id)) &&
+            strategy.family == family &&
+            bars.size >= strategy.requiredCandles &&
+            IndependentStrategyMath.hasSetup(strategy, bars, null)
+    }
+
     fun select(
         family: IndependentStrategyFamily,
         bars: List<VisualCandle>,
@@ -296,15 +310,7 @@ object IndependentStrategyPack100 {
         marketRegime: String? = null,
         honorEnablement: Boolean = true
     ): StandaloneM1Strategy? {
-        val qualified = engines.filter { strategy ->
-            (!honorEnablement || StrategyEnablementStore.isEnabled(strategy.id)) &&
-                strategy.family == family &&
-                bars.size >= strategy.requiredCandles &&
-                IndependentStrategyMath.hasSetup(strategy, bars, null)
-        }
-        // Select one engine only. A performance ranking is permitted only when
-        // every qualified candidate has >=25 resolved samples for this same
-        // pair and market regime; otherwise preserve catalogue order.
+        val qualified = qualifiedCandidates(family, bars, honorEnablement)
         return StrategyPerformanceRanking.select(qualified, marketRegime, bars)
     }
 }
@@ -373,7 +379,8 @@ private object IndependentStrategyMath {
         engine: StandaloneM1Strategy,
         bars: List<VisualCandle>,
         forming: VisualCandle?,
-        base: IndicatorDecision
+        base: IndicatorDecision,
+        minimumScore: Int = 56
     ): IndicatorDecision {
         val candidate = candidate(engine.rule, bars, forming)
             ?: return wait(engine, bars.size, base, "شروط الإعداد الخاص بهذه الاستراتيجية المستقلة غير مكتملة.")
@@ -399,8 +406,12 @@ private object IndependentStrategyMath {
         }
         val score = (candidate.score + body.coerceIn(0.0, 0.9) * 8.0 +
             (directionalClose - 0.5).coerceIn(0.0, 0.5) * 10.0).toInt().coerceIn(0, 96)
-        if (score < 56) {
-            return wait(engine, bars.size, base, "جودة إعداد " + engine.name + " = " + score + "/100، دون حد الإصدار 56.")
+        val localMinimumScore = minimumScore.coerceIn(0, 100)
+        if (score < localMinimumScore) {
+            return wait(
+                engine, bars.size, base,
+                "جودة إعداد " + engine.name + " = " + score + "/100، دون الحد المحلي " + localMinimumScore + "/100."
+            )
         }
         val regimeLabel = when (engine.family) {
             IndependentStrategyFamily.TREND -> "اتجاه"
