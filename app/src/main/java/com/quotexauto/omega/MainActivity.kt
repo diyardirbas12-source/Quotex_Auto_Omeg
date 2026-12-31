@@ -27,6 +27,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -73,15 +74,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             var snapshot by remember { mutableStateOf(VisionStateStore.read(this@MainActivity)) }
             var selectedEngine by remember {
-                mutableStateOf(TrioStrategySelectionStore.selected(this@MainActivity))
+                mutableStateOf(AtlasStrategySelectionStore.selectedId(this@MainActivity))
             }
             var paper by remember { mutableStateOf(PaperSignalJournal.readSummary(this@MainActivity)) }
+            var strategyQuery by remember { mutableStateOf("") }
             var overlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(this@MainActivity)) }
 
             LaunchedEffect(Unit) {
                 while (true) {
                     snapshot = VisionStateStore.read(this@MainActivity)
-                    selectedEngine = TrioStrategySelectionStore.selected(this@MainActivity)
+                    selectedEngine = AtlasStrategySelectionStore.selectedId(this@MainActivity)
                     paper = PaperSignalJournal.readSummary(this@MainActivity)
                     overlayAllowed = Settings.canDrawOverlays(this@MainActivity)
                     delay(800L)
@@ -94,7 +96,7 @@ class MainActivity : ComponentActivity() {
             val signal = when {
                 !snapshot.active || snapshot.lastFrameAt <= 0L ||
                     System.currentTimeMillis() - snapshot.lastFrameAt > 3_000L ||
-                    snapshot.closedCandles < TrioStrategyRouter.REQUIRED_CANDLES -> "WAIT"
+                    snapshot.closedCandles < AtlasStrategyRouter.REQUIRED_CANDLES -> "WAIT"
                 snapshot.signal == "UP" -> "UP"
                 snapshot.signal == "DOWN" -> "DOWN"
                 else -> "WAIT"
@@ -117,10 +119,10 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("TRIAD PRO 1.0.0", color = accent, fontSize = 23.sp)
-                        Text("THREE INDEPENDENT M1 STRATEGIES", color = Color.LightGray, fontSize = 11.sp)
+                        Text("Q-ATLAS PRO 1.0.0", color = accent, fontSize = 23.sp)
+                        Text("105 INDEPENDENT STRATEGIES · M1", color = Color.LightGray, fontSize = 11.sp)
                         Text(
-                            "اختر استراتيجية واحدة فقط. كل محرك يحسب مؤشراته وقواعده بصورة مستقلة؛ لا توجد أصوات مشتركة ولا دمج ولا تأكيد متبادل.",
+                            "يحتوي الكتالوج على 105 محركات مستقلة. في الوضع اليدوي تختار محركاً واحداً؛ وفي AUTO يصنّف السوق ويستدعي محركاً واحداً فقط دون دمج أو تصويت.",
                             color = Color.White,
                             fontSize = 12.sp
                         )
@@ -130,33 +132,67 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("SELECT ONE ENGINE", color = accent, fontSize = 12.sp)
-                                TrioStrategyEngine.values().forEach { engine ->
-                                    if (selectedEngine == engine) {
-                                        Text(
-                                            "●  " + engine.title + "  —  ACTIVE",
-                                            color = accent,
-                                            fontSize = 14.sp,
-                                            modifier = Modifier.fillMaxWidth().padding(10.dp)
+                                Text("STRATEGY LIBRARY · 105 ENGINES", color = accent, fontSize = 12.sp)
+                                Text(
+                                    "النمط الحالي: " + if (selectedEngine == AtlasStrategyCatalogue.AUTO_ID) "تلقائي" else "يدوي",
+                                    color = Color.White,
+                                    fontSize = 13.sp
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        AtlasStrategySelectionStore.select(this@MainActivity, AtlasStrategyCatalogue.AUTO_ID)
+                                        selectedEngine = AtlasStrategyCatalogue.AUTO_ID
+                                        VisionStateStore.setStatus(
+                                            this@MainActivity, snapshot.active,
+                                            "تم تفعيل AUTO؛ سيُختار محرك مستقل واحد حسب حالة السوق."
                                         )
-                                    } else {
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        if (selectedEngine == AtlasStrategyCatalogue.AUTO_ID)
+                                            "● AUTO ACTIVE · اختيار تلقائي حسب السوق"
+                                        else "AUTO · اختيار تلقائي حسب السوق"
+                                    )
+                                }
+                                OutlinedTextField(
+                                    value = strategyQuery,
+                                    onValueChange = { strategyQuery = it },
+                                    label = { Text("ابحث عن استراتيجية بالاسم أو الفئة") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    "عدد المحركات المستقلة: " + AtlasStrategyCatalogue.count() +
+                                        " | الفئات: اتجاه، عرضي، اختراق، انعكاس، زخم",
+                                    color = Color.LightGray,
+                                    fontSize = 10.sp
+                                )
+                                AtlasStrategyCatalogue.all()
+                                    .filter {
+                                        strategyQuery.isBlank() ||
+                                            it.name.contains(strategyQuery, ignoreCase = true) ||
+                                            it.category.contains(strategyQuery, ignoreCase = true) ||
+                                            it.id.contains(strategyQuery, ignoreCase = true)
+                                    }
+                                    .forEach { option ->
                                         OutlinedButton(
                                             onClick = {
-                                                TrioStrategySelectionStore.select(this@MainActivity, engine)
-                                                selectedEngine = engine
+                                                AtlasStrategySelectionStore.select(this@MainActivity, option.id)
+                                                selectedEngine = option.id
                                                 VisionStateStore.setStatus(
-                                                    this@MainActivity,
-                                                    snapshot.active,
-                                                    "تم اختيار " + engine.title + " وحده. انتظر تحليل الإطار التالي."
+                                                    this@MainActivity, snapshot.active,
+                                                    "تم اختيار " + option.name + " وحدها؛ لا تعمل أي استراتيجية أخرى معها."
                                                 )
                                             },
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Text(engine.title)
+                                            Text(
+                                                (if (selectedEngine == option.id) "● " else "") +
+                                                    option.category + " · " + option.name
+                                            )
                                         }
                                     }
-                                    Text(engine.description, color = Color.LightGray, fontSize = 10.sp)
-                                }
                                 Text(
                                     "تغيير الاختيار يلغي أي إشارة مقفلة للمحرك السابق ويبدأ المحرك الجديد من بيانات الشاشة الحالية.",
                                     color = Color(0xFFFFC56B),
@@ -178,16 +214,16 @@ class MainActivity : ComponentActivity() {
                                     Text(signal, color = signalColor, fontSize = 36.sp)
                                     Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 24.sp)
                                 }
-                                Text("المحرك المحدد: " + selectedEngine.title, color = accent, fontSize = 14.sp)
+                                Text("المحرك المحدد: " + AtlasStrategyCatalogue.title(selectedEngine), color = accent, fontSize = 14.sp)
                                 Text("المحرك الذي حلل آخر إطار: " + snapshot.strategyName, color = Color.White, fontSize = 12.sp)
                                 Text("اتجاه التحليل: " + snapshot.directionBias, color = Color.White, fontSize = 12.sp)
                                 Text("حالة السوق: " + snapshot.marketRegime, color = Color.White, fontSize = 12.sp)
-                                if (selectedEngine == TrioStrategyEngine.MACD_HISTOGRAM) {
+                                if (selectedEngine == "MACD_HISTOGRAM") {
                                     Text("MACD line: " + snapshot.macdLine, color = Color.LightGray, fontSize = 11.sp)
                                     Text("Signal line: " + snapshot.macdSignal, color = Color.LightGray, fontSize = 11.sp)
                                     Text("Histogram: " + snapshot.macdHistogram, color = accent, fontSize = 13.sp)
                                 }
-                                if (selectedEngine == TrioStrategyEngine.SUPERTREND) {
+                                if (selectedEngine == "SUPERTREND") {
                                     Text("مستوى Supertrend الداعم: " + snapshot.supportLevel, color = Color.LightGray, fontSize = 11.sp)
                                     Text("مستوى Supertrend المقاوم: " + snapshot.resistanceLevel, color = Color.LightGray, fontSize = 11.sp)
                                 }
