@@ -31,6 +31,24 @@ class OutOfSampleBacktestingEngineTest {
         assertEquals(3, metrics.maximumLosingStreak)
     }
 
+    @Test
+    fun onlyPublishesReportWhenTheOutOfSamplePartitionHasAtLeastFiftySignals() {
+        val belowThreshold = sampleTrades(245)
+        val atThreshold = sampleTrades(246)
+
+        assertNull(
+            IndependentStrategyBacktestingEngine.outOfSampleReportIfReady(belowThreshold)
+        )
+        val report = IndependentStrategyBacktestingEngine
+            .outOfSampleReportIfReady(atThreshold)
+
+        assertNotNull(report)
+        assertEquals(
+            IndependentStrategyBacktestingEngine.MIN_OOS_SIGNALS,
+            report!!.outOfSampleMetrics.totalSignals
+        )
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun refusesUnsortedChronologyInsteadOfSilentlySorting() {
         OutOfSampleBacktestingEngine.splitChronologically(listOf(trade(2, true), trade(1, false)))
