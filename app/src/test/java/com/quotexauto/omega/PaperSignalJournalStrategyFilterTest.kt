@@ -8,22 +8,17 @@ import org.junit.Test
 
 class PaperSignalJournalStrategyFilterTest {
     @Test
-    fun allThreeStandaloneMarketEnginesAreIncludedInOutcomeTracking() {
-        assertTrue(PaperSignalJournal.isTrackedStrategy(MovingAverageOnlyStrategy.NAME))
-        assertTrue(PaperSignalJournal.isTrackedStrategy(BollingerBandsOnlyStrategy.NAME))
+    fun threeTrioEnginesAreTrackedUnderTheirOwnNames() {
+        assertTrue(PaperSignalJournal.isTrackedStrategy(TrioStrategyEngine.ALLIGATOR.title))
+        assertTrue(PaperSignalJournal.isTrackedStrategy(MacdHistogramIndependentStrategy.NAME))
+        assertTrue(PaperSignalJournal.isTrackedStrategy(SupertrendIndependentStrategy.NAME))
         assertTrue(PaperSignalJournal.isTrackedStrategy(M1AlligatorStrategy.STRATEGY_NAME))
     }
 
     @Test
-    fun allFiftyNewEnginesAreTrackedUnderTheirOwnNames() {
-        assertEquals(50, IndependentStrategyPack50.count())
-        IndependentStrategyPack50.names().forEach { strategy ->
-            assertTrue(PaperSignalJournal.isTrackedStrategy(strategy))
-        }
-    }
-
-    @Test
     fun legacyStrategiesAreNoLongerTracked() {
+        assertFalse(PaperSignalJournal.isTrackedStrategy(MovingAverageOnlyStrategy.NAME))
+        assertFalse(PaperSignalJournal.isTrackedStrategy(BollingerBandsOnlyStrategy.NAME))
         assertFalse(PaperSignalJournal.isTrackedStrategy("M1 Trend Pullback Continuation"))
         assertFalse(PaperSignalJournal.isTrackedStrategy("M1 False Breakout Reversal"))
         assertFalse(PaperSignalJournal.isTrackedStrategy("Donchian Channel Breakout"))
