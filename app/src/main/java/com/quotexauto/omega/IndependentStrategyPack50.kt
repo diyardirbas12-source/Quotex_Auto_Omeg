@@ -335,15 +335,13 @@ private object IndependentStrategyMath {
         val closePosition = forming.closePosition()
         val directionalClose = if (up) closePosition else 1.0 - closePosition
         val confirmsDirection = if (up) {
-            forming.close > forming.open &&
-                directionalClose >= 0.50
+            forming.close > forming.open && directionalClose >= 0.44
         } else {
-            forming.close < forming.open &&
-                directionalClose >= 0.50
+            forming.close < forming.open && directionalClose >= 0.44
         }
         val averageRange = atr(bars, 14).coerceAtLeast(1e-8)
         val rangeRatio = (forming.high - forming.low) / averageRange
-        return confirmsDirection && body >= 0.10 && rangeRatio in 0.10..3.20
+        return confirmsDirection && body >= 0.06 && rangeRatio in 0.05..3.60
     }
 
     fun evaluateClosedSetup(
@@ -395,13 +393,13 @@ private object IndependentStrategyMath {
         val closePos = forming.closePosition()
         val directionalClose = if (up) closePos else 1.0 - closePos
         val confirming = if (up) {
-            forming.close > forming.open && directionalClose >= 0.50
+            forming.close > forming.open && directionalClose >= 0.44
         } else {
-            forming.close < forming.open && directionalClose >= 0.50
+            forming.close < forming.open && directionalClose >= 0.44
         }
         val atr = atr(bars, 14)
         val triggerRange = (forming.high - forming.low) / atr.coerceAtLeast(1e-8)
-        if (!confirming || body < 0.10 || triggerRange !in 0.10..3.20) {
+        if (!confirming || body < 0.06 || triggerRange !in 0.05..3.60) {
             return wait(engine, bars.size, base, "إعداد " + engine.name + " موجود، لكن شمعة التأكيد أو حدود ATR لا تسمح بإشارة.")
         }
         val score = (candidate.score + body.coerceIn(0.0, 0.9) * 8.0 +
