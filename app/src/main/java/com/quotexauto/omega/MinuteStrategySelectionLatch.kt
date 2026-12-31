@@ -2,9 +2,12 @@ package com.quotexauto.omega
 
 /**
  * Locks one standalone strategy for an M1 interval and applies regime hysteresis
- * across interval boundaries. Small changes in the last candle cannot rotate
- * engines every minute: a new regime/engine must be observed in two consecutive
- * completed M1 intervals before replacing the committed engine.
+ * across interval boundaries.
+ *
+ * Regime changes still require confirmation across consecutive M1 intervals.
+ * A strategy change inside an already stable regime is a smaller decision:
+ * it is stabilized by repeated reads inside the current interval, rather than
+ * incorrectly waiting for the same strategy identity across two full minutes.
  */
 internal class MinuteStrategySelectionLatch(
     private val requiredStableReads: Int = 3,
@@ -28,7 +31,7 @@ internal class MinuteStrategySelectionLatch(
     private var stableReads = 0
     private var lockedSelection: Selection? = null
 
-    // Cross-minute committed selection and pending change confirmation.
+    // Cross-minute committed selection and pending regime-change confirmation.
     private var committedKey: SelectionKey? = null
     private var committedState: MarketStrategyState? = null
     private var pendingKey: SelectionKey? = null
@@ -41,7 +44,18 @@ internal class MinuteStrategySelectionLatch(
     }
 
     @Synchronized
-    fun observe(intervalId: Long, closedCandles: List<VisualCandle>): Selection? {
+    fun observe(intervalId: Long, closedCandles: List<VisualCandle>): Selection? =
+        observeClassified(intervalId, IndependentMarketRegimeClassifier.classify(closedCandles))
+
+    /**
+     * Accepts an already classified state so selection hysteresis can be tested
+     * independently from the mathematical market-regime classifier.
+     */
+    @Synchronized
+    internal fun observeClassified(
+        intervalId: Long,
+        state: MarketStrategyState
+    ): Selection? {
         if (intervalId <= 0L) return null
 
         if (intervalId != activeIntervalId) {
@@ -53,7 +67,6 @@ internal class MinuteStrategySelectionLatch(
         }
         lockedSelection?.let { return it }
 
-        val state = IndependentMarketRegimeClassifier.classify(closedCandles)
         if (state.regime == IndependentMarketRegime.INSUFFICIENT_DATA) {
             return committedState?.let {
                 Selection(intervalId, it, requiredStableReads, locked = true).also { locked ->
@@ -69,25 +82,61 @@ internal class MinuteStrategySelectionLatch(
         val currentCommittedState = committedState
 
         if (currentCommittedKey != null && currentCommittedState != null) {
-            if (key == currentCommittedKey) {
-                // Same engine still fits; retain it and refresh only its regime metrics.
+            if (key.regime == currentCommittedKey.regime) {
+                // The market regime is unchanged. If its preferred engine changed,
+                // stabilize that new engine within this M1 interval instead of
+                // treating it as a new market regime requiring two whole intervals.
                 pendingKey = null
                 pendingIntervalCount = 0
                 lastPendingIntervalId = Long.MIN_VALUE
-                committedState = state
-                return Selection(
-                    intervalId, state, requiredStableReads, locked = true
-                ).also { lockedSelection = it }
+
+                if (key.strategyName == currentCommittedKey.strategyName) {
+                    candidateKey = null
+                    candidateState = null
+                    stableReads = 0
+                    committedState = state
+                    return Selection(
+                        intervalId, state, requiredStableReads, locked = true
+                    ).also { lockedSelection = it }
+                }
+
+                if (key == candidateKey) {
+                    stableReads++
+                    candidateState = state
+                } else {
+                    candidateKey = key
+                    candidateState = state
+                    stableReads = 1
+                }
+
+                val proposed = candidateState ?: state
+                if (stableReads >= requiredStableReads) {
+                    committedKey = key
+                    committedState = proposed
+                    candidateKey = null
+                    candidateState = null
+                    stableReads = 0
+                    return Selection(
+                        intervalId, proposed, requiredStableReads, locked = true
+                    ).also { lockedSelection = it }
+                }
+
+                // Keep the new engine visible as a preview, but do not evaluate it
+                // for entry until the same regime/engine is stable for N reads.
+                return Selection(intervalId, proposed, stableReads, locked = false)
             }
 
-            // A change must persist across consecutive M1 intervals. Repeated
-            // screen frames in one interval cannot increment this counter.
-            if (key == pendingKey && lastPendingIntervalId == intervalId - 1L) {
+            // Only a genuine regime change must persist across consecutive M1
+            // intervals. The strategy name may legitimately differ between those
+            // intervals, so it must not reset the regime confirmation counter.
+            if (key.regime == pendingKey?.regime &&
+                lastPendingIntervalId == intervalId - 1L
+            ) {
                 pendingIntervalCount++
             } else {
-                pendingKey = key
                 pendingIntervalCount = 1
             }
+            pendingKey = key
             lastPendingIntervalId = intervalId
 
             if (pendingIntervalCount < requiredRegimeChangeIntervals) {
@@ -99,13 +148,16 @@ internal class MinuteStrategySelectionLatch(
                 ).also { lockedSelection = it }
             }
 
-            // New regime was independently observed in consecutive completed
-            // intervals; now commit it for this interval and future intervals.
+            // The new regime was independently observed in consecutive completed
+            // intervals. Commit its current single-engine choice for this interval.
             committedKey = key
             committedState = state
             pendingKey = null
             pendingIntervalCount = 0
             lastPendingIntervalId = Long.MIN_VALUE
+            candidateKey = null
+            candidateState = null
+            stableReads = 0
             return Selection(
                 intervalId, state, requiredStableReads, locked = true
             ).also { lockedSelection = it }
@@ -114,6 +166,7 @@ internal class MinuteStrategySelectionLatch(
         // Initial selection: require several stable reads within the first interval.
         if (key == candidateKey) {
             stableReads++
+            candidateState = state
         } else {
             candidateKey = key
             candidateState = state
