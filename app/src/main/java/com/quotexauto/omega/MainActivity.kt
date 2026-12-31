@@ -209,7 +209,15 @@ class MainActivity : ComponentActivity() {
                                 Text("PAPER RESULTS · OBSERVED M1", color = accent, fontSize = 12.sp)
                                 Text("الإشارات: ${paper.total} | معلّقة: ${paper.pending}", color = Color.White, fontSize = 12.sp)
                                 Text("محسومة: ${paper.resolved} | فوز: ${paper.wins} | خسارة: ${paper.losses} | تعادل: ${paper.draws}", color = Color.White, fontSize = 11.sp)
-                                Text("النجاح المسجل: $winRate", color = Color.White, fontSize = 12.sp)
+                                Text("النجاح المسجل إجمالاً: $winRate", color = Color.White, fontSize = 12.sp)
+                                if (paper.strategyRows.isEmpty()) {
+                                    Text("لا توجد نتائج محسومة لكل استراتيجية بعد.", color = Color.LightGray, fontSize = 10.sp)
+                                } else {
+                                    Text("نتائج مستقلة حسب المحرك:", color = accent, fontSize = 11.sp)
+                                    paper.strategyRows.forEach { row ->
+                                        Text(row, color = Color.White, fontSize = 10.sp)
+                                    }
+                                }
                                 Text(
                                     "النتائج ورقية من الشموع المرئية فقط؛ لا تمثل سجلاً رسمياً للوسيط ولا تضمن النتائج المستقبلية.",
                                     color = Color(0xFFFFC56B),
