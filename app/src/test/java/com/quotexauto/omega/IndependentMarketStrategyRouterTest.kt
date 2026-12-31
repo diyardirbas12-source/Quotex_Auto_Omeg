@@ -88,7 +88,7 @@ class IndependentMarketStrategyRouterTest {
     }
 
     @Test
-    fun previewScoresTheFormingCandleButNeverPublishesItAsAnEntry() {
+    fun persistentSupertrendWithoutRecentRetestDoesNotCreateAnEntryPreview() {
         val bars = (0 until 60).map { i ->
             val close = 100.0 + i * 0.10
             val open = close - 0.02
@@ -115,9 +115,8 @@ class IndependentMarketStrategyRouterTest {
         )
 
         assertEquals("SCAN", preview.signal)
-        assertTrue(preview.strengthScore > 0)
-        assertTrue(preview.reason.contains("توقع مبدئي غير مقفل"))
-        assertTrue(preview.strategyConsensus.contains("UP"))
+        assertEquals(0, preview.strengthScore)
+        assertTrue(preview.reason.contains("لا يوجد مرشح دخول مكتمل"))
     }
 
     @Test
