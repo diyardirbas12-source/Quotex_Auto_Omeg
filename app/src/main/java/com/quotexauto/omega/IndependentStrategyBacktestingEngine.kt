@@ -88,7 +88,7 @@ object IndependentStrategyBacktestingEngine {
                 continue
             }
 
-            val regime = IndependentMarketRegimeClassifier.classify(prefix)
+            val regime = IndependentMarketRegimeClassifier.classify(prefix, honorUserEnablement = false)
             val family = IndependentStrategyPack100.familyFor(regime.regime) ?: continue
             val actualDirection = CandleOutcomeMath.direction(
                 target.open, target.high, target.low, target.close
