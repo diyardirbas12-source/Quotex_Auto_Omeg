@@ -23,6 +23,24 @@ class StrategyPerformanceRankingTest {
     }
 
     @Test
+    fun localizedAndLegacyRegimeLabelsShareCanonicalPerformanceBuckets() {
+        assertTrue(
+            StrategyPerformanceRanking.canonicalMarketRegime("اتجاه واضح") ==
+                StrategyPerformanceRanking.canonicalMarketRegime("اتجاه هابط")
+        )
+        assertTrue(
+            StrategyPerformanceRanking.canonicalMarketRegime("سوق عرضي") ==
+                StrategyPerformanceRanking.canonicalMarketRegime("RANGE")
+        )
+        assertTrue(
+            StrategyPerformanceRanking.canonicalMarketRegime("انعكاس / فشل اختراق") == "REVERSAL"
+        )
+        assertTrue(
+            StrategyPerformanceRanking.canonicalMarketRegime("اختراق / توسع نطاق") == "BREAKOUT"
+        )
+    }
+
+    @Test
     fun invalidOrEmptySamplesNeverCreateEvidence() {
         assertTrue(StrategyPerformanceRanking.wilsonLowerBound(0, 0) == 0.0)
         assertTrue(StrategyPerformanceRanking.wilsonLowerBound(7, 5) == 0.0)
