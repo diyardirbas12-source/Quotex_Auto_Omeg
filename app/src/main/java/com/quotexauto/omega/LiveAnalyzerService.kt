@@ -54,7 +54,7 @@ class LiveAnalyzerService : Service() {
 
     private data class LockedSignal(
         val direction: String,
-        val strategy: String,
+        val engineName: String,
         val score: Int,
         val regime: String,
         val reason: String,
@@ -280,7 +280,7 @@ class LiveAnalyzerService : Service() {
                 running = true,
                 signal = existingLock.direction,
                 score = existingLock.score,
-                strategy = existingLock.strategy,
+                engineName = existingLock.engineName,
                 regime = existingLock.regime,
                 reason = "إشارة مثبتة لهذه الدقيقة. " + existingLock.reason,
                 candleCount = report.candleCount,
@@ -296,7 +296,7 @@ class LiveAnalyzerService : Service() {
                 read.candles.size >= 25
 
             if (candidateExists) {
-                val key = report.strategyName + "|" + report.signal
+                val key = report.engineName + "|" + report.signal
                 if (key == candidateKey) candidateReads++ else {
                     candidateKey = key
                     candidateReads = 1
@@ -304,7 +304,7 @@ class LiveAnalyzerService : Service() {
                 if (candidateReads >= 2 && remainingMillis > 5_000L) {
                     val lock = LockedSignal(
                         direction = report.signal,
-                        strategy = report.strategyName,
+                        engineName = report.engineName,
                         score = report.strengthScore,
                         regime = report.regime.label,
                         reason = report.reason,
@@ -315,7 +315,7 @@ class LiveAnalyzerService : Service() {
                         running = true,
                         signal = lock.direction,
                         score = lock.score,
-                        strategy = lock.strategy,
+                        engineName = lock.engineName,
                         regime = lock.regime,
                         reason = "إشارة مثبتة حتى نهاية الدقيقة الحالية. " + lock.reason,
                         candleCount = report.candleCount,
@@ -330,7 +330,7 @@ class LiveAnalyzerService : Service() {
                         running = true,
                         signal = "WAIT",
                         score = report.strengthScore,
-                        strategy = report.strategyName,
+                        engineName = report.engineName,
                         regime = report.regime.label,
                         reason = if (remainingMillis <= 5_000L) {
                             "WAIT: بقي أقل من 5 ثوانٍ؛ لن أثبّت إشارة متأخرة."
@@ -352,7 +352,7 @@ class LiveAnalyzerService : Service() {
                     running = true,
                     signal = "WAIT",
                     score = report.strengthScore,
-                    strategy = report.strategyName,
+                    engineName = report.engineName,
                     regime = report.regime.label,
                     reason = report.reason,
                     candleCount = report.candleCount,
