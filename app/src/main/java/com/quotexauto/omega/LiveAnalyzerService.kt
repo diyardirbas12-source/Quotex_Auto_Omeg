@@ -115,7 +115,8 @@ class LiveAnalyzerService : Service() {
         val mediaProjection = manager.getMediaProjection(resultCode, permissionData)
             ?: throw IllegalStateException("MediaProjection token unavailable")
         projection = mediaProjection
-        mediaProjection.registerCallback(projectionCallback, worker)
+        val analysisHandler = worker ?: throw IllegalStateException("Analysis handler unavailable")
+        mediaProjection.registerCallback(projectionCallback, analysisHandler)
 
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
@@ -136,7 +137,7 @@ class LiveAnalyzerService : Service() {
             null,
             worker
         )
-        reader.setOnImageAvailableListener({ source -> processFrame(source) }, worker)
+        reader.setOnImageAvailableListener({ source -> processFrame(source) }, analysisHandler)
 
         overlay = LiveFloatingOverlay(this) {
             stopCapture("أغلقت النافذة العائمة.")
