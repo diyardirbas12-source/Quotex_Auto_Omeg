@@ -43,10 +43,10 @@ object IndependentMarketRegimeClassifier {
         // Keep a special regime only when its own family has a closed-candle setup.
         // Otherwise fall back to the base trend/range classification instead of
         // leaving the router without an engine merely because a special family is empty.
-        val detectedSpecial = IndependentStrategyPack50.detectSpecialRegime(bars, atr)
-        val specialFamily = detectedSpecial?.let { IndependentStrategyPack50.familyFor(it) }
+        val detectedSpecial = IndependentStrategyPack100.detectSpecialRegime(bars, atr)
+        val specialFamily = detectedSpecial?.let { IndependentStrategyPack100.familyFor(it) }
         val specialHasSetup = specialFamily?.let {
-            IndependentStrategyPack50.select(it, bars, null) != null
+            IndependentStrategyPack100.select(it, bars, null) != null
         } ?: false
         val regime = if (detectedSpecial != null && specialHasSetup) detectedSpecial else basicRegime
         val trendMature = bars.size >= M1AlligatorStrategy.REQUIRED_CANDLES &&
@@ -68,17 +68,17 @@ object IndependentMarketRegimeClassifier {
         val selected = when (regime) {
             IndependentMarketRegime.TREND -> when {
                 alligatorClosedSetup -> M1AlligatorStrategy.STRATEGY_NAME
-                else -> IndependentStrategyPack50.select(IndependentStrategyFamily.TREND, bars, null)?.name
+                else -> IndependentStrategyPack100.select(IndependentStrategyFamily.TREND, bars, null)?.name
                     ?: MovingAverageOnlyStrategy.NAME
             }
             IndependentMarketRegime.RANGE ->
-                IndependentStrategyPack50.select(IndependentStrategyFamily.RANGE, bars, null)?.name
+                IndependentStrategyPack100.select(IndependentStrategyFamily.RANGE, bars, null)?.name
                     ?: BollingerBandsOnlyStrategy.NAME
             IndependentMarketRegime.BREAKOUT,
             IndependentMarketRegime.REVERSAL,
             IndependentMarketRegime.MOMENTUM -> {
-                val family = IndependentStrategyPack50.familyFor(regime)
-                if (family == null) null else IndependentStrategyPack50.select(family, bars, null)?.name
+                val family = IndependentStrategyPack100.familyFor(regime)
+                if (family == null) null else IndependentStrategyPack100.select(family, bars, null)?.name
             }
             else -> null
         }
@@ -359,7 +359,7 @@ object IndependentMarketStrategyRouter {
                             M1AlligatorStrategy.STRATEGY_NAME + " وحده؛ لا تبديل حتى الدقيقة التالية."
                     )
                 } else {
-                    val engine = state.strategyName?.let { IndependentStrategyPack50.engineByName(it) }
+                    val engine = state.strategyName?.let { IndependentStrategyPack100.engineByName(it) }
                     if (engine != null) {
                         engine.evaluate(closed, formingCandle, diagnosticBase)
                             .copy(marketRegime = state.regime.label)
@@ -379,7 +379,7 @@ object IndependentMarketStrategyRouter {
                 }
             }
             IndependentMarketRegime.RANGE -> {
-                val engine = state.strategyName?.let { IndependentStrategyPack50.engineByName(it) }
+                val engine = state.strategyName?.let { IndependentStrategyPack100.engineByName(it) }
                 if (engine != null) {
                     engine.evaluate(closed, formingCandle, diagnosticBase)
                         .copy(marketRegime = state.regime.label)
@@ -400,7 +400,7 @@ object IndependentMarketStrategyRouter {
             IndependentMarketRegime.BREAKOUT,
             IndependentMarketRegime.REVERSAL,
             IndependentMarketRegime.MOMENTUM -> {
-                val engine = state.strategyName?.let { IndependentStrategyPack50.engineByName(it) }
+                val engine = state.strategyName?.let { IndependentStrategyPack100.engineByName(it) }
                 if (engine != null) {
                     engine.evaluate(closed, formingCandle, diagnosticBase)
                         .copy(marketRegime = state.regime.label)
@@ -481,9 +481,9 @@ object IndependentMarketStrategyRouter {
                         // If Alligator's extra oscillator/pullback filters reject the live
                         // trigger, try one independently eligible trend engine rather than
                         // letting the first non-confirming engine block the whole family.
-                        val liveTrend = IndependentStrategyPack50.select(
+                        val liveTrend = IndependentStrategyPack100.select(
                             IndependentStrategyFamily.TREND, closed, formingCandle
-                        ) ?: state.strategyName?.let { IndependentStrategyPack50.engineByName(it) }
+                        ) ?: state.strategyName?.let { IndependentStrategyPack100.engineByName(it) }
                         if (liveTrend != null) {
                             liveTrend.evaluate(closed, formingCandle, diagnosticBase)
                                 .copy(marketRegime = state.regime.label)
@@ -495,11 +495,11 @@ object IndependentMarketStrategyRouter {
                         }
                     }
                 } else {
-                    val liveTrend = IndependentStrategyPack50.select(
+                    val liveTrend = IndependentStrategyPack100.select(
                         IndependentStrategyFamily.TREND, closed, formingCandle
                     )
                     val standalone = liveTrend ?: state.strategyName?.let {
-                        IndependentStrategyPack50.engineByName(it)
+                        IndependentStrategyPack100.engineByName(it)
                     }
                     if (standalone != null) {
                         standalone.evaluate(closed, formingCandle, diagnosticBase)
@@ -513,7 +513,7 @@ object IndependentMarketStrategyRouter {
                 }
             }
             IndependentMarketRegime.RANGE -> {
-                val liveRange = IndependentStrategyPack50.select(
+                val liveRange = IndependentStrategyPack100.select(
                     IndependentStrategyFamily.RANGE, closed, formingCandle
                 )
                 if (liveRange != null) {
@@ -529,12 +529,12 @@ object IndependentMarketStrategyRouter {
             IndependentMarketRegime.BREAKOUT,
             IndependentMarketRegime.REVERSAL,
             IndependentMarketRegime.MOMENTUM -> {
-                val family = IndependentStrategyPack50.familyFor(state.regime)
+                val family = IndependentStrategyPack100.familyFor(state.regime)
                 val liveEngine = family?.let {
-                    IndependentStrategyPack50.select(it, closed, formingCandle)
+                    IndependentStrategyPack100.select(it, closed, formingCandle)
                 }
                 val standalone = liveEngine ?: state.strategyName?.let {
-                    IndependentStrategyPack50.engineByName(it)
+                    IndependentStrategyPack100.engineByName(it)
                 }
                 if (standalone != null) {
                     standalone.evaluate(closed, formingCandle, diagnosticBase)
