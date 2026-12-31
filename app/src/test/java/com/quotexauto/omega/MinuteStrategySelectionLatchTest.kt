@@ -118,6 +118,55 @@ class MinuteStrategySelectionLatchTest {
     }
 
     @Test
+    fun insufficientDataNeverReusesACommittedSelectionFromThePreviousMinute() {
+        val latch = MinuteStrategySelectionLatch(requiredStableReads = 2)
+        val trend = state(IndependentMarketRegime.TREND, "Trend engine A")
+        val insufficient = MarketStrategyState(
+            regime = IndependentMarketRegime.INSUFFICIENT_DATA,
+            strategyName = null,
+            efficiencyRatio = 0.0,
+            displacementAtr = 0.0,
+            volatilityRatio = 0.0
+        )
+
+        latch.observeClassified(700L, trend)
+        val committed = latch.observeClassified(700L, trend)
+            ?: error("Initial trend selection was not produced")
+        assertTrue(committed.locked)
+
+        val invalidNextMinute = latch.observeClassified(701L, insufficient)
+            ?: error("Insufficient-data state should remain visible to the caller")
+        assertEquals(IndependentMarketRegime.INSUFFICIENT_DATA, invalidNextMinute.state.regime)
+        assertEquals(null, invalidNextMinute.state.strategyName)
+        assertTrue(!invalidNextMinute.locked)
+        assertEquals(null, latch.current())
+    }
+
+    @Test
+    fun insufficientFrameInvalidatesALockInsideTheSameMinute() {
+        val latch = MinuteStrategySelectionLatch(requiredStableReads = 2)
+        val trend = state(IndependentMarketRegime.TREND, "Trend engine A")
+        val insufficient = MarketStrategyState(
+            regime = IndependentMarketRegime.INSUFFICIENT_DATA,
+            strategyName = null,
+            efficiencyRatio = 0.0,
+            displacementAtr = 0.0,
+            volatilityRatio = 0.0
+        )
+
+        latch.observeClassified(800L, trend)
+        val committed = latch.observeClassified(800L, trend)
+            ?: error("Initial trend selection was not produced")
+        assertTrue(committed.locked)
+
+        val invalidSameMinute = latch.observeClassified(800L, insufficient)
+            ?: error("Insufficient-data state should be returned")
+        assertEquals(IndependentMarketRegime.INSUFFICIENT_DATA, invalidSameMinute.state.regime)
+        assertTrue(!invalidSameMinute.locked)
+        assertEquals(null, latch.current())
+    }
+
+    @Test
     fun resetClearsCommittedEngineBeforeSwitchingTheChartPair() {
         val latch = MinuteStrategySelectionLatch(requiredStableReads = 2)
         val trend = trendBars()
