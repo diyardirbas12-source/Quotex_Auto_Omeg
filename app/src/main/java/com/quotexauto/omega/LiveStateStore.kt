@@ -43,7 +43,7 @@ object LiveStateStore {
             .putBoolean("running", state.running)
             .putString("signal", state.signal)
             .putInt("score", state.score)
-            .putString("engineName", state.strategy)
+            .putString("engineName", state.engineName)
             .putString("regime", state.regime)
             .putString("reason", state.reason.take(260))
             .putInt("candleCount", state.candleCount)
