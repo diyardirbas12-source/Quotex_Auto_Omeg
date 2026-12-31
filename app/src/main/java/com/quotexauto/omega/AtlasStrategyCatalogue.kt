@@ -62,7 +62,7 @@ object AtlasStrategyCatalogue {
     fun find(id: String): AtlasStrategyOption? = options.firstOrNull { it.id == id }
     fun byName(name: String): AtlasStrategyOption? = options.firstOrNull { it.name == name }
     fun title(id: String): String = when (id) {
-        AUTO_ID -> "AUTO ADAPTIVE · اختيار استراتيجية واحدة حسب السوق والأداء"
+        AUTO_ID -> "AUTO ADAPTIVE · 10 استراتيجيات مستقلة حسب حالة السوق والأداء"
         else -> find(id)?.name ?: "استراتيجية غير معروفة"
     }
     fun category(id: String): String = find(id)?.category ?: "تلقائي"
@@ -194,13 +194,13 @@ object AtlasStrategyRouter {
             "MACD_HISTOGRAM" -> MacdHistogramIndependentStrategy.evaluate(
                 closed, trigger, base,
                 minimumScore = IndependentStrategyAdaptiveLearner.minimumScore(
-                    context, "MACD_HISTOGRAM", activePair, calibrationRegime, 75
+                    context, "MACD_HISTOGRAM", activePair, calibrationRegime, 70
                 )
             )
             "SUPERTREND" -> SupertrendIndependentStrategy.evaluate(
                 closed, trigger, base,
                 minimumScore = IndependentStrategyAdaptiveLearner.minimumScore(
-                    context, "SUPERTREND", activePair, calibrationRegime, 75
+                    context, "SUPERTREND", activePair, calibrationRegime, 70
                 )
             )
             "BOLLINGER" -> {

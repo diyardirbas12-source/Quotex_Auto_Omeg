@@ -189,6 +189,11 @@ object StrategyPerformanceRanking {
     internal fun canonicalMarketRegime(value: String): String {
         val key = value.trim().uppercase(java.util.Locale.ROOT)
         return when {
+            key.contains("FALSE_BREAKOUT") || key.contains("اختراق كاذب") -> "REVERSAL"
+            key.contains("TRUE_BREAKOUT") || key.contains("اختراق حقيقي") -> "BREAKOUT"
+            key.contains("COMPRESSION") || key.contains("انكماش") -> "COMPRESSION"
+            key.contains("LOW_VOLATILITY") || key.contains("تذبذب ضعيف") -> "LOW_VOLATILITY"
+            key.contains("ABNORMAL_VOLATILITY") || key.contains("تقلب غير طبيعي") -> "HIGH_VOLATILITY"
             key.contains("TREND") || key.contains("اتجاه") -> "TREND"
             key.contains("RANGE") || key.contains("عرضي") -> "RANGE"
             key.contains("REVERSAL") || key.contains("انعكاس") -> "REVERSAL"
@@ -199,7 +204,6 @@ object StrategyPerformanceRanking {
             else -> "UNCLASSIFIED"
         }
     }
-
     fun selectionNote(strategyName: String, marketRegime: String?): String {
         val metric = marketRegime?.let {
             evidenceByRegime[canonicalMarketRegime(it)]?.get(strategyName)
