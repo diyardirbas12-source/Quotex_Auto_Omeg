@@ -54,6 +54,25 @@ class IndependentStrategyPack100Test {
     }
 
     @Test
+    fun autoCanQualifyAnIndependentSetupFromTheFullClosedHistoryWithoutAnExtraTriggerBar() {
+        val bars = makeBars(rising = true)
+        val engine = IndependentStrategyCatalogue.byId("T06")
+            ?: throw AssertionError("Parabolic SAR independent engine is missing")
+        val eligible = IndependentStrategyPack100.qualifiedCandidates(
+            family = IndependentStrategyFamily.TREND,
+            bars = bars,
+            honorEnablement = false
+        )
+        assertTrue(eligible.any { it.id == engine.id })
+        val decision = engine.evaluateClosedSetup(
+            bars,
+            IndicatorEngine.waitDecision("اختبار إعداد مغلق", bars.size)
+        )
+        assertEquals("UP", decision.signal)
+        assertEquals(bars.size, decision.closedCandles)
+    }
+
+    @Test
     fun closedCandleBacktestTestsAllEnginesWithoutReadingTheTargetCandle() {
         val history = OhlcHistory(
             asset = "EURUSD",
