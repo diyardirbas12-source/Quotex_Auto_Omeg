@@ -97,7 +97,7 @@ class ScreenAnalyzerService : Service() {
     private val minuteClock = MonotonicMinuteClock()
     private val quotexClock = QuotexClockSynchronizer()
     private val chartMinuteAlignmentGuard = ChartMinuteAlignmentGuard()
-    private val minuteStrategySelectionLatch = MinuteStrategySelectionLatch(requiredStableReads = 2)
+    private val intelligentStrategyCoordinator = IntelligentStrategyCoordinator()
     private var activeIntervalId = Long.MIN_VALUE
     private val minuteLatch = MinuteSignalLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
@@ -292,9 +292,9 @@ class ScreenAnalyzerService : Service() {
         lastQualificationReason = "محركات مستقلة؛ اختيار استراتيجية واحدة فقط حسب حالة السوق."
         quotexClock.reset()
         chartMinuteAlignmentGuard.reset()
-        minuteStrategySelectionLatch.reset()
+        intelligentStrategyCoordinator.reset()
         latchedDecision = IndependentMarketStrategyRouter.waitDecision(
-            "اختر إطار M1؛ يختار موجّه السوق محركًا مستقلًا واحدًا من 53 محركًا وفق حالة السوق.",
+            "اختر إطار M1؛ يختار المنسق واحدًا من أربعة محركات أساسية وفق حالة السوق.",
             0
         )
         lastFrameAt = 0L
@@ -444,50 +444,34 @@ class ScreenAnalyzerService : Service() {
                         currentFormingTrackId = visionResult.allCandles.lastOrNull()?.trackId ?: 0L,
                         rolloverVerifiedByTracker = visionResult.verifiedMinuteRollover
                     )
-                val marketSelection = minuteStrategySelectionLatch.observe(
-                    intervalId = intervalId,
-                    closedCandles = visionResult.closedCandles
-                )
-                val selectedMarketState = marketSelection?.state
-                val selectionLocked = marketSelection?.locked == true
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
                 val selectedDecision = when {
                     activeTimeframe != "M1" -> IndependentMarketStrategyRouter.waitDecision(
-                        "اختر إطار M1 في Quotex؛ استراتيجية الاستراتيجية المختارة تعمل على شموع الدقيقة.",
+                        "[WAIT:STRATEGY_NOT_APPLICABLE] اختر إطار M1؛ التحليل الأساسي مبني على شموع الدقيقة.",
                         visionResult.closedCandles.size
                     )
                     !quotexClockReady || syncedQuotexNow == null -> IndependentMarketStrategyRouter.waitDecision(
-                        "بانتظار قراءتين ثابتتين لساعة الشاشة قبل محاذاة شموع M1 مع الدقيقة الحالية.",
+                        "[WAIT:SYNCHRONIZATION_ERROR] بانتظار قراءتين ثابتتين لساعة Quotex قبل محاذاة الدقيقة.",
                         visionResult.closedCandles.size
-                    )
-                    !selectionLocked -> IndependentMarketStrategyRouter.preview(
-                        visibleClosedCandles = visionResult.closedCandles,
-                        selectedState = selectedMarketState,
-                        selectionLocked = false
-                    ).copy(
-                        reason = "جارٍ تثبيت محرك واحد لهذه الدقيقة؛ لن يتبدل المحرك أثناء الدقيقة بعد اكتمال قراءتين متتاليتين."
                     )
                     visionResult.diagnostics.visualFreezeFrames >= 7 -> IndependentMarketStrategyRouter.waitDecision(
-                        "الرسم متجمّد؛ تم إيقاف تحليل الاستراتيجية المختارة حتى تعود بيانات الشموع للتحديث.",
+                        "[WAIT:STALE_SCREEN_DATA] الرسم متوقف؛ تم تعطيل تحليل الدخول حتى عودة الإطارات.",
                         visionResult.closedCandles.size
                     )
-                    else -> {
-                        val liveFormingCandle = visionResult.allCandles.lastOrNull()
-                        IndependentMarketStrategyRouter.evaluate(
-                            visibleClosedCandles = visionResult.closedCandles,
-                            formingCandle = liveFormingCandle,
-                            tuningForSetup = { setup ->
-                                BollingerMaAdaptiveLearner.tuning(
-                                    this@ScreenAnalyzerService, setup, tuningPair
-                                )
-                            },
-                            diagnosticBase = baseDecision.copy(
-                                closedCandles = visionResult.closedCandles.size
-                            ),
-                            selectedState = selectedMarketState,
-                            fixedSelection = true
-                        )
-                    }
+                    else -> intelligentStrategyCoordinator.evaluate(
+                        intervalId = intervalId,
+                        closedCandles = visionResult.closedCandles,
+                        formingCandle = visionResult.allCandles.lastOrNull(),
+                        tuningForSetup = { setup ->
+                            BollingerMaAdaptiveLearner.tuning(
+                                this@ScreenAnalyzerService, setup, tuningPair
+                            )
+                        },
+                        diagnosticBase = baseDecision.copy(
+                            closedCandles = visionResult.closedCandles.size
+                        ),
+                        diagnostics = visionResult.diagnostics
+                    ).decision
                 }
                 val rawAnalysis = visionResult.copy(
                     decision = selectedDecision,
@@ -977,7 +961,7 @@ class ScreenAnalyzerService : Service() {
         // verified pair/timeframe and must not leak across a market change.
         ChartVisionAnalyzer.resetTracking()
         chartMinuteAlignmentGuard.reset()
-        minuteStrategySelectionLatch.reset()
+        intelligentStrategyCoordinator.reset()
         lastVisualFingerprint = null
         captureFrameHistory.clear()
         unchangedVisualFrames = 0
@@ -1288,7 +1272,7 @@ class ScreenAnalyzerService : Service() {
         signalTimingGate.reset()
         ChartVisionAnalyzer.resetTracking()
         chartMinuteAlignmentGuard.reset()
-        minuteStrategySelectionLatch.reset()
+        intelligentStrategyCoordinator.reset()
         minuteClock.reset()
         quotexClock.reset()
         activeIntervalId = Long.MIN_VALUE
