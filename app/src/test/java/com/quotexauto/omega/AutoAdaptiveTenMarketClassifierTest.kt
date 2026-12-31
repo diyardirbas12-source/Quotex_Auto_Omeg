@@ -66,6 +66,70 @@ class AutoAdaptiveTenMarketClassifierTest {
     }
 
     @Test
+    fun liveBearishImpulsePromotesRangeToMomentumAndRoutesTrendEngines() {
+        val bars = rangeBars()
+        val open = bars.last().close
+        val forming = candle(
+            index = bars.last().x + 1,
+            open = open,
+            high = open + 0.000015,
+            low = open - 0.000195,
+            close = open - 0.000180
+        )
+
+        val state = AutoAdaptiveTenMarketClassifier.classify(bars, forming)
+
+        assertEquals(AutoAdaptiveTenRegime.STRONG_MOMENTUM, state.regime)
+        assertEquals("DOWN", state.liveDirection)
+        assertTrue(state.liveBodyAtr >= 0.35)
+        assertTrue(state.liveBodyRatio >= 0.50)
+        assertTrue(
+            AutoAdaptiveTenStrategyRegistry.candidateIdsFor(state.regime).contains("MACD_HISTOGRAM")
+        )
+        assertTrue(
+            AutoAdaptiveTenStrategyRegistry.candidateIdsFor(state.regime).contains("SUPERTREND")
+        )
+    }
+
+    @Test
+    fun weakFormingCandleDoesNotPromoteRangeToMomentum() {
+        val bars = rangeBars()
+        val open = bars.last().close
+        val forming = candle(
+            index = bars.last().x + 1,
+            open = open,
+            high = open + 0.00015,
+            low = open - 0.00015,
+            close = open + 0.00001
+        )
+
+        val state = AutoAdaptiveTenMarketClassifier.classify(bars, forming)
+
+        assertEquals(AutoAdaptiveTenRegime.RANGE, state.regime)
+        assertTrue(state.liveBodyRatio < 0.50)
+    }
+
+    @Test
+    fun liveExtremeExpansionIsBlockedAsAbnormalVolatility() {
+        val bars = rangeBars()
+        val open = bars.last().close
+        val forming = candle(
+            index = bars.last().x + 1,
+            open = open,
+            high = open + 0.0012,
+            low = open - 0.0012,
+            close = open - 0.0010
+        )
+
+        val state = AutoAdaptiveTenMarketClassifier.classify(bars, forming)
+
+        assertEquals(AutoAdaptiveTenRegime.ABNORMAL_VOLATILITY, state.regime)
+        assertTrue(
+            AutoAdaptiveTenStrategyRegistry.candidateIdsFor(state.regime).isEmpty()
+        )
+    }
+
+    @Test
     fun classifierRecognizesSmoothUptrend() {
         assertEquals(
             AutoAdaptiveTenRegime.UPTREND,
