@@ -10,8 +10,8 @@ android {
         applicationId = "com.quotexauto.qenginepro100"
         minSdk = 26
         targetSdk = 35
-        versionCode = 76
-        versionName = "25.0.3"
+        versionCode = 77
+        versionName = "25.0.4"
         ndk {
             // Target the user's ARM64 Infinix X6728 and omit x86/32-bit OCR binaries.
             abiFilters += listOf("arm64-v8a")
