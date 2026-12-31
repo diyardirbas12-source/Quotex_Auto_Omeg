@@ -25,6 +25,16 @@ data class PaperJournalSummary(
     val adaptiveWeightsActive: Boolean = false
 )
 
+data class PaperStrategyPerformance(
+    val strategyName: String,
+    val marketRegime: String,
+    val wins: Int,
+    val losses: Int
+) {
+    val decisiveSamples: Int get() = wins + losses
+    val winRate: Double get() = if (decisiveSamples == 0) 0.0 else wins.toDouble() / decisiveSamples
+}
+
 object PaperOutcomeEvaluator {
     fun evaluate(direction: String, entryValue: Double, exitValue: Double): String {
         if (direction !in setOf("UP", "DOWN") ||
@@ -75,7 +85,7 @@ object PaperOutcomeEvaluator {
  */
 object PaperSignalJournal {
     private const val DB_NAME = "q_lens_paper_journal.db"
-    private const val DB_VERSION = 8
+    private const val DB_VERSION = 9
     private const val TABLE = "paper_signals"
     private const val SETTINGS = "q_lens_journal_settings"
     private val TRACKED_STRATEGY_NAMES: List<String> by lazy {
@@ -83,7 +93,7 @@ object PaperSignalJournal {
             MovingAverageOnlyStrategy.NAME,
             BollingerBandsOnlyStrategy.NAME,
             M1AlligatorStrategy.STRATEGY_NAME
-        ) + IndependentStrategyPack50.names()
+        ) + IndependentStrategyPack100.names()
     }
     private val TRACKED_STRATEGY_FILTER: String by lazy {
         "strategy_name IN (" + TRACKED_STRATEGY_NAMES.joinToString(",") { "?" } + ")"
@@ -293,6 +303,7 @@ object PaperSignalJournal {
                     put("direction", decision.signal)
                     put("strength", decision.strengthScore)
                     put("strategy_name", decision.strategyName)
+                    put("market_regime", decision.marketRegime)
                     put("entry_value", safeEntryValue)
                     put("trend_feature", decision.trendFeature)
                     put("momentum_feature", decision.momentumFeature)
@@ -319,6 +330,39 @@ object PaperSignalJournal {
             if (setupKey != null) {
                 BollingerMaAdaptiveLearner.recordOutcome(context, setupKey, pair, outcome)
             }
+        }
+    }
+
+    @Synchronized
+    fun readStrategyPerformance(
+        context: Context,
+        pair: String
+    ): List<PaperStrategyPerformance> {
+        val app = context.applicationContext
+        val helper = JournalDb(app)
+        try {
+            val result = mutableListOf<PaperStrategyPerformance>()
+            helper.readableDatabase.rawQuery(
+                "SELECT strategy_name, market_regime, " +
+                    "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END) " +
+                    "FROM $TABLE WHERE status='RESOLVED' AND pair=? " +
+                    "AND outcome IN ('WIN','LOSS') AND $TRACKED_STRATEGY_FILTER " +
+                    "GROUP BY strategy_name, market_regime",
+                arrayOf(pair, *trackedStrategyArgs())
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    result += PaperStrategyPerformance(
+                        strategyName = cursor.getString(0) ?: continue,
+                        marketRegime = cursor.getString(1) ?: "UNCLASSIFIED",
+                        wins = cursor.getInt(2),
+                        losses = cursor.getInt(3)
+                    )
+                }
+            }
+            return result
+        } finally {
+            helper.close()
         }
     }
 
@@ -508,6 +552,7 @@ object PaperSignalJournal {
                     "direction TEXT NOT NULL," +
                     "strength INTEGER NOT NULL," +
                     "strategy_name TEXT NOT NULL DEFAULT 'غير محددة'," +
+                    "market_regime TEXT NOT NULL DEFAULT 'UNCLASSIFIED'," +
                     "entry_value REAL NOT NULL," +
                     "trend_feature REAL NOT NULL DEFAULT 0," +
                     "momentum_feature REAL NOT NULL DEFAULT 0," +
@@ -564,8 +609,11 @@ object PaperSignalJournal {
                 db.execSQL("UPDATE $TABLE SET status='STALE', outcome=NULL WHERE status='PENDING'")
             }
             if (oldVersion < 8) {
-                // Older strategy outcomes cannot train the new BB/MA engine.
+                // Older strategy outcomes cannot train the previous core engine.
                 db.delete(TABLE, null, null)
+            }
+            if (oldVersion < 9) {
+                db.execSQL("ALTER TABLE $TABLE ADD COLUMN market_regime TEXT NOT NULL DEFAULT 'UNCLASSIFIED'")
             }
         }
     }
