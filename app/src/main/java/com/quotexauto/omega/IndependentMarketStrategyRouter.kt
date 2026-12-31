@@ -22,11 +22,11 @@ data class MarketStrategyState(
 
 /** Classifies the market only; it never creates or combines signal votes. */
 object IndependentMarketRegimeClassifier {
-    @Suppress("UNUSED_PARAMETER")
     fun classify(
         bars: List<VisualCandle>,
         forming: VisualCandle? = null,
-        honorUserEnablement: Boolean = true
+        honorUserEnablement: Boolean = true,
+        selectCandidate: Boolean = true
     ): MarketStrategyState {
         if (bars.size < 24 || bars.any { !valid(it) }) return state(IndependentMarketRegime.INSUFFICIENT_DATA)
         val atr = averageTrueRange(bars, 14)
@@ -57,6 +57,9 @@ object IndependentMarketRegimeClassifier {
             ) != null
         } ?: false
         val regime = if (detectedSpecial != null && specialHasSetup) detectedSpecial else basicRegime
+        if (!selectCandidate) {
+            return MarketStrategyState(regime, null, efficiency, displacementAtr, volatility)
+        }
         val trendMature = bars.size >= M1AlligatorStrategy.REQUIRED_CANDLES &&
             efficiency >= 0.48 && displacementAtr >= 0.75
         // Alligator is a specialist, not an automatic default for every mature trend.
