@@ -56,6 +56,7 @@ object IndependentStrategyBacktestingEngine {
         }
         require(minimumSetupScore in 0..100)
         val source = history.bars.takeLast(MAX_HISTORY_CANDLES)
+        val expectedIntervalMillis = history.expectedIntervalMillis
         val bars = source.mapIndexed { index, bar ->
             VisualCandle(
                 x = index,
@@ -80,8 +81,8 @@ object IndependentStrategyBacktestingEngine {
                 continue
             }
             if (prefix.size < 30 ||
-                (history.expectedIntervalMillis != null &&
-                    !hasContinuousWindow(source, prefixStart, targetIndex, history.expectedIntervalMillis))
+                (expectedIntervalMillis != null &&
+                    !hasContinuousWindow(source, prefixStart, targetIndex, expectedIntervalMillis))
             ) {
                 excludedGapWindows++
                 continue
