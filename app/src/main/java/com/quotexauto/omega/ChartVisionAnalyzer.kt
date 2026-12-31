@@ -78,7 +78,10 @@ data class FrameDiagnostics(
     val chartRegionBottomPx: Int = 0,
     val paletteLabel: String = "ألوان قياسية",
     val trackedCandles: Int = 0,
-    val matchedCandles: Int = 0
+    val matchedCandles: Int = 0,
+    val closedCandlesCount: Int = 0,
+    val formingCandlesCount: Int = 0,
+    val duplicateCandles: Int = 0
 ) {
     fun regionLabel(): String {
         if (frameWidth <= 0 || frameHeight <= 0) return "غير متاح"
@@ -392,7 +395,10 @@ object ChartVisionAnalyzer {
             chartRegionBottomPx = scanTop + chartBottom,
             paletteLabel = palette.label,
             trackedCandles = tracking.activeTracks,
-            matchedCandles = tracking.matched
+            matchedCandles = tracking.matched,
+            closedCandlesCount = (tracked.size - if (tracked.isNotEmpty()) 1 else 0).coerceAtLeast(0),
+            formingCandlesCount = if (tracked.isEmpty()) 0 else 1,
+            duplicateCandles = validation.duplicateCandidates
         )
         val reason = when {
             tracked.isEmpty() && colorPixelCount > 0 ->
