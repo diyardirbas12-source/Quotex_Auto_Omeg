@@ -465,6 +465,7 @@ class ScreenAnalyzerService : Service() {
                 val selectedEngine = AtlasStrategySelectionStore.selectedId(this@ScreenAnalyzerService)
                 if (activeStrategyId != selectedEngine) {
                     minuteLatch.reset()
+                    AtlasAutoStrategySelector.reset()
                     latchedDecision = AtlasStrategyRouter.waitDecision(
                         "تم تفعيل محرك ${AtlasStrategyCatalogue.title(selectedEngine)} وحده؛ أُلغيت أي إشارة سابقة للمحرك السابق.",
                         visionResult.closedCandles.size,
