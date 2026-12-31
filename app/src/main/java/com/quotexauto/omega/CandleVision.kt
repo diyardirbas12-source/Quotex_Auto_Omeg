@@ -40,7 +40,7 @@ object CandleVision {
         for (x in 0 until roiWidth) {
             val screenX = left + x
             val points = columns[x]
-            for (screenY in top..bottom) {
+            for (screenY in top until bottom) {
                 val color = pixels[screenY * width + screenX]
                 val red = Color.red(color)
                 val green = Color.green(color)
