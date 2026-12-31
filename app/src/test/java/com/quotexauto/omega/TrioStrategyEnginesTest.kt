@@ -139,6 +139,13 @@ class TrioStrategyEnginesTest {
     }
 
     @Test
+    fun paperJournalTracksEveryStandaloneEngineSeparately() {
+        assertTrue(PaperSignalJournal.isTrackedStrategy(M1AlligatorStrategy.STRATEGY_NAME))
+        assertTrue(PaperSignalJournal.isTrackedStrategy(MacdHistogramIndependentStrategy.NAME))
+        assertTrue(PaperSignalJournal.isTrackedStrategy(SupertrendIndependentStrategy.NAME))
+    }
+
+    @Test
     fun invalidOhlcIsRejectedBeforeEveryEngineCalculatesIndicators() {
         val bars = risingBars(60).toMutableList()
         val last = bars.last()
