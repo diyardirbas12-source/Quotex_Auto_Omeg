@@ -305,7 +305,7 @@ object IndependentStrategyPack100 {
         // Select one engine only. A performance ranking is permitted only when
         // every qualified candidate has >=25 resolved samples for this same
         // pair and market regime; otherwise preserve catalogue order.
-        return StrategyPerformanceRanking.select(qualified, marketRegime)
+        return StrategyPerformanceRanking.select(qualified, marketRegime, bars)
     }
 }
 
