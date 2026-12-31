@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +43,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -78,7 +82,49 @@ class MainActivity : ComponentActivity() {
             }
             var paper by remember { mutableStateOf(PaperSignalJournal.readSummary(this@MainActivity)) }
             var strategyQuery by remember { mutableStateOf("") }
+            var historyAsset by remember { mutableStateOf("EURUSD") }
+            var payoutInput by remember { mutableStateOf("0.80") }
+            var labStatus by remember { mutableStateOf("استورد CSV يحتوي على time, open, high, low, close لبدء الاختبار.") }
+            var backtestReport by remember { mutableStateOf<IndependentStrategyBacktestReport?>(null) }
             var overlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(this@MainActivity)) }
+            val coroutineScope = rememberCoroutineScope()
+            val historyPicker = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    labStatus = "جارٍ استيراد سجل OHLC واختبار الاستراتيجيات..."
+                    coroutineScope.launch {
+                        try {
+                            val rawCsv = withContext(Dispatchers.IO) {
+                                contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                                    it.readText()
+                                } ?: error("تعذّر فتح ملف CSV.")
+                            }
+                            val history = OhlcCsvImporter.parse(
+                                rawCsv, historyAsset.trim(), "M1"
+                            )
+                            withContext(Dispatchers.IO) {
+                                OhlcHistoryStore.save(this@MainActivity, rawCsv, history)
+                            }
+                            val parsedPayout = payoutInput.trim().toDoubleOrNull()
+                                ?: error("أدخل معامل عائد صحيحاً مثل 0.80.")
+                            require(parsedPayout >= 0.0 && parsedPayout.isFinite()) {
+                                "معامل العائد يجب أن يكون رقماً غير سالب."
+                            }
+                            val report = withContext(Dispatchers.Default) {
+                                IndependentStrategyBacktestingEngine.evaluate(history, parsedPayout)
+                            }
+                            backtestReport = report
+                            labStatus = "اكتمل الاختبار: ${report.enginesTested} محركاً، " +
+                                "${report.testedTargetCandles} شمعة هدف، " +
+                                "${report.excludedGapWindows} نافذة مستبعدة بسبب فجوات زمنية."
+                        } catch (error: Exception) {
+                            backtestReport = null
+                            labStatus = "تعذّر تشغيل المختبر: " + (error.message ?: "بيانات CSV غير صالحة.")
+                        }
+                    }
+                }
+            }
 
             LaunchedEffect(Unit) {
                 while (true) {
@@ -261,6 +307,88 @@ class MainActivity : ComponentActivity() {
                                     color = Color(0xFFFFC56B),
                                     fontSize = 10.sp
                                 )
+                            }
+                        }
+
+                        Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("105-ENGINE WALK-FORWARD LAB", color = accent, fontSize = 12.sp)
+                                OutlinedTextField(
+                                    value = historyAsset,
+                                    onValueChange = { historyAsset = it.uppercase(Locale.ROOT) },
+                                    label = { Text("اسم الزوج / الأصل في ملف CSV") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = payoutInput,
+                                    onValueChange = { payoutInput = it },
+                                    label = { Text("العائد الصافي لكل فوز (مثال 0.80)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Button(
+                                    onClick = {
+                                        historyPicker.launch(
+                                            arrayOf("text/csv", "text/plain", "application/vnd.ms-excel", "text/comma-separated-values")
+                                        )
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("IMPORT CSV · RUN 105 ENGINE TEST")
+                                }
+                                Text(labStatus, color = Color.White, fontSize = 11.sp)
+                                backtestReport?.let { report ->
+                                    Text(
+                                        "الأصل: ${report.asset} · ${report.timeframe} · الشموع: ${report.sourceCandles}",
+                                        color = accent, fontSize = 11.sp
+                                    )
+                                    Text(
+                                        "المحركات: ${report.enginesTested}/105 · الأهداف المختبرة: ${report.testedTargetCandles} · الفجوات المستبعدة: ${report.excludedGapWindows} · الشموع غير الصالحة: ${report.invalidTargetCandles}",
+                                        color = Color.White, fontSize = 10.sp
+                                    )
+                                    Text(report.limitation, color = Color(0xFFFFC56B), fontSize = 10.sp)
+                                    report.rows.sortedWith(
+                                        compareByDescending<IndependentStrategyBacktestRow> {
+                                            it.outOfSampleReport?.outOfSampleMetrics?.expectedValuePerStake
+                                                ?: Double.NEGATIVE_INFINITY
+                                        }.thenByDescending { it.setupSamples }
+                                    ).forEach { row ->
+                                        val oos = row.outOfSampleReport?.outOfSampleMetrics
+                                        val train = row.outOfSampleReport?.trainingMetrics
+                                        val calibration = row.outOfSampleReport?.calibrationMetrics
+                                        Text(
+                                            "${row.strategyId} · ${row.strategyName} · ${row.family}",
+                                            color = accent, fontSize = 10.sp
+                                        )
+                                        Text(
+                                            "إشارات: ${row.setupSamples} · فرص مؤهلة: ${row.eligibleTargets} · إعدادات مرفوضة: ${row.missedSetups}",
+                                            color = Color.White, fontSize = 10.sp
+                                        )
+                                        if (oos == null) {
+                                            Text(
+                                                "لا توجد عينة اختبار خارجية كافية بعد؛ الحد الأدنى 50 إشارة في قسم الاختبار.",
+                                                color = Color.LightGray, fontSize = 9.sp
+                                            )
+                                        } else {
+                                            Text(
+                                                String.format(
+                                                    Locale.US,
+                                                    "Train %.1f%% · Calibration %.1f%% · OOS %.1f%% · OOS EV %.3f · OOS loss streak %d",
+                                                    train?.winRatePercent ?: 0.0,
+                                                    calibration?.winRatePercent ?: 0.0,
+                                                    oos.winRatePercent ?: 0.0,
+                                                    oos.expectedValuePerStake ?: 0.0,
+                                                    oos.maximumLosingStreak
+                                                ),
+                                                color = Color.White, fontSize = 9.sp
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
 
