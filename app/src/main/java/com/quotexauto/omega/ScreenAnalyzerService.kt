@@ -941,7 +941,7 @@ class ScreenAnalyzerService : Service() {
                             if (overlayMetadataDetected &&
                                 (parsed.uniquePair == null || parsed.uniqueTimeframe == null)
                             ) {
-                                "استُبعد نص نافذة Q-LENS العائمة من التعرف؛ صغّر النافذة أو حرّكها حتى يظهر اسم الزوج وإطار الرسم من Quotex بوضوح."
+                                "استُبعد نص نافذة Q-ENGINE MAX العائمة من التعرف؛ صغّر النافذة أو حرّكها حتى يظهر اسم الزوج وإطار الرسم من Quotex بوضوح."
                             } else {
                                 "لم تُقرأ هوية الزوج والإطار؛ تحليل الشموع يستمر على مخطط M1 الحالي، دون تسجيل نتائج مرتبطة بزوج غير مؤكد."
                             }
