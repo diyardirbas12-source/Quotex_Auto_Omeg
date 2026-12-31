@@ -337,14 +337,19 @@ object ChartVisionAnalyzer {
         }
 
         // If a wick and a body are split by antialiasing into adjacent components,
-        // keep the stronger geometric candidate at that x-position.
+        // keep the stronger geometric candidate at that x-position. Count these
+        // early merges as rejected duplicate detections for diagnostics as well.
+        var earlyDuplicateCandles = 0
         val ordered = candles.sortedBy { it.x }
             .fold(mutableListOf<VisualCandle>()) { acc, candle ->
                 val prior = acc.lastOrNull()
                 if (prior == null || candle.x - prior.x > 2) {
                     acc.add(candle)
-                } else if (candle.detectionConfidence > prior.detectionConfidence) {
-                    acc[acc.lastIndex] = candle
+                } else {
+                    earlyDuplicateCandles++
+                    if (candle.detectionConfidence > prior.detectionConfidence) {
+                        acc[acc.lastIndex] = candle
+                    }
                 }
                 acc
             }
@@ -388,7 +393,7 @@ object ChartVisionAnalyzer {
                     (validation.geometryQuality * 0.25)
                 ).coerceIn(0.0, 1.0),
             geometryQuality = validation.geometryQuality,
-            rejectedCandles = validation.rejectedCandles,
+            rejectedCandles = validation.rejectedCandles + earlyDuplicateCandles,
             trackingContinuity = if (tracked.isEmpty()) 0.0 else if (tracking.matched == 0) 0.5 else
                 (tracking.matched.toDouble() / (tracking.matched + tracking.newTracks).coerceAtLeast(1)).coerceIn(0.0, 1.0),
             chartRegionTopPx = scanTop + chartTop,
@@ -398,20 +403,20 @@ object ChartVisionAnalyzer {
             matchedCandles = tracking.matched,
             closedCandlesCount = (tracked.size - if (tracked.isNotEmpty()) 1 else 0).coerceAtLeast(0),
             formingCandlesCount = if (tracked.isEmpty()) 0 else 1,
-            duplicateCandles = validation.duplicateCandidates
+            duplicateCandles = validation.duplicateCandidates + earlyDuplicateCandles
         )
         val reason = when {
             tracked.isEmpty() && colorPixelCount > 0 ->
                 "وُجدت بكسلات حمراء/خضراء، لكن لم تجتز أي مجموعة فحوص شكل الشمعة؛ ارفع وضوح الرسم وأزل المؤشرات المتداخلة."
             tracked.isEmpty() ->
                 "لم تُكتشف شموع حمراء/خضراء داخل منطقة الرسم؛ تحقق من ألوان الشموع وموضع الرسم."
-            validation.rejectedCandles > 0 ->
-                decision.reason + " • فحص هندسة OHLC استبعد " + validation.rejectedCandles +
+            (validation.rejectedCandles + earlyDuplicateCandles) > 0 ->
+                decision.reason + " • فحص هندسة OHLC استبعد " + (validation.rejectedCandles + earlyDuplicateCandles) +
                     " مجموعة مشوّهة أو متناقضة قبل التحليل."
             else -> decision.reason
         }
         val finalDecision = if (tracked.isEmpty()) IndicatorEngine.waitDecision(reason, 0)
-            else if (validation.rejectedCandles > 0) decision.copy(reason = reason) else decision
+            else if (validation.rejectedCandles + earlyDuplicateCandles > 0) decision.copy(reason = reason) else decision
         return VisionAnalysis(
             detectedCandles = tracked.size,
             decision = finalDecision,
