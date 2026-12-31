@@ -288,7 +288,8 @@ object IndependentStrategyPack100 {
         bars: List<VisualCandle>,
         forming: VisualCandle?
     ): StandaloneM1Strategy? = engines.firstOrNull { strategy ->
-        strategy.family == family &&
+        StrategyEnablementStore.isEnabled(strategy.id) &&
+            strategy.family == family &&
             bars.size >= strategy.requiredCandles &&
             IndependentStrategyMath.hasSetup(strategy, bars, null)
     }
