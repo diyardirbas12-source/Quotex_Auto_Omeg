@@ -501,11 +501,28 @@ private object IndependentStrategyMath {
             IndependentRule.SUPERTREND_CONTINUATION -> {
                 val current = supertrend(bars, 10, 3.0)
                 val previous = supertrend(bars.dropLast(1), 10, 3.0)
+                val atrValue = currentAtr
+                val stableDirection = current.bullish == previous.bullish
+                // A persistent trend state is not a fresh entry by itself.
+                // Require a recent retest of the trailing line and a resumed
+                // close in the selected direction before accepting continuation.
+                val retestBars = bars.dropLast(1).takeLast(6)
+                val retest = retestBars.any { candle ->
+                    if (current.bullish) {
+                        candle.low <= current.line + atrValue * 0.55 &&
+                            candle.close >= current.line - atrValue * 0.25
+                    } else {
+                        candle.high >= current.line - atrValue * 0.55 &&
+                            candle.close <= current.line + atrValue * 0.25
+                    }
+                }
                 when {
-                    current.bullish && last.close > current.line ->
-                        up(82, "Supertrend(10,3): اتجاه صاعد مستقر والسعر فوق الخط المتتبع.")
-                    !current.bullish && last.close < current.line ->
-                        down(82, "Supertrend(10,3): اتجاه هابط مستقر والسعر أسفل الخط المتتبع.")
+                    stableDirection && retest && current.bullish &&
+                        last.close > current.line && last.close > last.open ->
+                        up(82, "Supertrend(10,3): اتجاه صاعد ثابت بعد إعادة اختبار حديثة لخط التتبع واستئناف صاعد.")
+                    stableDirection && retest && !current.bullish &&
+                        last.close < current.line && last.close < last.open ->
+                        down(82, "Supertrend(10,3): اتجاه هابط ثابت بعد إعادة اختبار حديثة لخط التتبع واستئناف هابط.")
                     else -> null
                 }
             }
