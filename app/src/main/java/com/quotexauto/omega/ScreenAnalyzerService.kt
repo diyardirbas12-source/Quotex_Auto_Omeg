@@ -550,16 +550,22 @@ class ScreenAnalyzerService : Service() {
                         historyReady &&
                         visualReady
                 val lastThreeClosedCandles = visionResult.closedCandles.takeLast(3)
-                val priceActionEvaluation = if (hasDirection) {
+                val isStandalone100Engine =
+                    IndependentStrategyCatalogue.byName(liveCandidate.strategyName) != null
+                // The 100-engine rules already include their own setup + forming-candle
+                // confirmation. Do not silently add a second Price Action strategy gate.
+                val priceActionEvaluation = if (hasDirection && !isStandalone100Engine) {
                     priceActionGate.evaluate(liveCandidate, lastThreeClosedCandles)
                 } else null
                 val scoreReady =
                     liveCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE
+                val strategyConfirmationReady =
+                    isStandalone100Engine || priceActionEvaluation?.confirmed == true
                 val candidateQualified =
                     frameReady &&
                         hasDirection &&
                         scoreReady &&
-                        priceActionEvaluation?.confirmed == true
+                        strategyConfirmationReady
 
                 if (inSignalWindow && !minuteLatch.isLockedFor(nextIntervalId)) {
                     lastQualificationReason = when {
@@ -579,14 +585,18 @@ class ScreenAnalyzerService : Service() {
                         !scoreReady ->
                             "قوة المرشح أقل من الحد الثابت " +
                                 IndependentMarketStrategyRouter.MIN_FINAL_SCORE + "/100."
-                        priceActionEvaluation == null ->
-                            "لا تتوفر آخر ثلاث شموع M1 مغلقة لتأكيد الضغط الاتجاهي."
-                        else -> priceActionEvaluation.reason
+                        !isStandalone100Engine && priceActionEvaluation == null ->
+                            "لا تتوفر آخر ثلاث شموع M1 مغلقة لتأكيد الضغط الاتجاهي للمحرك الاحتياطي."
+                        isStandalone100Engine ->
+                            "استراتيجية مستقلة: اجتازت قاعدة الإعداد ومرشح الشمعة الخاص بها؛ لا تُستخدم أصوات استراتيجية أخرى."
+                        else -> priceActionEvaluation?.reason ?: "لم يكتمل تأكيد Price Action للمحرك الاحتياطي."
                     }
 
                     if (signalTimingGate.isFinalizationTime(now)) {
-                        val finalCandidate = priceActionEvaluation?.decision?.takeIf {
-                            candidateQualified && frameReady
+                        val finalCandidate = when {
+                            !candidateQualified || !frameReady -> null
+                            isStandalone100Engine -> liveCandidate
+                            else -> priceActionEvaluation?.decision
                         }
                         if (finalCandidate != null &&
                             finalCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE) {
