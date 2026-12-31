@@ -150,7 +150,8 @@ object MacdHistogramIndependentStrategy {
     fun evaluate(
         closed: List<VisualCandle>,
         trigger: VisualCandle?,
-        base: IndicatorDecision
+        base: IndicatorDecision,
+        minimumScore: Int = 75
     ): IndicatorDecision {
         val count = closed.size
         if (count < MIN_BARS) return wait(base, count, "يلزم $MIN_BARS شمعة M1 مغلقة لتهيئة MACD Histogram.")
@@ -238,6 +239,14 @@ object MacdHistogramIndependentStrategy {
         val progressQuality = (progressAtr / 0.30).coerceIn(0.0, 1.0)
         val score = (75.0 + 7.0 * slopeQuality + 6.0 * bodyQuality +
             6.0 * closeQuality + 4.0 * progressQuality).roundToInt().coerceIn(75, 96)
+        val localMinimum = minimumScore.coerceIn(60, 96)
+        if (score < localMinimum) {
+            return wait(
+                base, count,
+                "MACD Histogram: الجودة الفنية $score/100 أقل من الحد الشخصي المتكيف $localMinimum/100.",
+                line, signal, h0
+            )
+        }
 
         return base.copy(
             signal = direction,
@@ -388,7 +397,8 @@ object SupertrendIndependentStrategy {
     fun evaluate(
         closed: List<VisualCandle>,
         trigger: VisualCandle?,
-        base: IndicatorDecision
+        base: IndicatorDecision,
+        minimumScore: Int = 75
     ): IndicatorDecision {
         val count = closed.size
         if (count < MIN_BARS) return wait(base, count, "يلزم $MIN_BARS شمعة M1 مغلقة لحساب Supertrend.")
@@ -473,6 +483,11 @@ object SupertrendIndependentStrategy {
         val score = (75.0 + 5.0 * bodyQuality + 5.0 * closeQuality +
             6.0 * retestQuality + 5.0 * progressQuality + 4.0 * extensionQuality)
             .roundToInt().coerceIn(75, 96)
+        val localMinimum = minimumScore.coerceIn(60, 96)
+        if (score < localMinimum) {
+            return wait(base, count,
+                "Supertrend: الجودة الفنية $score/100 أقل من الحد الشخصي المتكيف $localMinimum/100.", now)
+        }
         val direction = if (sign > 0) "UP" else "DOWN"
         return base.copy(
             signal = direction,
