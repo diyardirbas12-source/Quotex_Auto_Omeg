@@ -275,6 +275,25 @@ class MainActivity : ComponentActivity() {
                                 Text("المحرك الذي حلل آخر إطار: " + snapshot.strategyName, color = Color.White, fontSize = 12.sp)
                                 Text("اتجاه التحليل: " + snapshot.directionBias, color = Color.White, fontSize = 12.sp)
                                 Text("حالة السوق: " + snapshot.marketRegime, color = Color.White, fontSize = 12.sp)
+                                val forecastText = when (snapshot.forecastDirection) {
+                                    "UP" -> "CALL ↑"
+                                    "DOWN" -> "PUT ↓"
+                                    else -> "غير متاح"
+                                }
+                                Text(
+                                    "توقع الشمعة القادمة: " + forecastText +
+                                        " • قوة اتجاه " + snapshot.forecastStrength + "/100 • " +
+                                        (if (snapshot.forecastLocked) "مثبّت" else "مبدئي") +
+                                        " • " + snapshot.forecastGrade,
+                                    color = if (snapshot.forecastDirection == "UP") Color(0xFF41DC91)
+                                    else if (snapshot.forecastDirection == "DOWN") Color(0xFFFF646E)
+                                    else Color(0xFFFFC56B),
+                                    fontSize = 13.sp
+                                )
+                                Text("سجل التوقعات على هذا الزوج: " + snapshot.forecastPerformance,
+                                    color = Color(0xFFB8C6D8), fontSize = 11.sp)
+                                Text("التوقع لكل شمعة منفصل عن قرار الدخول؛ WAIT يعني عدم وجود صفقة مؤهلة.",
+                                    color = Color(0xFFFFC56B), fontSize = 10.sp)
                                 if (selectedEngine == "MACD_HISTOGRAM") {
                                     Text("MACD line: " + snapshot.macdLine, color = Color.LightGray, fontSize = 11.sp)
                                     Text("Signal line: " + snapshot.macdSignal, color = Color.LightGray, fontSize = 11.sp)
