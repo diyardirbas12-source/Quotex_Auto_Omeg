@@ -35,7 +35,7 @@ class AtlasStrategyCatalogueTest {
             assertEquals(engine.name, decision.strategyName)
             assertTrue(decision.signal == "SCAN" || decision.signal == "UP" || decision.signal == "DOWN")
             assertTrue(decision.reason.isNotBlank())
-            assertFalse(decision.strategyConsensus.contains("استراتيجية أخرى"))
+            assertTrue(decision.strategyConsensus.contains(engine.name))
         }
     }
 
