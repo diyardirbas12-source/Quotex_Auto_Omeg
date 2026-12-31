@@ -156,16 +156,15 @@ object AtlasStrategyRouter {
             return waitDecision("الشمعة الجارية غير صالحة أو غير متزامنة مع آخر شمعة مغلقة.", closed.size, selectedId)
         }
 
+        var autoSelection: AtlasAutoSelectionResult? = null
         val choice = if (selectedId == AtlasStrategyCatalogue.AUTO_ID) {
-            val state = IndependentMarketRegimeClassifier.classify(closed, forming = null)
-            val chosenName = state.strategyName ?: return waitDecision(
-                "AUTO: حالة السوق ${state.regime.label}؛ لم يظهر إعداد مستقل مكتمل ضمن هذه الحالة. يستمر الفحص دون فرض إشارة.",
-                closed.size, selectedId,
-                "تصنيف السوق لا يصدر إشارة؛ إنه يختار محركاً واحداً فقط عند وجود إعداد."
-            )
-            AtlasStrategyCatalogue.byName(chosenName) ?: return waitDecision(
-                "AUTO اختار $chosenName لكن لا يوجد محرك مطابق في الكتالوج؛ أُوقف الدخول بدلاً من استبداله بمحرك آخر.",
-                closed.size, selectedId
+            val activePair = PaperSignalJournal.activePair(context)
+            autoSelection = AtlasAutoStrategySelector.select(context, activePair, closed)
+            autoSelection?.option ?: return waitDecision(
+                autoSelection?.explanation ?: "AUTO لم يجد محركاً صالحاً.",
+                closed.size,
+                selectedId,
+                autoSelection?.marketRegime ?: "لم يظهر إعداد مؤهل؛ لم يصدر AUTO إشارة."
             )
         } else {
             AtlasStrategyCatalogue.find(selectedId)
@@ -208,7 +207,9 @@ object AtlasStrategyRouter {
         }
         return decision.copy(
             strategyName = choice.name,
-            strategyConsensus = modeText + "لم تدخل نتائج أي استراتيجية أخرى في الحساب."
+            strategyConsensus = modeText +
+                (autoSelection?.explanation?.plus("؛ ") ?: "") +
+                "لم تدخل نتائج أي استراتيجية أخرى في الحساب."
         )
     }
 
