@@ -23,7 +23,7 @@ class SignalFrameQualityGateTest {
 
     @Test
     fun rejectsMissingFormingCandleOrInsufficientHistory() {
-        val noForming = diagnostics().copy(acceptedCandles = 50)
+        val noForming = diagnostics().copy(acceptedCandles = 40)
         assertFalse(SignalFrameQualityGate.evaluate(noForming, 40, 40).accepted)
         assertFalse(SignalFrameQualityGate.evaluate(diagnostics(), 39, 40).accepted)
     }
