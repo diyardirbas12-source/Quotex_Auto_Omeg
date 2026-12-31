@@ -3,7 +3,7 @@ package com.quotexauto.omega
 import android.content.Context
 
 /**
- * Local strategy enablement. All 100 engines start enabled; disabling one engine
+ * Local strategy enablement. All 105 engines start enabled; disabling one engine
  * never changes the definitions or parameters of the other engines.
  */
 object StrategyEnablementStore {
