@@ -101,9 +101,9 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-LENS 23.3.15  |  53 INDEPENDENT M1 ENGINES", color = accent, fontSize = 23.sp)
+                        Text("Q-ENGINE PRO 24.0.0  |  4 CORE ENGINES", color = accent, fontSize = 23.sp)
                         Text("M1 ENTRY • PRICE ACTION • PRE-CLOSE", color = Color.LightGray, fontSize = 10.sp)
-                        Text("53 محركاً مستقلاً: يصنّف السوق ثم يثبت محركاً واحداً فقط. تأكيد الدخول سعري من الشمعة الجارية: جسم ≥15% وإغلاق أعلى 55% لـUP أو أدنى 45% لـDOWN؛ لا يوجد تصويت بين المحركات.", color = Color.LightGray, fontSize = 10.sp)
+                        Text("منسق ذكي يصنّف السوق أولاً ثم يختار محركاً مستقلاً واحداً: Bollinger أو Moving Average أو Alligator أو Price Action. لا يجمع تصويت المحركات ولا يفرض اتجاهاً عند غياب الإعداد.", color = Color.LightGray, fontSize = 10.sp)
                         Text("يتبع الأصل المفتوح حالياً على مخطط Quotex؛ غيّر الأصل من المنصة لتطبيق الاستراتيجية نفسها عليه.", color = Color.LightGray, fontSize = 10.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("INDEPENDENT M1 STRATEGY ROUTER", color = accent, fontSize = 11.sp)
+                                Text("INTELLIGENT STRATEGY COORDINATOR", color = accent, fontSize = 11.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Text(snapshot.signal, color = signalColor, fontSize = 34.sp)
                                     Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 26.sp)
@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
                                     fontSize = 12.sp
                                 )
                                 Text("حالة السوق: " + snapshot.marketRegime + " | عرض BB/ATR: " + snapshot.volatilityRatio, color = Color.White, fontSize = 12.sp)
-                                Text("التوجيه التلقائي: اتجاه ناضج → Alligator أو محرك اتجاه مستقل؛ اتجاه عادي → محرك Trend واحد؛ نطاق → محرك Range واحد؛ اختراق أو انعكاس أو زخم → محرك الفئة المناسبة وحده. السوق الانتقالي أو شديد التذبذب لا يحصل على إشارة مفروضة.", color = Color.White, fontSize = 11.sp)
+                                Text("التوجيه: اتجاه صاعد/هابط قوي أو ضعيف → Alligator عند اكتمال إعداده وإلا Moving Average؛ سوق عرضي أو منخفض التذبذب → Bollinger؛ اختراق أو انعكاس → Price Action؛ انتقال أو تذبذب شديد → WAIT.", color = Color.White, fontSize = 11.sp)
                                 Text("محرك القرار: " + snapshot.strategyConsensus, color = Color.LightGray, fontSize = 10.sp)
                                 Text(snapshot.reason, color = Color.White, fontSize = 12.sp)
                                 Text(snapshot.status, color = Color(0xFFB8C6D8), fontSize = 11.sp)
@@ -150,14 +150,12 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("50 NEW STANDALONE STRATEGIES — 10 PER MARKET FAMILY", color = accent, fontSize = 11.sp)
-                                Text("المحركات الأساسية المحتفظ بها: Alligator Trend Continuation • EMA20/40 Pullback • Bollinger Bands Range Reversal.", color = Color.White, fontSize = 11.sp)
-                                Text("1) TREND ×10: Donchian • Supertrend • Ichimoku • ADX/DMI • MACD Zero-Line • Parabolic SAR • HMA • KAMA • Linear Regression • Keltner Pullback.", color = Color.LightGray, fontSize = 10.sp)
-                                Text("2) RANGE ×10: RSI(2) • Stochastic • Williams %R • CCI • Z-Score • ATR Envelope • Pivot Rejection • Donchian Midline • Bollinger %B • Wick Rejection.", color = Color.LightGray, fontSize = 10.sp)
-                                Text("3) BREAKOUT ×10: NR7 • Bollinger Squeeze • Keltner Squeeze • Inside Bar • Triangle • Compression • Donchian 20 • ATR Expansion • Swing Break • Retest.", color = Color.LightGray, fontSize = 10.sp)
-                                Text("4) REVERSAL ×10: RSI Divergence • MACD Divergence • Stochastic Divergence • CCI Divergence • Failed Breakout • Liquidity Sweep • Engulfing • Morning/Evening Star • Tweezer • Pin Bar.", color = Color.LightGray, fontSize = 10.sp)
-                                Text("5) MOMENTUM ×10: ROC • MACD Histogram • Three-Candle Sequence • Heikin-Ashi Flip • Marubozu • Soldiers/Crows • Momentum Pullback • RSI Break • Fractal • Body Expansion.", color = Color.LightGray, fontSize = 10.sp)
-                                Text("التوجيه لا يدمج النتائج: محرك واحد لكل تحليل، مع تأكيد قراءتين من المحرك نفسه. عند غياب إعداد مؤهل أو فقدان مزامنة الساعة لا يصدر دخولاً.", color = Color(0xFFFFC56B), fontSize = 10.sp)
+                                Text("FOUR INDEPENDENT CORE ENGINES", color = accent, fontSize = 11.sp)
+                                Text("1) BOLLINGER BANDS — ارتداد حدود النطاق في السوق العرضي، مع استبعاد الاتجاه القوي.", color = Color.White, fontSize = 11.sp)
+                                Text("2) MOVING AVERAGE — اتجاه EMA20/EMA40، الميل، التصحيح، واستئناف الحركة.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("3) ALLIGATOR — اتجاه ناضج واستمرار الحركة؛ لا يُختار إلا عند وجود إعداد صالح على الشموع المغلقة.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("4) PRICE ACTION — اختراقات، اختراقات كاذبة، ورفض سعري عند الحدود.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("يستخدم المنسق تصنيف السوق وثبات القراءة قبل تثبيت المحرك. درجة الجودة 0–100 ليست احتمال ربح. يمكن أن يبقى الناتج WAIT عندما تكون البيانات غير صالحة أو لا يكتمل إعداد المحرك.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                             }
                         }
 
