@@ -97,7 +97,7 @@ class ScreenAnalyzerService : Service() {
     private val minuteClock = MonotonicMinuteClock()
     private val quotexClock = QuotexClockSynchronizer()
     private val chartMinuteAlignmentGuard = ChartMinuteAlignmentGuard()
-    private val minuteStrategySelectionLatch = MinuteStrategySelectionLatch(requiredStableReads = 3)
+    private val minuteStrategySelectionLatch = MinuteStrategySelectionLatch(requiredStableReads = 2)
     private var activeIntervalId = Long.MIN_VALUE
     private val minuteLatch = MinuteSignalLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
@@ -465,7 +465,7 @@ class ScreenAnalyzerService : Service() {
                         selectedState = selectedMarketState,
                         selectionLocked = false
                     ).copy(
-                        reason = "جارٍ تثبيت محرك واحد لهذه الدقيقة؛ لن يتبدل المحرك أثناء الدقيقة بعد اكتمال ثلاث قراءات متتالية."
+                        reason = "جارٍ تثبيت محرك واحد لهذه الدقيقة؛ لن يتبدل المحرك أثناء الدقيقة بعد اكتمال قراءتين متتاليتين."
                     )
                     visionResult.diagnostics.visualFreezeFrames >= 7 -> IndependentMarketStrategyRouter.waitDecision(
                         "الرسم متجمّد؛ تم إيقاف تحليل الاستراتيجية المختارة حتى تعود بيانات الشموع للتحديث.",
