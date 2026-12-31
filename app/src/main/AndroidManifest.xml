@@ -8,7 +8,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Q-ATLAS PRO · 105 Independent Engines"
+        android:label="Q-ENGINE PRO MAX"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
 
