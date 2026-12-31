@@ -65,17 +65,22 @@ internal class MinuteStrategySelectionLatch(
             stableReads = 0
             lockedSelection = null
         }
-        lockedSelection?.let { return it }
-
+        // An invalid or incomplete read must never inherit the previous
+        // interval's committed regime/engine. In particular, do this before
+        // returning lockedSelection so a later bad frame cannot keep a stale
+        // selection alive for the remainder of the same minute.
         if (state.regime == IndependentMarketRegime.INSUFFICIENT_DATA) {
-            return committedState?.let {
-                Selection(intervalId, it, requiredStableReads, locked = true).also { locked ->
-                    lockedSelection = locked
-                }
-            } ?: candidateState?.let {
-                Selection(intervalId, it, stableReads, locked = false)
-            }
+            candidateKey = null
+            candidateState = null
+            stableReads = 0
+            lockedSelection = null
+            pendingKey = null
+            pendingIntervalCount = 0
+            lastPendingIntervalId = Long.MIN_VALUE
+            return Selection(intervalId, state, stableReads = 0, locked = false)
         }
+
+        lockedSelection?.let { return it }
 
         val key = SelectionKey(state.regime, state.strategyName)
         val currentCommittedKey = committedKey
