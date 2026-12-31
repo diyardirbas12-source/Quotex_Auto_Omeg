@@ -47,6 +47,7 @@ object AtlasAutoStrategySelector {
         context: Context,
         pair: String,
         closedCandles: List<VisualCandle>,
+        formingCandle: VisualCandle?,
         minuteIntervalId: Long? = null
     ): AtlasAutoSelectionResult {
         // The first valid selection is held for the complete source M1 interval.
@@ -73,11 +74,12 @@ object AtlasAutoStrategySelector {
             append('|').append(closedCandles.hashCode())
             append('|').append(lastClosed.trackId)
             append('|').append(lastClosed.x)
+            append('|').append(formingFingerprint(formingCandle))
             append('|').append(enabledIds.sorted().joinToString(","))
         }
         if (key == cachedKey) cachedResult?.let { return retainForMinute(it) }
 
-        val state = AutoAdaptiveTenMarketClassifier.classify(closedCandles)
+        val state = AutoAdaptiveTenMarketClassifier.classify(closedCandles, formingCandle)
         val regime = state.regime
         val candidateIds = AutoAdaptiveTenStrategyRegistry.candidateIdsFor(regime)
         if (candidateIds.isEmpty()) {
@@ -95,8 +97,8 @@ object AtlasAutoStrategySelector {
             "ترتيب إعدادات AUTO ADAPTIVE 10 من الشموع المغلقة؛ كل محرك مستقل.",
             closedCandles.size
         )
-        val livePrefix = closedCandles.dropLast(1)
         val candidates = ArrayList<Candidate>(candidateIds.size)
+        val attemptDiagnostics = ArrayList<String>(candidateIds.size)
 
         fun baseMinimum(optionId: String): Int = when (optionId) {
             "ALLIGATOR" -> M1AlligatorStrategy.MIN_SCORE
@@ -111,66 +113,89 @@ object AtlasAutoStrategySelector {
         }
 
         fun add(optionId: String, decision: IndicatorDecision, minimumScore: Int) {
-            if (decision.signal != "UP" && decision.signal != "DOWN") return
             val option = AtlasStrategyCatalogue.find(optionId) ?: return
-            if (decision.strengthScore < minimumScore) return
-            candidates.add(Candidate(option, decision))
+            if ((decision.signal == "UP" || decision.signal == "DOWN") &&
+                decision.strengthScore >= minimumScore
+            ) {
+                candidates.add(Candidate(option, decision))
+            } else {
+                val reason = decision.reason.replace('\n', ' ').take(104)
+                attemptDiagnostics.add(
+                    AutoAdaptiveTenStrategyRegistry.displayName(optionId) +
+                        ": " + reason + " [" + decision.strengthScore + "/100]"
+                )
+            }
         }
 
         candidateIds.forEach { optionId ->
-            if (optionId !in enabledIds) return@forEach
+            if (optionId !in enabledIds) {
+                attemptDiagnostics.add(
+                    AutoAdaptiveTenStrategyRegistry.displayName(optionId) + ": معطّلة يدويًا."
+                )
+                return@forEach
+            }
 
             val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
                 context, optionId, pair, regime.name, baseMinimum(optionId)
             )
 
+            // Each shortlisted engine receives the live forming candle. WAIT remains
+            // retryable; only the first valid engine is latched for the rest of M1.
             val decision: IndicatorDecision? = when (optionId) {
                 "ALLIGATOR" -> M1AlligatorStrategy.evaluate(
                     visibleClosedCandles = closedCandles,
                     diagnosticBase = setupBase,
-                    formingCandle = null,
+                    formingCandle = formingCandle,
                     minimumScore = minimum
                 )
 
-                "SUPERTREND" -> if (livePrefix.size >= 50) {
-                    SupertrendIndependentStrategy.evaluate(
-                        livePrefix, lastClosed, setupBase, minimum
-                    )
-                } else null
+                "SUPERTREND" -> SupertrendIndependentStrategy.evaluate(
+                    closedCandles, formingCandle, setupBase, minimum
+                )
 
-                "MACD_HISTOGRAM" -> if (livePrefix.size >= 50) {
-                    MacdHistogramIndependentStrategy.evaluate(
-                        livePrefix, lastClosed, setupBase, minimum
-                    )
-                } else null
+                "MACD_HISTOGRAM" -> MacdHistogramIndependentStrategy.evaluate(
+                    closedCandles, formingCandle, setupBase, minimum
+                )
 
-                "BOLLINGER" -> if (livePrefix.size >= 35) {
+                "BOLLINGER" -> {
                     val tuning = BollingerMaAdaptiveLearner.tuning(
                         context, BollingerBandsOnlyStrategy.SETUP_KEY, pair
                     )
                     BollingerBandsOnlyStrategy.evaluate(
-                        livePrefix, lastClosed, tuning.copy(minimumScore = minimum), setupBase
+                        closedCandles, formingCandle,
+                        tuning.copy(minimumScore = minimum), setupBase
                     )
-                } else null
+                }
 
-                "MOVING_AVERAGE" -> if (livePrefix.size >= 35) {
+                "MOVING_AVERAGE" -> {
                     val tuning = BollingerMaAdaptiveLearner.tuning(
                         context, MovingAverageOnlyStrategy.SETUP_KEY, pair
                     )
                     MovingAverageOnlyStrategy.evaluate(
-                        livePrefix, lastClosed, tuning.copy(minimumScore = minimum), setupBase
+                        closedCandles, formingCandle,
+                        tuning.copy(minimumScore = minimum), setupBase
                     )
-                } else null
+                }
 
                 else -> {
                     val engine = IndependentStrategyCatalogue.byId(optionId)
-                    if (engine != null && closedCandles.size >= engine.requiredCandles) {
-                        engine.evaluateClosedSetup(closedCandles, setupBase)
+                    if (engine != null) {
+                        engine.evaluate(
+                            closedCandles, formingCandle, setupBase,
+                            minimumScore = minimum
+                        )
                     } else null
                 }
             }
 
-            if (decision != null) add(optionId, decision, minimum)
+            if (decision != null) {
+                add(optionId, decision, minimum)
+            } else {
+                attemptDiagnostics.add(
+                    AutoAdaptiveTenStrategyRegistry.displayName(optionId) +
+                        ": بيانات غير كافية لتقييم هذا المحرك."
+                )
+            }
         }
 
         if (candidates.isEmpty()) {
@@ -178,7 +203,10 @@ object AtlasAutoStrategySelector {
                 null, regime.label, 0, 0,
                 "AUTO ADAPTIVE 10: حالة السوق " + regime.label +
                     "؛ فُحصت " + candidateIds.size +
-                    " محركات مستقلة مناسبة، لكن لم ينتج أي منها إعدادًا مغلقًا صالحًا بدرجة كافية. لا توجد إشارة دخول."
+                    " محركات مستقلة على الشموع المغلقة والشمعة الجارية، ولم يجتز أي إعداد شروطه. " +
+                    state.liveDiagnostic + " تفاصيل الفحص: " +
+                    attemptDiagnostics.take(3).joinToString(" | ") +
+                    ". نتيجة WAIT ليست إشارة بيع أو شراء؛ ستُعاد المحاولة عند تغير OHLC."
             )
             cachedKey = key
             cachedResult = result
@@ -218,7 +246,7 @@ object AtlasAutoStrategySelector {
                     "؛ جودة الإعداد=" + ranked.setupScore +
                     "/100؛ درجة الترتيب=" + String.format(Locale.US, "%.1f", ranked.combinedScore) +
                     "/100؛ عينات هذا الزوج/النظام=" + ranked.samples +
-                    ". " + ranked.explanation +
+                    ". " + ranked.explanation + " " + state.liveDiagnostic +
                     " لا تدخل نتائج أي استراتيجية أخرى في اتجاه الإشارة."
             )
         }
@@ -226,6 +254,17 @@ object AtlasAutoStrategySelector {
         cachedResult = result
         return retainForMinute(result)
     }
+    private fun formingFingerprint(candle: VisualCandle?): String {
+        if (candle == null) return "NO_FORMING"
+        return listOf(
+            candle.x.toString(),
+            candle.open.toBits().toString(),
+            candle.high.toBits().toString(),
+            candle.low.toBits().toString(),
+            candle.close.toBits().toString()
+        ).joinToString(":")
+    }
+
     @Synchronized
     fun reset() {
         cachedKey = ""
