@@ -160,9 +160,9 @@ object MarketRegimeEngine {
                 IntelligentMarketRegime.STRONG_UPTREND
             direction == "DOWN" && efficiency >= 0.52 && displacementAtr >= 0.90 ->
                 IntelligentMarketRegime.STRONG_DOWNTREND
-            direction != null && efficiency >= 0.28 && displacementAtr >= 0.42 ->
+            direction != null && efficiency >= 0.40 && displacementAtr >= 0.65 ->
                 IntelligentMarketRegime.WEAK_TREND
-            efficiency <= 0.23 && volatilityRatio > 0.62 ->
+            efficiency <= 0.42 && displacementAtr <= 0.85 && volatilityRatio > 0.62 ->
                 IntelligentMarketRegime.SIDEWAYS
             volatilityRatio <= 0.62 -> IntelligentMarketRegime.LOW_VOLATILITY
             else -> IntelligentMarketRegime.TRANSITION
@@ -551,7 +551,7 @@ class IntelligentStrategyCoordinator(
             reason = evaluated.reason +
                 " | Q=${score.finalScore}/100 (rule=${score.ruleScore}, trend=${score.trendAlignment}, " +
                 "momentum=${score.momentum}, sequence=${score.candleSequence}, vision=${score.visionQuality}, " +
-                "stability=${score.stability}, conflictRisk=${score.conflictRisk})."
+                "stability=${score.stability}, conflictRisk=${score.conflictRisk}, M4=${reading.m4Direction ?: "neutral"})."
         )
         if (score.finalScore < SignalScoringEngine.MIN_SIGNAL_SCORE) {
             val diagnostic = WaitDiagnostic(
