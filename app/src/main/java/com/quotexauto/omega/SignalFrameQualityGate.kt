@@ -12,10 +12,10 @@ data class SignalFrameQualityAssessment(
 )
 
 object SignalFrameQualityGate {
-    const val MIN_DETECTION_QUALITY = 0.66
-    const val MIN_GEOMETRY_QUALITY = 0.64
-    const val MIN_TRACKING_CONTINUITY = 0.55
-    const val MAX_REJECTED_RATIO = 0.35
+    const val MIN_DETECTION_QUALITY = 0.60
+    const val MIN_GEOMETRY_QUALITY = 0.58
+    const val MIN_TRACKING_CONTINUITY = 0.45
+    const val MAX_REJECTED_RATIO = 0.50
     const val MAX_FREEZE_FRAMES = 6
 
     fun evaluate(
