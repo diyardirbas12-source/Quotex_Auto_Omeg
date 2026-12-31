@@ -413,24 +413,30 @@ object SupertrendIndependentStrategy {
         // Each historical bar is compared with its own contemporaneous trail.
         // A distant persistent trend is not mistaken for a fresh continuation.
         val start = (closed.lastIndex - 8).coerceAtLeast(0)
-        val retest = (start until closed.lastIndex).any { i ->
+        val retestIndex = (start until closed.lastIndex).lastOrNull { i ->
             val point = series[i]
             val candle = closed[i]
             if (now.bullish) {
                 point.bullish &&
-                    candle.low <= point.line + point.atr * 0.12 &&
+                    candle.low <= point.line &&
                     candle.low >= point.line - point.atr * 0.55 &&
                     candle.close > point.line &&
                     candle.close > candle.open
             } else {
                 !point.bullish &&
-                    candle.high >= point.line - point.atr * 0.12 &&
+                    candle.high >= point.line &&
                     candle.high <= point.line + point.atr * 0.55 &&
                     candle.close < point.line &&
                     candle.close < candle.open
             }
         }
-        if (!retest) return wait(base, count, "اتجاه Supertrend قائم، لكن لا توجد إعادة اختبار حديثة لخطه التاريخي.", now)
+        if (retestIndex == null) {
+            return wait(base, count, "اتجاه Supertrend قائم، لكن لا توجد ملامسة فعلية حديثة لخطه التاريخي ثم إغلاق مستعيد.", now)
+        }
+        val retestPoint = series[retestIndex]
+        val retestCandle = closed[retestIndex]
+        val retestDistanceAtr = abs(retestCandle.close - retestPoint.line) /
+            retestPoint.atr.coerceAtLeast(1e-8)
 
         val closedResume = if (sign > 0) last.close > now.line && last.close >= last.open
             else last.close < now.line && last.close <= last.open
@@ -441,8 +447,10 @@ object SupertrendIndependentStrategy {
         val directionalClose = if (sign > 0) closePos else 1.0 - closePos
         val triggerRangeAtr = (forming.high - forming.low) / atr
         val progressAtr = sign * (forming.close - last.close) / atr
-        val distanceAtr = sign * (forming.close - now.line) / atr
-        val extensionAtr = distanceAtr
+        val ema20 = ema(closed.map { it.close }, 20).last()
+        // Measure lateness from the adaptive market mean, not from the
+        // Supertrend band itself (whose nominal ATR multiplier is 2.8).
+        val extensionAtr = sign * (forming.close - ema20) / atr
         val confirming = if (sign > 0) {
             forming.close > forming.open && forming.close > last.close
         } else {
@@ -454,12 +462,12 @@ object SupertrendIndependentStrategy {
             return wait(base, count, "Supertrend: شمعة التفعيل لا تؤكد الاستئناف بعد إعادة الاختبار.", now)
         }
         if (extensionAtr > MAX_EXTENSION_ATR) {
-            return wait(base, count, "Supertrend حجب الدخول المتأخر بسبب ابتعاد السعر عن خطه أكثر من الحد.", now)
+            return wait(base, count, "Supertrend حجب الدخول المتأخر بسبب ابتعاد السعر عن EMA20 أكثر من الحد.", now)
         }
 
         val bodyQuality = ((body - 0.14) / 0.45).coerceIn(0.0, 1.0)
         val closeQuality = ((directionalClose - 0.58) / 0.34).coerceIn(0.0, 1.0)
-        val retestQuality = (1.0 - abs(last.close - now.line) / (atr * 1.8)).coerceIn(0.0, 1.0)
+        val retestQuality = (1.0 - retestDistanceAtr / 0.75).coerceIn(0.0, 1.0)
         val progressQuality = (progressAtr / 0.30).coerceIn(0.0, 1.0)
         val extensionQuality = (1.0 - extensionAtr / MAX_EXTENSION_ATR).coerceIn(0.0, 1.0)
         val score = (75.0 + 5.0 * bodyQuality + 5.0 * closeQuality +
@@ -474,7 +482,7 @@ object SupertrendIndependentStrategy {
             macdLine = null,
             macdSignal = null,
             macdHistogram = null,
-            reason = "إشارة $direction من Supertrend(10, 2.8) المستقل: الاتجاه ثابت، وإعادة اختبار تاريخية مؤكدة، ثم استئناف وإغلاق الشمعة الجارية في الاتجاه. الامتداد عن الخط=${fmt(extensionAtr)} ATR؛ التقدم=${fmt(progressAtr)} ATR. الجودة الفنية $score/100 وليست احتمال نجاح.",
+            reason = "إشارة $direction من Supertrend(10, 2.8) المستقل: الاتجاه ثابت، وإعادة اختبار تاريخية مؤكدة، ثم استئناف وإغلاق الشمعة الجارية في الاتجاه. الامتداد عن EMA20=${fmt(extensionAtr)} ATR؛ التقدم=${fmt(progressAtr)} ATR. الجودة الفنية $score/100 وليست احتمال نجاح.",
             closedCandles = count,
             directionBias = if (sign > 0) "صعود UP — Supertrend" else "هبوط DOWN — Supertrend",
             strengthScore = score,
