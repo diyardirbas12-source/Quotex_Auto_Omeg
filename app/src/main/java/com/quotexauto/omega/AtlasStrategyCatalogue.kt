@@ -173,7 +173,12 @@ object AtlasStrategyRouter {
 
         val base = diagnosticBase.copy(closedCandles = closed.size)
         val activePair = PaperSignalJournal.activePair(context)
-        val calibrationRegime = autoSelection?.marketRegime ?: choice.category
+        val manualMarketRegime = if (autoSelection == null) {
+            IndependentMarketRegimeClassifier.classify(
+                closed, forming = null, selectCandidate = false
+            ).regime.label
+        } else null
+        val calibrationRegime = autoSelection?.marketRegime ?: manualMarketRegime ?: choice.category
         val decision = when (choice.id) {
             "ALLIGATOR" -> M1AlligatorStrategy.evaluate(
                 visibleClosedCandles = closed, diagnosticBase = base,
@@ -196,16 +201,26 @@ object AtlasStrategyRouter {
                 )
             )
             "BOLLINGER" -> {
-                val tuning = BollingerMaAdaptiveLearner.tuning(
+                val pairTuning = BollingerMaAdaptiveLearner.tuning(
                     context, BollingerBandsOnlyStrategy.SETUP_KEY, activePair
                 )
-                BollingerBandsOnlyStrategy.evaluate(closed, trigger, tuning, base)
+                val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
+                    context, "BOLLINGER", activePair, calibrationRegime, pairTuning.minimumScore
+                )
+                BollingerBandsOnlyStrategy.evaluate(
+                    closed, trigger, pairTuning.copy(minimumScore = minimum), base
+                )
             }
             "MOVING_AVERAGE" -> {
-                val tuning = BollingerMaAdaptiveLearner.tuning(
+                val pairTuning = BollingerMaAdaptiveLearner.tuning(
                     context, MovingAverageOnlyStrategy.SETUP_KEY, activePair
                 )
-                MovingAverageOnlyStrategy.evaluate(closed, trigger, tuning, base)
+                val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
+                    context, "MOVING_AVERAGE", activePair, calibrationRegime, pairTuning.minimumScore
+                )
+                MovingAverageOnlyStrategy.evaluate(
+                    closed, trigger, pairTuning.copy(minimumScore = minimum), base
+                )
             }
             else -> {
                 val engine = IndependentStrategyCatalogue.byId(choice.id)
@@ -226,6 +241,7 @@ object AtlasStrategyRouter {
         }
         return decision.copy(
             strategyName = choice.name,
+            marketRegime = calibrationRegime,
             strategyConsensus = modeText +
                 (autoSelection?.explanation?.plus("؛ ") ?: "") +
                 "لم تدخل نتائج أي استراتيجية أخرى في الحساب."
