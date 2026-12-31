@@ -10,13 +10,13 @@ import kotlin.math.sqrt
  *
  * Bayesian shrinkage weights pair/regime history by sample size during ranking.
  * The Wilson lower confidence bound is used separately to test whether an
- * 80% target is statistically supported; small samples are still ranked near
+ * 60% target is statistically supported; small samples are still ranked near
  * neutral rather than discarded or treated as conclusive evidence.
  */
 object StrategyPerformanceRanking {
     const val MIN_DECISIVE_SAMPLES = 25
-    const val TARGET_WIN_RATE_PERCENT = 80
-    private const val TARGET_WILSON_LOWER_BOUND = 0.80
+    const val TARGET_WIN_RATE_PERCENT = 60
+    private const val TARGET_WILSON_LOWER_BOUND = 0.60
     private const val PRIOR_WINS = 2.0
     private const val PRIOR_LOSSES = 2.0
     private const val HISTORY_MATURITY_SAMPLES = 30.0
@@ -133,7 +133,18 @@ object StrategyPerformanceRanking {
                 }
             )
         }
-        return ranks.maxWithOrNull(
+        // AUTO pauses a strategy only when enough pair/regime evidence puts
+        // its Wilson 95% upper bound below the payout-specific break-even rate.
+        // Manual selection is intentionally still available to gather fresh evidence.
+        val configuredPayout = if (context != null && usablePair) {
+            PaperSignalJournal.pairNetPayoutRatio(context, pair)
+        } else null
+        val eligibleRanks = ranks.filterNot { rank ->
+            configuredPayout != null && isStatisticallyUnprofitable(
+                rank.wins, rank.samples, configuredPayout
+            )
+        }
+        return eligibleRanks.maxWithOrNull(
             compareBy<Selection> { it.combinedScore }
                 .thenBy { it.setupScore }
                 .thenBy { it.samples }
@@ -193,7 +204,7 @@ object StrategyPerformanceRanking {
         val metric = marketRegime?.let {
             evidenceByRegime[canonicalMarketRegime(it)]?.get(strategyName)
         } ?: return "لا توجد نتائج ورقية لهذا المحرك في الزوج وحالة السوق الحاليين؛ اعتمد AUTO على جودة الإعداد الحالي وسجلّه التاريخي غير كافٍ بعد."
-        val targetNote = if (hasConservativeEightyPercentEvidence(metric.wins, metric.samples)) {
+        val targetNote = if (hasConservativeTargetEvidence(metric.wins, metric.samples)) {
             "الحد الأدنى المحافظ 95% يدعم بلوغ هدف " + TARGET_WIN_RATE_PERCENT + "% في هذه العينة الورقية."
         } else {
             "لم يثبت هدف " + TARGET_WIN_RATE_PERCENT + "% بعد وفق الحد الأدنى المحافظ 95%."
@@ -208,9 +219,35 @@ object StrategyPerformanceRanking {
         )
     }
 
-    internal fun hasConservativeEightyPercentEvidence(wins: Int, samples: Int): Boolean =
+    internal fun hasConservativeTargetEvidence(wins: Int, samples: Int): Boolean =
         samples >= MIN_DECISIVE_SAMPLES &&
             wilsonLowerBound(wins, samples) >= TARGET_WILSON_LOWER_BOUND
+
+    internal const val MIN_PAUSE_SAMPLES = 50
+
+    /** Pause AUTO use only when evidence is statistically below payout break-even. */
+    internal fun isStatisticallyUnprofitable(
+        wins: Int,
+        samples: Int,
+        netPayoutRatio: Double
+    ): Boolean {
+        if (samples < MIN_PAUSE_SAMPLES || wins !in 0..samples ||
+            !netPayoutRatio.isFinite() || netPayoutRatio < 0.0
+        ) return false
+        val breakEvenWinRate = 1.0 / (1.0 + netPayoutRatio)
+        return wilsonUpperBound(wins, samples) < breakEvenWinRate
+    }
+
+    internal fun wilsonUpperBound(wins: Int, samples: Int): Double {
+        if (samples <= 0 || wins !in 0..samples) return 1.0
+        val n = samples.toDouble()
+        val p = wins / n
+        val z2 = Z_95 * Z_95
+        val denominator = 1.0 + z2 / n
+        val center = p + z2 / (2.0 * n)
+        val margin = Z_95 * sqrt((p * (1.0 - p) / n) + z2 / (4.0 * n * n))
+        return ((center + margin) / denominator).coerceIn(0.0, 1.0)
+    }
 
     internal fun wilsonLowerBound(wins: Int, samples: Int): Double {
         if (samples <= 0 || wins !in 0..samples) return 0.0
