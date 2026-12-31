@@ -154,7 +154,7 @@ class LiveFloatingOverlay(
             }
         )
         scoreText?.text = "ENGINE STRENGTH " + state.score + "/100   ·   REQUIRED 62"
-        detailsText?.text = state.regime + "  ·  " + state.strategy +
+        detailsText?.text = state.regime + "  ·  " + state.engineName +
             "\nشموع: " + state.candleCount + "  ·  جودة الصورة: " + (state.quality * 100).toInt() + "%"
         timerText?.text = if (state.locked) {
             "LOCKED  ·  ينتهي خلال 00:" + state.remainingSeconds.coerceIn(0, 59).toString().padStart(2, '0')
