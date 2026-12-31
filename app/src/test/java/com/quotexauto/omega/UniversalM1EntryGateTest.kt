@@ -98,14 +98,17 @@ class UniversalM1EntryGateTest {
 
     @Test
     fun familyDetectionUsesCatalogueMetadataForAllFiveFamilies() {
-        fun family(id: String) = UniversalM1EntryGate.strategyFamily(
-            candidate("DOWN", IndependentStrategyCatalogue.byId(id)!!.name)
-        )
-        assertEquals(TrioGateFamily.TREND, family("T01"))
-        assertEquals(TrioGateFamily.RANGE, family("R01"))
-        assertEquals(TrioGateFamily.BREAKOUT, family("B01"))
-        assertEquals(TrioGateFamily.REVERSAL, family("V01"))
-        assertEquals(TrioGateFamily.MOMENTUM, family("M01"))
+        IndependentStrategyCatalogue.all().forEach { engine ->
+            val expected = when (engine.family) {
+                IndependentStrategyFamily.TREND -> TrioGateFamily.TREND
+                IndependentStrategyFamily.RANGE -> TrioGateFamily.RANGE
+                IndependentStrategyFamily.BREAKOUT -> TrioGateFamily.BREAKOUT
+                IndependentStrategyFamily.REVERSAL -> TrioGateFamily.REVERSAL
+                IndependentStrategyFamily.MOMENTUM -> TrioGateFamily.MOMENTUM
+            }
+            assertEquals("Wrong family for ${engine.id}: ${engine.name}", expected,
+                UniversalM1EntryGate.strategyFamily(candidate("DOWN", engine.name)))
+        }
 
         assertEquals(TrioGateFamily.TREND,
             UniversalM1EntryGate.strategyFamily(candidate("DOWN", "Alligator")))
