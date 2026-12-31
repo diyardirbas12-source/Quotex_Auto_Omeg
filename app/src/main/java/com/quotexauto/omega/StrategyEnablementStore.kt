@@ -17,18 +17,18 @@ object StrategyEnablementStore {
         val disabled = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getStringSet(KEY_DISABLED, emptySet())
             .orEmpty()
-        val known = IndependentStrategyCatalogue.all().map { it.id }.toSet()
+        val known = AtlasStrategyCatalogue.all().map { it.id }.toSet()
         return (known - disabled).also { activeEnabledIds = it }
     }
 
     fun enabledIds(context: Context): Set<String> = refresh(context)
 
     fun setEnabled(context: Context, id: String, enabled: Boolean) {
-        val known = IndependentStrategyCatalogue.byId(id) ?: return
+        val knownId = AtlasStrategyCatalogue.find(id)?.id ?: return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val disabled = prefs.getStringSet(KEY_DISABLED, emptySet())
             .orEmpty().toMutableSet()
-        if (enabled) disabled.remove(known.id) else disabled.add(known.id)
+        if (enabled) disabled.remove(knownId) else disabled.add(knownId)
         prefs.edit().putStringSet(KEY_DISABLED, disabled).apply()
         refresh(context)
     }
