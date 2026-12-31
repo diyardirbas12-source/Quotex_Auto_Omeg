@@ -499,22 +499,28 @@ private object IndependentStrategyMath {
                 }
 
             IndependentRule.SUPERTREND_CONTINUATION -> {
-                val current = supertrend(bars, 10, 3.0)
-                val previous = supertrend(bars.dropLast(1), 10, 3.0)
+                val trailStates = supertrendSeries(bars, 10, 3.0)
+                val current = trailStates.last()
+                val previous = trailStates[trailStates.lastIndex - 1]
                 val atrValue = currentAtr
                 val stableDirection = current.bullish == previous.bullish
                 // A persistent trend state is not a fresh entry by itself.
-                // Require a recent retest of the trailing line and a resumed
-                // close in the selected direction before accepting continuation.
-                val retestBars = bars.dropLast(1).takeLast(6)
-                val retest = retestBars.any { candle ->
+                // Require a recent candle to touch its own contemporaneous
+                // Supertrend trail and close back beyond it, then require the
+                // latest closed candle to resume the same direction.
+                val retestStart = (bars.lastIndex - 6).coerceAtLeast(0)
+                val retest = (retestStart until bars.lastIndex).any { index ->
+                    val candle = bars[index]
+                    val trail = trailStates[index]
                     if (current.bullish) {
-                        candle.low <= previous.line &&
-                            candle.close >= previous.line + atrValue * 0.10 &&
+                        trail.bullish &&
+                            candle.low <= trail.line &&
+                            candle.close >= trail.line + atrValue * 0.10 &&
                             candle.close > candle.open
                     } else {
-                        candle.high >= previous.line &&
-                            candle.close <= previous.line - atrValue * 0.10 &&
+                        !trail.bullish &&
+                            candle.high >= trail.line &&
+                            candle.close <= trail.line - atrValue * 0.10 &&
                             candle.close < candle.open
                     }
                 }
@@ -1940,7 +1946,13 @@ private object IndependentStrategyMath {
         bars: List<VisualCandle>,
         period: Int,
         multiplier: Double
-    ): SupertrendState {
+    ): SupertrendState = supertrendSeries(bars, period, multiplier).last()
+
+    private fun supertrendSeries(
+        bars: List<VisualCandle>,
+        period: Int,
+        multiplier: Double
+    ): List<SupertrendState> {
         val atrSeries = MutableList(bars.size) { 0.0 }
         for (index in bars.indices) {
             val start = (index - period + 1).coerceAtLeast(1)
@@ -1953,6 +1965,7 @@ private object IndependentStrategyMath {
         }
         val finalUpper = MutableList(bars.size) { 0.0 }
         val finalLower = MutableList(bars.size) { 0.0 }
+        val states = ArrayList<SupertrendState>(bars.size)
         var bullish = true
         for (index in bars.indices) {
             val midpoint = (bars[index].high + bars[index].low) / 2.0
@@ -1971,11 +1984,12 @@ private object IndependentStrategyMath {
                 if (bullish && bars[index].close < finalLower[index]) bullish = false
                 else if (!bullish && bars[index].close > finalUpper[index]) bullish = true
             }
+            states += SupertrendState(
+                if (bullish) finalLower[index] else finalUpper[index],
+                bullish
+            )
         }
-        return SupertrendState(
-            if (bullish) finalLower.last() else finalUpper.last(),
-            bullish
-        )
+        return states
     }
 
     private data class ParabolicSarState(val value: Double, val bullish: Boolean)
