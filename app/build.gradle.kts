@@ -7,7 +7,7 @@ android {
     namespace = "com.quotexauto.omega"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.quotexauto.triopro"
+        applicationId = "com.quotexauto.atlas"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
