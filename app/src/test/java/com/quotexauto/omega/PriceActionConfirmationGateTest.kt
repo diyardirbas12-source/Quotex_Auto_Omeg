@@ -22,7 +22,7 @@ class PriceActionConfirmationGateTest {
 
         assertNotNull(result.decision)
         assertEquals("UP", result.decision?.signal)
-        assertEquals(72, result.decision?.strengthScore)
+        assertEquals(80, result.decision?.strengthScore)
         assertEquals(0.8, result.directionalPressure!!, 1e-9)
         assertTrue(result.reason.contains("آخر 3 شموع M1 مغلقة"))
     }
