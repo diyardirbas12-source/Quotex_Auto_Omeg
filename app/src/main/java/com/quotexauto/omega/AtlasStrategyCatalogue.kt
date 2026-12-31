@@ -161,7 +161,7 @@ object AtlasStrategyRouter {
         val choice = if (selectedId == AtlasStrategyCatalogue.AUTO_ID) {
             val activePair = PaperSignalJournal.activePair(context)
             autoSelection = AtlasAutoStrategySelector.select(
-                context, activePair, closed, minuteIntervalId
+                context, activePair, closed, trigger, minuteIntervalId
             )
             autoSelection?.option ?: return waitDecision(
                 autoSelection?.explanation ?: "AUTO لم يجد محركاً صالحاً.",
