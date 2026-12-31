@@ -48,7 +48,7 @@ class AtlasStrategyCatalogueTest {
     fun autoIsASelectionModeAndNotAnExtraStrategy() {
         assertEquals(105, AtlasStrategyCatalogue.count())
         assertEquals("AUTO", AtlasStrategyCatalogue.AUTO_ID)
-        assertEquals("AUTO · اختيار استراتيجية واحدة حسب السوق", AtlasStrategyCatalogue.title("AUTO"))
+        assertEquals("AUTO ADAPTIVE · اختيار استراتيجية واحدة حسب السوق والأداء", AtlasStrategyCatalogue.title("AUTO"))
     }
 
     private fun baseDecision(count: Int) = IndicatorDecision(

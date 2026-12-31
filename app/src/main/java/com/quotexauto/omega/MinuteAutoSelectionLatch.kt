@@ -1,5 +1,7 @@
 package com.quotexauto.omega
 
+import java.util.Locale
+
 /**
  * Holds the first valid AUTO engine selection for one source M1 interval.
  * Null/WAIT selections are deliberately not latched: AUTO may keep scanning
@@ -47,5 +49,5 @@ internal class MinuteAutoSelectionLatch {
         lockedSelection = null
     }
 
-    private fun pairKey(pair: String): String = pair.trim().uppercase()
+    private fun pairKey(pair: String): String = pair.trim().uppercase(Locale.ROOT)
 }
