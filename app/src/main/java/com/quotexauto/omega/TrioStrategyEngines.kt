@@ -259,7 +259,7 @@ object MacdHistogramIndependentStrategy {
             priceActionFeature = sign * directionalClose,
             secondaryFeature = 0.0,
             marketRegime = "زخم سعري",
-            strategyConsensus = "MACD Histogram وحده؛ لا يدخل Alligator أو Supertrend في الحساب.",
+            strategyConsensus = "MACD Histogram وحده؛ لا يدخل Alligator ولا Supertrend في الحساب.",
             supportLevel = if (sign < 0) last.low else null,
             resistanceLevel = if (sign > 0) last.high else null,
             supportZoneLow = null,
