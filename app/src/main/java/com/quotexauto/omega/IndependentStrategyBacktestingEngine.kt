@@ -135,9 +135,7 @@ object IndependentStrategyBacktestingEngine {
 
         val rows = IndependentStrategyCatalogue.all().map { engine ->
             val accumulator = accumulators.getValue(engine.id)
-            val report = accumulator.trades
-                .takeIf { it.size >= MIN_OOS_SIGNALS }
-                ?.let { OutOfSampleBacktestingEngine.report(it.sortedBy(BacktestTrade::timestampMillis)) }
+            val report = outOfSampleReportIfReady(accumulator.trades)
             IndependentStrategyBacktestRow(
                 strategyId = engine.id,
                 strategyName = engine.name,
@@ -159,6 +157,19 @@ object IndependentStrategyBacktestingEngine {
             rows = rows,
             limitation = "اختبار إعدادات الشموع المغلقة فقط؛ لا يعيد محاكاة لقطة الشمعة الجارية قبل الإغلاق بخمس ثوانٍ، ولذلك لا يساوي اختبار الإشارة الحية. لا تُستخدم هذه النتائج لترتيب المحركات الحية؛ الترتيب الحي يعتمد على نتائج Paper المنفصلة."
         )
+    }
+
+
+    /**
+     * Publish a walk-forward report only when the held-out test partition,
+     * not the full collection of trades, contains the required sample count.
+     */
+    internal fun outOfSampleReportIfReady(trades: List<BacktestTrade>): WalkForwardReport? {
+        if (trades.size < 10) return null
+        val report = OutOfSampleBacktestingEngine.report(
+            trades.sortedBy(BacktestTrade::timestampMillis)
+        )
+        return report.takeIf { it.outOfSampleMetrics.totalSignals >= MIN_OOS_SIGNALS }
     }
 
     private fun hasContinuousWindow(
