@@ -143,6 +143,7 @@ class TrioStrategyEnginesTest {
     @Test
     fun paperJournalTracksEveryStandaloneEngineSeparately() {
         assertTrue(PaperSignalJournal.isTrackedStrategy(M1AlligatorStrategy.STRATEGY_NAME))
+        assertTrue(PaperSignalJournal.isTrackedStrategy(TrioStrategyEngine.ALLIGATOR.title))
         assertTrue(PaperSignalJournal.isTrackedStrategy(MacdHistogramIndependentStrategy.NAME))
         assertTrue(PaperSignalJournal.isTrackedStrategy(SupertrendIndependentStrategy.NAME))
     }
