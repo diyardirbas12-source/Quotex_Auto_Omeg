@@ -266,6 +266,8 @@ object LiveAnalysisEngine {
             val detail = nearMiss?.let { "أفضل فحص: ${it.strategyName}، ${it.strengthScore}/100." }
                 ?: "لا توجد استراتيجية مناسبة لحالة السوق."
             return EngineReport(
+                strategyName = nearMiss?.strategyName ?: "—",
+                strengthScore = nearMiss?.strengthScore ?: 0,
                 regime = regime,
                 reason = "WAIT: لم تحقق أي استراتيجية مستقلة عتبة ${MINIMUM_SCORE}/100. ${detail}",
                 candleCount = bars.size,
