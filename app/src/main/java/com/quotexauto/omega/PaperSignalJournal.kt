@@ -92,7 +92,9 @@ object PaperSignalJournal {
         listOf(
             MovingAverageOnlyStrategy.NAME,
             BollingerBandsOnlyStrategy.NAME,
-            M1AlligatorStrategy.STRATEGY_NAME
+            M1AlligatorStrategy.STRATEGY_NAME,
+            TrioStrategyEngine.MACD_HISTOGRAM.title,
+            TrioStrategyEngine.SUPERTREND.title
         ) + IndependentStrategyPack100.names()
     }
     private val TRACKED_STRATEGY_FILTER: String by lazy {
