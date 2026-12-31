@@ -120,7 +120,7 @@ class UniversalM1EntryGateTest {
         val open = if (isPullback) close + 0.12 else close - 0.12
         val high = maxOf(open, close) + 0.10
         val low = minOf(open, close) - 0.10
-        VisualCandle(index.toLong(), open, high, low, close, close >= open)
+        VisualCandle(index, open, high, low, close, close >= open)
     }
 
     private fun extendedDowntrend(): List<VisualCandle> = (0 until 60).map { index ->
