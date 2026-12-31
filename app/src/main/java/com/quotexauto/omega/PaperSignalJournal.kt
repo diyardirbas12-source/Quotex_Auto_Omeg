@@ -90,8 +90,6 @@ object PaperSignalJournal {
     private const val SETTINGS = "q_lens_journal_settings"
     private val TRACKED_STRATEGY_NAMES: List<String> by lazy {
         listOf(
-            MovingAverageOnlyStrategy.NAME,
-            BollingerBandsOnlyStrategy.NAME,
             M1AlligatorStrategy.STRATEGY_NAME,
             TrioStrategyEngine.ALLIGATOR.title,
             TrioStrategyEngine.MACD_HISTOGRAM.title,
