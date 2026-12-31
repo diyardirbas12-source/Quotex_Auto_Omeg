@@ -242,7 +242,11 @@ object VisionStateStore {
             false,
             status,
             0,
-            M1AlligatorStrategy.waitDecision("ابدأ مشاركة شاشة Quotex", 0)
+            TrioStrategyRouter.waitDecision(
+                "ابدأ مشاركة شاشة Quotex",
+                0,
+                TrioStrategySelectionStore.selected(context)
+            )
         )
     }
 }
