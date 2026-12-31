@@ -15,6 +15,10 @@ object StrategyPerformanceRanking {
     const val MIN_DECISIVE_SAMPLES = 25
     const val TARGET_WIN_RATE_PERCENT = 80
     private const val TARGET_WILSON_LOWER_BOUND = 0.80
+    private const val PRIOR_WINS = 2.0
+    private const val PRIOR_LOSSES = 2.0
+    private const val HISTORY_MATURITY_SAMPLES = 30.0
+    private const val HISTORY_WEIGHT = 0.35
     private const val REFRESH_INTERVAL_MS = 30_000L
     private const val Z_95 = 1.96
 
@@ -59,35 +63,71 @@ object StrategyPerformanceRanking {
         lastRefreshElapsed = now
     }
 
+    /**
+     * Ranks already-qualified engines. Current setup quality stays dominant;
+     * pair/regime history is Bayesian-shrunk toward neutral until enough
+     * independent resolved paper outcomes exist. No strategy signals are blended.
+     */
     fun select(
         candidates: List<StandaloneM1Strategy>,
         marketRegime: String?,
-        closedCandles: List<VisualCandle> = emptyList()
+        closedCandles: List<VisualCandle> = emptyList(),
+        context: Context? = null,
+        pair: String = ""
     ): StandaloneM1Strategy? {
         if (candidates.isEmpty()) return null
+        if (context != null && pair.isNotBlank()) refresh(context, pair)
+
         val regimeEvidence = marketRegime?.let {
             evidenceByRegime[canonicalMarketRegime(it)]
         }.orEmpty()
-        val comparable = candidates.mapNotNull { candidate ->
-            regimeEvidence[candidate.name]?.let { candidate to it }
+        if (closedCandles.isEmpty()) {
+            return candidates.maxByOrNull { candidate ->
+                val evidence = regimeEvidence[candidate.name]
+                evidence?.let { historyScore(it.wins, it.samples) } ?: 50.0
+            }
         }
-        // Use outcome evidence only when every eligible engine has enough
-        // comparable samples. Otherwise choose the best current closed setup
-        // score rather than silently selecting the first catalogue entry.
-        if (comparable.size == candidates.size) {
-            return comparable.maxWithOrNull(
-                compareBy<Pair<StandaloneM1Strategy, Evidence>> { it.second.lowerBound }
-                    .thenBy { it.second.samples }
-            )?.first ?: candidates.first()
-        }
-        if (closedCandles.isEmpty()) return candidates.first()
-        val base = IndicatorEngine.waitDecision("تقييم جودة الإعداد قبل اختيار المحرك", closedCandles.size)
+
+        val base = IndicatorEngine.waitDecision(
+            "تقييم جودة الإعداد قبل اختيار المحرك", closedCandles.size
+        )
         return candidates.map { engine ->
-            engine to engine.evaluateClosedSetup(closedCandles, base).strengthScore
-        }.sortedWith(
-            compareByDescending<Pair<StandaloneM1Strategy, Int>> { it.second }
-                .thenBy { it.first.id }
-        ).firstOrNull()?.first ?: candidates.first()
+            val setupScore = engine.evaluateClosedSetup(closedCandles, base).strengthScore
+                .coerceIn(0, 100)
+            val evidence = regimeEvidence[engine.name]
+            val historicalScore = evidence?.let { historyScore(it.wins, it.samples) } ?: 50.0
+            val combined = setupScore * (1.0 - HISTORY_WEIGHT) +
+                historicalScore * HISTORY_WEIGHT
+            EngineRank(
+                engine = engine,
+                setupScore = setupScore,
+                historicalScore = historicalScore,
+                combinedScore = combined,
+                samples = evidence?.samples ?: 0
+            )
+        }.maxWithOrNull(
+            compareBy<EngineRank> { it.combinedScore }
+                .thenBy { it.setupScore }
+                .thenBy { it.samples }
+                .thenByDescending { it.engine.id }
+        )?.engine
+    }
+
+    private data class EngineRank(
+        val engine: StandaloneM1Strategy,
+        val setupScore: Int,
+        val historicalScore: Double,
+        val combinedScore: Double,
+        val samples: Int
+    )
+
+    /** Posterior win rate with a 2W/2L prior and a sample-size reliability shrink. */
+    internal fun historyScore(wins: Int, samples: Int): Double {
+        if (samples <= 0 || wins !in 0..samples) return 50.0
+        val posterior = (wins + PRIOR_WINS) /
+            (samples + PRIOR_WINS + PRIOR_LOSSES)
+        val reliability = samples / (samples + HISTORY_MATURITY_SAMPLES)
+        return (50.0 + (posterior - 0.5) * 100.0 * reliability).coerceIn(0.0, 100.0)
     }
 
     internal fun canonicalMarketRegime(value: String): String {
@@ -107,9 +147,7 @@ object StrategyPerformanceRanking {
     fun selectionNote(strategyName: String, marketRegime: String?): String {
         val metric = marketRegime?.let {
             evidenceByRegime[canonicalMarketRegime(it)]?.get(strategyName)
-        }
-            ?: return "لا توجد عينة ورقية كافية للزوج/حالة السوق؛ هدف النجاح " +
-                TARGET_WIN_RATE_PERCENT + "% غير مثبت بعد، والاختيار مبني على إعداد مؤهل لا على نسبة نجاح مفترضة."
+        } ?: return "لا توجد نتائج ورقية لهذا المحرك في الزوج وحالة السوق الحاليين؛ اعتمد AUTO على جودة الإعداد الحالي وسجلّه التاريخي غير كافٍ بعد."
         val targetNote = if (hasConservativeEightyPercentEvidence(metric.wins, metric.samples)) {
             "الحد الأدنى المحافظ 95% يدعم بلوغ هدف " + TARGET_WIN_RATE_PERCENT + "% في هذه العينة الورقية."
         } else {
@@ -117,7 +155,7 @@ object StrategyPerformanceRanking {
         }
         return String.format(
             java.util.Locale.US,
-            "سجل ورقي لهذا الأصل وحالة السوق: %d نتيجة حاسمة، %.1f%% نجاح؛ حد Wilson الأدنى 95%% = %.1f%%. %s",
+            "سجل الزوج/السوق: %d نتيجة حاسمة؛ نجاح %.1f%%؛ Wilson 95%% = %.1f%%؛ وزن السجل محدود بحجم العينة. %s",
             metric.samples,
             metric.wins * 100.0 / metric.samples,
             metric.lowerBound * 100.0,
