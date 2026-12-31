@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -72,6 +74,8 @@ class MainActivity : ComponentActivity() {
             var snapshot by remember { mutableStateOf(VisionStateStore.read(this@MainActivity)) }
             var paper by remember { mutableStateOf(PaperSignalJournal.readSummary(this@MainActivity)) }
             var overlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(this@MainActivity)) }
+            var enabledStrategyIds by remember { mutableStateOf(StrategyEnablementStore.enabledIds(this@MainActivity)) }
+            var showStrategyCatalog by remember { mutableStateOf(false) }
 
             LaunchedEffect(Unit) {
                 while (true) {
@@ -101,10 +105,50 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(13.dp)
                     ) {
-                        Text("Q-ENGINE PRO 24.0.0  |  4 CORE ENGINES", color = accent, fontSize = 23.sp)
+                        Text("Q-ENGINE PRO 25.0.0  |  100 INDEPENDENT ENGINES", color = accent, fontSize = 20.sp)
                         Text("M1 ENTRY • PRICE ACTION • PRE-CLOSE", color = Color.LightGray, fontSize = 10.sp)
-                        Text("منسق ذكي يصنّف السوق أولاً ثم يختار محركاً مستقلاً واحداً: Bollinger أو Moving Average أو Alligator أو Price Action. لا يجمع تصويت المحركات ولا يفرض اتجاهاً عند غياب الإعداد.", color = Color.LightGray, fontSize = 10.sp)
+                        Text("مصنّف حالة السوق يختار استراتيجية واحدة مؤهلة من 100 محرك مستقل. لا يجمع أصوات الاستراتيجيات، ويعرض سبب الانتظار عند غياب إعداد صالح.", color = Color.LightGray, fontSize = 10.sp)
                         Text("يتبع الأصل المفتوح حالياً على مخطط Quotex؛ غيّر الأصل من المنصة لتطبيق الاستراتيجية نفسها عليه.", color = Color.LightGray, fontSize = 10.sp)
+
+                        Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("100-ENGINE STRATEGY CATALOG", color = accent, fontSize = 11.sp)
+                                    Text("${enabledStrategyIds.size}/100 ON", color = Color.White, fontSize = 11.sp)
+                                }
+                                Text("كل استراتيجية قابلة للتفعيل أو التعطيل بصورة مستقلة. تعطيل استراتيجية لا يغيّر قواعد الاستراتيجيات الأخرى.", color = Color.LightGray, fontSize = 10.sp)
+                                OutlinedButton(onClick = { showStrategyCatalog = !showStrategyCatalog }, modifier = Modifier.fillMaxWidth()) {
+                                    Text(if (showStrategyCatalog) "إخفاء الاستراتيجيات" else "عرض وإدارة الاستراتيجيات المئة")
+                                }
+                                if (showStrategyCatalog) {
+                                    IndependentStrategyFamily.values().forEach { family ->
+                                        Text(family.name, color = accent, fontSize = 12.sp)
+                                        IndependentStrategyCatalogue.all().filter { it.family == family }.forEach { engine ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Column {
+                                                    Text(engine.id + " · " + engine.name, color = Color.White, fontSize = 11.sp)
+                                                    Text("يتطلب ${engine.requiredCandles} شمعة مغلقة على الأقل", color = Color.LightGray, fontSize = 9.sp)
+                                                }
+                                                Checkbox(
+                                                    checked = engine.id in enabledStrategyIds,
+                                                    onCheckedChange = { enabled ->
+                                                        StrategyEnablementStore.setEnabled(this@MainActivity, engine.id, enabled)
+                                                        enabledStrategyIds = StrategyEnablementStore.enabledIds(this@MainActivity)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
                             Column(
@@ -150,12 +194,10 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("FOUR INDEPENDENT CORE ENGINES", color = accent, fontSize = 11.sp)
-                                Text("1) BOLLINGER BANDS — ارتداد حدود النطاق في السوق العرضي، مع استبعاد الاتجاه القوي.", color = Color.White, fontSize = 11.sp)
-                                Text("2) MOVING AVERAGE — اتجاه EMA20/EMA40، الميل، التصحيح، واستئناف الحركة.", color = Color.LightGray, fontSize = 10.sp)
-                                Text("3) ALLIGATOR — اتجاه ناضج واستمرار الحركة؛ لا يُختار إلا عند وجود إعداد صالح على الشموع المغلقة.", color = Color.LightGray, fontSize = 10.sp)
-                                Text("4) PRICE ACTION — اختراقات، اختراقات كاذبة، ورفض سعري عند الحدود.", color = Color.LightGray, fontSize = 10.sp)
-                                Text("يستخدم المنسق تصنيف السوق وثبات القراءة قبل تثبيت المحرك. درجة الجودة 0–100 ليست احتمال ربح. يمكن أن يبقى الناتج WAIT عندما تكون البيانات غير صالحة أو لا يكتمل إعداد المحرك.", color = Color(0xFFFFC56B), fontSize = 10.sp)
+                                Text("100 STRATEGY ENGINES + LEGACY FALLBACKS", color = accent, fontSize = 11.sp)
+                                Text("100 محركاً مستقلاً موزعة على الاتجاه والزخم والسوق العرضي والاختراق والانعكاس. يُشغّل المنسق العائلة المناسبة، ثم يختار محركاً واحداً فقط.", color = Color.White, fontSize = 11.sp)
+                                Text("تظل محركات Bollinger Bands وMoving Average وAlligator وPrice Action القديمة متاحة كمسارات احتياطية عندما لا يوجد إعداد مؤهل في الفهرس داخل النظام المناسب.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("لا توجد آلية تصويت أو متوسط اتجاهات. درجة الجودة 0–100 هي تقييم أدلة وليست احتمال ربح. WAIT صحيح عندما لا توجد فرصة أو عندما تكون البيانات غير صالحة.", color = Color(0xFFFFC56B), fontSize = 10.sp)
                             }
                         }
 
