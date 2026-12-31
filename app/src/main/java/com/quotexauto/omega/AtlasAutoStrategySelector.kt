@@ -120,17 +120,25 @@ object AtlasAutoStrategySelector {
                     add("SUPERTREND", SupertrendIndependentStrategy.evaluate(prefix, last, base, minimum))
                 }
                 if (StrategyEnablementStore.isEnabled("MOVING_AVERAGE")) {
-                    val tuning = BollingerMaAdaptiveLearner.tuning(
+                    val pairTuning = BollingerMaAdaptiveLearner.tuning(
                         context, MovingAverageOnlyStrategy.SETUP_KEY, pair
                     )
+                    val regimeMinimum = IndependentStrategyAdaptiveLearner.minimumScore(
+                        context, "MOVING_AVERAGE", pair, state.regime.name, pairTuning.minimumScore
+                    )
+                    val tuning = pairTuning.copy(minimumScore = regimeMinimum)
                     add("MOVING_AVERAGE", MovingAverageOnlyStrategy.evaluate(prefix, last, tuning, base))
                 }
             }
             IndependentStrategyFamily.RANGE -> {
                 if (StrategyEnablementStore.isEnabled("BOLLINGER")) {
-                    val tuning = BollingerMaAdaptiveLearner.tuning(
+                    val pairTuning = BollingerMaAdaptiveLearner.tuning(
                         context, BollingerBandsOnlyStrategy.SETUP_KEY, pair
                     )
+                    val regimeMinimum = IndependentStrategyAdaptiveLearner.minimumScore(
+                        context, "BOLLINGER", pair, state.regime.name, pairTuning.minimumScore
+                    )
+                    val tuning = pairTuning.copy(minimumScore = regimeMinimum)
                     add("BOLLINGER", BollingerBandsOnlyStrategy.evaluate(prefix, last, tuning, base))
                 }
             }
