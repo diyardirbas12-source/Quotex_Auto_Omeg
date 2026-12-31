@@ -46,10 +46,16 @@ object IndependentMarketRegimeClassifier {
             efficiency <= 0.32 || displacementAtr <= 0.55 -> IndependentMarketRegime.RANGE
             else -> IndependentMarketRegime.TRANSITIONAL
         }
-        // Keep a special regime only when its own family has a closed-candle setup.
-        // Otherwise fall back to the base trend/range classification instead of
-        // leaving the router without an engine merely because a special family is empty.
+        // First classify the market from price/volatility structure only.
+        // AUTO performs its own full-family candidate ranking after this step.
         val detectedSpecial = IndependentStrategyPack100.detectSpecialRegime(bars, atr)
+        if (!selectCandidate) {
+            return MarketStrategyState(
+                detectedSpecial ?: basicRegime, null, efficiency, displacementAtr, volatility
+            )
+        }
+        // Legacy one-candidate classification remains for non-Atlas callers.
+        // It is intentionally not used by the new AUTO router.
         val specialFamily = detectedSpecial?.let { IndependentStrategyPack100.familyFor(it) }
         val specialHasSetup = specialFamily?.let {
             IndependentStrategyPack100.select(
@@ -57,9 +63,6 @@ object IndependentMarketRegimeClassifier {
             ) != null
         } ?: false
         val regime = if (detectedSpecial != null && specialHasSetup) detectedSpecial else basicRegime
-        if (!selectCandidate) {
-            return MarketStrategyState(regime, null, efficiency, displacementAtr, volatility)
-        }
         val trendMature = bars.size >= M1AlligatorStrategy.REQUIRED_CANDLES &&
             efficiency >= 0.48 && displacementAtr >= 0.75
         // Alligator is a specialist, not an automatic default for every mature trend.
