@@ -14,7 +14,7 @@ enum class MarketRegime(val label: String) {
 
 data class EngineReport(
     val signal: String = "WAIT",
-    val strategyName: String = "المحلل اللحظي المستمر",
+    val engineName: String = "المحلل اللحظي المستمر",
     val strengthScore: Int = 0,
     val regime: MarketRegime = MarketRegime.UNKNOWN,
     val reason: String = "لا توجد قراءة كافية.",
@@ -182,7 +182,7 @@ object LiveAnalysisEngine {
             }
             return EngineReport(
                 signal = "WAIT",
-                strategyName = ENGINE_NAME,
+                engineName = ENGINE_NAME,
                 strengthScore = selectedScore,
                 regime = regime,
                 reason = waitReason + reason,
@@ -193,7 +193,7 @@ object LiveAnalysisEngine {
 
         return EngineReport(
             signal = direction,
-            strategyName = ENGINE_NAME,
+            engineName = ENGINE_NAME,
             strengthScore = selectedScore,
             regime = regime,
             reason = reason + "؛ الإشارة اجتازت عتبة المحرك.",
