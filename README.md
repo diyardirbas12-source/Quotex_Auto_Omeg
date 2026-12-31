@@ -63,3 +63,8 @@ Ordinary M1 OHLC files do not contain the live screenshot snapshot taken shortly
 - No verified dataset of historical Quotex screenshots/outcomes is bundled. No 60% profitability claim is made.
 - Build/unit tests verify software behavior, not trading profitability.
 - Test on a Quotex demo account first and compare the paper journal with actual demo outcomes before considering any live use.
+
+
+## AUTO ADAPTIVE signal policy
+
+AUTO ADAPTIVE continues to select and evaluate one independent strategy at a time. Its entry threshold is calibrated using only resolved paper outcomes for the same strategy, asset pair, and market regime. It waits for at least 20 decisive outcomes before adapting, uses a conservative Bayesian prior and Wilson confidence bounds, lowers the threshold by at most 5 points after sustained strong evidence, and raises it by up to 10 points when performance is weak. Four or more consecutive losses add a temporary threshold penalty. Missing, stale, tied, or unresolved outcomes are not treated as wins or losses. These controls affect signal admission only; they do not guarantee a win rate or profitability.
