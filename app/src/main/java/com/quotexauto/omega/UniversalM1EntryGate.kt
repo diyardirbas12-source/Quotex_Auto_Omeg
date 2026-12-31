@@ -159,6 +159,13 @@ object UniversalM1EntryGate {
         )
     }
 
+    private fun reject(reason: String) = UniversalM1EntryGateResult(
+        accepted = false,
+        adjustedScore = 0,
+        reason = reason,
+        diagnostics = "لم يجتز المرشح فحص صلاحية الدخول العام."
+    )
+
     internal fun strategyFamily(candidate: IndicatorDecision): IndependentStrategyFamily {
         IndependentStrategyCatalogue.byName(candidate.strategyName)?.let { return it.family }
         val name = candidate.strategyName.uppercase()
