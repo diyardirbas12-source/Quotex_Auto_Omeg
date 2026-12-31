@@ -7,7 +7,8 @@ import kotlin.math.min
 data class CandleValidationSummary(
     val candles: List<VisualCandle>,
     val rejectedCandles: Int,
-    val geometryQuality: Double
+    val geometryQuality: Double,
+    val duplicateCandidates: Int = 0
 )
 
 /** Rejects malformed or contradictory screen-derived OHLC before strategy analysis. */
@@ -17,6 +18,7 @@ object CandleGeometryValidator {
         val sorted = input.sortedBy { it.x }
         val candidates = mutableListOf<VisualCandle>()
         var rejected = 0
+        var duplicates = 0
 
         sorted.forEach { candle ->
             val values = listOf(candle.open, candle.high, candle.low, candle.close)
@@ -36,7 +38,8 @@ object CandleGeometryValidator {
                 rejected++
             } else {
                 val previous = candidates.lastOrNull()
-                if (previous != null && previous.x == candle.x) {
+                if (previous != null && candle.x - previous.x <= 2) {
+                    duplicates++
                     rejected++
                     if (candle.detectionConfidence > previous.detectionConfidence) {
                         candidates[candidates.lastIndex] = candle
@@ -62,6 +65,6 @@ object CandleGeometryValidator {
         val meanConfidence = if (filtered.isEmpty()) 0.0 else
             filtered.map { it.detectionConfidence }.average()
         val quality = (meanConfidence * (0.75 + 0.25 * retention)).coerceIn(0.0, 1.0)
-        return CandleValidationSummary(filtered, rejected, quality)
+        return CandleValidationSummary(filtered, rejected, quality, duplicates)
     }
 }
