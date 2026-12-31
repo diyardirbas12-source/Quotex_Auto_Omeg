@@ -450,11 +450,11 @@ class ScreenAnalyzerService : Service() {
                 if (activeStrategyId != selectedEngine) {
                     minuteLatch.reset()
                     latchedDecision = AtlasStrategyRouter.waitDecision(
-                        "تم تفعيل محرك ${selectedEngine.title} وحده؛ أُلغيت أي إشارة سابقة للمحرك السابق.",
+                        "تم تفعيل محرك ${AtlasStrategyCatalogue.title(selectedEngine)} وحده؛ أُلغيت أي إشارة سابقة للمحرك السابق.",
                         visionResult.closedCandles.size,
                         selectedEngine
                     )
-                    lastQualificationReason = "المحرك المحدد الآن: " + selectedEngine.title
+                    lastQualificationReason = "المحرك المحدد الآن: " + AtlasStrategyCatalogue.title(selectedEngine)
                     activeStrategyId = selectedEngine
                 }
                 val chartMinuteAligned = quotexClockReady && syncedQuotexNow != null &&
