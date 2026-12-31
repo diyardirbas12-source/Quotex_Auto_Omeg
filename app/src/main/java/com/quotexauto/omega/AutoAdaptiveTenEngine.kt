@@ -23,7 +23,11 @@ data class AutoAdaptiveTenMarketState(
     val efficiencyRatio: Double = 0.0,
     val displacementAtr: Double = 0.0,
     val volatilityRatio: Double = 0.0,
-    val compressionRatio: Double = 1.0
+    val compressionRatio: Double = 1.0,
+    val liveDirection: String? = null,
+    val liveBodyAtr: Double = 0.0,
+    val liveBodyRatio: Double = 0.0,
+    val liveDiagnostic: String = ""
 )
 
 /**
@@ -102,7 +106,137 @@ object AutoAdaptiveTenStrategyRegistry {
 object AutoAdaptiveTenMarketClassifier {
     private const val MIN_CANDLES = 40
 
-    fun classify(bars: List<VisualCandle>): AutoAdaptiveTenMarketState {
+    /**
+     * Classifies the completed history first, then overlays only high-quality live-candle
+     * evidence. A forming candle can promote a range/weak-volatility state to momentum,
+     * or identify a live breakout/sweep, but cannot bypass abnormal-volatility protection.
+     */
+    fun classify(
+        bars: List<VisualCandle>,
+        formingCandle: VisualCandle? = null
+    ): AutoAdaptiveTenMarketState {
+        val closedState = classifyClosed(bars)
+        val forming = formingCandle ?: return closedState
+        if (closedState.regime == AutoAdaptiveTenRegime.INSUFFICIENT_DATA ||
+            closedState.regime == AutoAdaptiveTenRegime.ABNORMAL_VOLATILITY
+        ) return closedState
+        if (bars.isEmpty() || !valid(forming) || forming.x <= bars.last().x) {
+            return AutoAdaptiveTenMarketState(
+                AutoAdaptiveTenRegime.INSUFFICIENT_DATA,
+                liveDiagnostic = "تم رفض الشمعة الجارية: OHLC غير صالح أو لا تأتي بعد آخر شمعة مغلقة."
+            )
+        }
+
+        val ranges = trueRanges(bars)
+        val atr = ranges.takeLast(14).average()
+        if (!atr.isFinite() || atr <= 1e-10) {
+            return AutoAdaptiveTenMarketState(
+                AutoAdaptiveTenRegime.INSUFFICIENT_DATA,
+                liveDiagnostic = "تعذر تطبيع الشمعة الجارية باستخدام ATR."
+            )
+        }
+
+        val candleRange = (forming.high - forming.low).coerceAtLeast(1e-10)
+        val body = abs(forming.close - forming.open)
+        val bodyRatio = (body / candleRange).coerceIn(0.0, 1.0)
+        val bodyAtr = body / atr
+        val rangeAtr = candleRange / atr
+        val closePosition = ((forming.close - forming.low) / candleRange).coerceIn(0.0, 1.0)
+        val direction = when {
+            forming.close > forming.open -> "UP"
+            forming.close < forming.open -> "DOWN"
+            else -> null
+        }
+        val directionalClose = when (direction) {
+            "UP" -> closePosition
+            "DOWN" -> 1.0 - closePosition
+            else -> 0.0
+        }
+        val prior20 = bars.takeLast(20)
+        val priorHigh = prior20.maxOf { it.high }
+        val priorLow = prior20.minOf { it.low }
+        val upperWick = (forming.high - max(forming.open, forming.close)) / candleRange
+        val lowerWick = (min(forming.open, forming.close) - forming.low) / candleRange
+
+        if (rangeAtr >= 2.65) {
+            return AutoAdaptiveTenMarketState(
+                AutoAdaptiveTenRegime.ABNORMAL_VOLATILITY,
+                volatilityRatio = rangeAtr,
+                compressionRatio = closedState.compressionRatio,
+                liveDirection = direction,
+                liveBodyAtr = bodyAtr,
+                liveBodyRatio = bodyRatio,
+                liveDiagnostic = "الشمعة الجارية غير طبيعية: مداها " + format(rangeAtr) + " ATR؛ تم تعليق الدخول."
+            )
+        }
+
+        val sweptHigh = forming.high > priorHigh + atr * 0.04 &&
+            forming.close < priorHigh - atr * 0.02 && upperWick >= 0.35
+        val sweptLow = forming.low < priorLow - atr * 0.04 &&
+            forming.close > priorLow + atr * 0.02 && lowerWick >= 0.35
+        if (sweptHigh || sweptLow) {
+            return AutoAdaptiveTenMarketState(
+                AutoAdaptiveTenRegime.FALSE_BREAKOUT,
+                volatilityRatio = rangeAtr,
+                compressionRatio = closedState.compressionRatio,
+                liveDirection = if (sweptHigh) "DOWN" else "UP",
+                liveBodyAtr = bodyAtr,
+                liveBodyRatio = bodyRatio,
+                liveDiagnostic = "الشمعة الجارية اخترقت مستوى سابقًا ثم عادت داخله؛ فُعّل مسار الاختراق الكاذب."
+            )
+        }
+
+        val breakoutUp = forming.close > priorHigh + atr * 0.02 &&
+            bodyRatio >= 0.42 && closePosition >= 0.62 && bodyAtr >= 0.30
+        val breakoutDown = forming.close < priorLow - atr * 0.02 &&
+            bodyRatio >= 0.42 && closePosition <= 0.38 && bodyAtr >= 0.30
+        if (breakoutUp || breakoutDown) {
+            return AutoAdaptiveTenMarketState(
+                AutoAdaptiveTenRegime.TRUE_BREAKOUT,
+                displacementAtr = abs(forming.close - bars.last().close) / atr,
+                volatilityRatio = rangeAtr,
+                compressionRatio = closedState.compressionRatio,
+                liveDirection = if (breakoutUp) "UP" else "DOWN",
+                liveBodyAtr = bodyAtr,
+                liveBodyRatio = bodyRatio,
+                liveDiagnostic = "الشمعة الجارية تجاوزت نطاق آخر 20 شمعة؛ فُعّل مسار الاختراق."
+            )
+        }
+
+        val progressAtr = abs(forming.close - bars.last().close) / atr
+        val directionalImpulse = direction != null &&
+            bodyAtr >= 0.35 &&
+            bodyRatio >= 0.50 &&
+            directionalClose >= 0.62 &&
+            progressAtr >= 0.30
+        if (directionalImpulse) {
+            return AutoAdaptiveTenMarketState(
+                AutoAdaptiveTenRegime.STRONG_MOMENTUM,
+                efficiencyRatio = closedState.efficiencyRatio,
+                displacementAtr = progressAtr,
+                volatilityRatio = rangeAtr,
+                compressionRatio = closedState.compressionRatio,
+                liveDirection = direction,
+                liveBodyAtr = bodyAtr,
+                liveBodyRatio = bodyRatio,
+                liveDiagnostic = "زخم " + (if (direction == "DOWN") "هابط" else "صاعد") +
+                    " جارٍ: جسم الشمعة " + format(bodyAtr) + " ATR، إغلاق اتجاهي " +
+                    format(directionalClose) + "؛ يعاد تقييم الإعداد مع كل تحديث."
+            )
+        }
+
+        return closedState.copy(
+            liveDirection = direction,
+            liveBodyAtr = bodyAtr,
+            liveBodyRatio = bodyRatio,
+            liveDiagnostic = "الشمعة الجارية لا تحقق بعد حد الزخم الحي؛ يستمر تصنيف الشموع المغلقة."
+        )
+    }
+
+    private fun format(value: Double): String =
+        String.format(java.util.Locale.US, "%.2f", value)
+
+    private fun classifyClosed(bars: List<VisualCandle>): AutoAdaptiveTenMarketState {
         if (bars.size < MIN_CANDLES ||
             bars.any { !valid(it) } ||
             bars.zipWithNext().any { it.first.x >= it.second.x }
