@@ -89,12 +89,15 @@ object PaperSignalJournal {
     private const val TABLE = "paper_signals"
     private const val SETTINGS = "q_lens_journal_settings"
     private val TRACKED_STRATEGY_NAMES: List<String> by lazy {
-        listOf(
-            M1AlligatorStrategy.STRATEGY_NAME,
-            TrioStrategyEngine.ALLIGATOR.title,
-            TrioStrategyEngine.MACD_HISTOGRAM.title,
-            TrioStrategyEngine.SUPERTREND.title
-        )
+        (
+            listOf(
+                M1AlligatorStrategy.STRATEGY_NAME,
+                MacdHistogramIndependentStrategy.NAME,
+                SupertrendIndependentStrategy.NAME,
+                BollingerBandsOnlyStrategy.NAME,
+                MovingAverageOnlyStrategy.NAME
+            ) + IndependentStrategyCatalogue.names()
+        ).distinct()
     }
     private val TRACKED_STRATEGY_FILTER: String by lazy {
         "strategy_name IN (" + TRACKED_STRATEGY_NAMES.joinToString(",") { "?" } + ")"
