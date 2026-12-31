@@ -1002,7 +1002,6 @@ class ScreenAnalyzerService : Service() {
         // verified pair/timeframe and must not leak across a market change.
         ChartVisionAnalyzer.resetTracking()
         chartMinuteAlignmentGuard.reset()
-        intelligentStrategyCoordinator.reset()
         lastVisualFingerprint = null
         captureFrameHistory.clear()
         unchangedVisualFrames = 0
@@ -1368,7 +1367,6 @@ class ScreenAnalyzerService : Service() {
         signalTimingGate.reset()
         ChartVisionAnalyzer.resetTracking()
         chartMinuteAlignmentGuard.reset()
-        intelligentStrategyCoordinator.reset()
         minuteClock.reset()
         quotexClock.reset()
         activeIntervalId = Long.MIN_VALUE
