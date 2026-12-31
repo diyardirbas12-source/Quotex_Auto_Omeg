@@ -8,7 +8,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Q-ENGINE PRO 25.0.6 · 100 Strategies"
+        android:label="Q-ENGINE PRO 25.0.7 · 100 Strategies"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
 

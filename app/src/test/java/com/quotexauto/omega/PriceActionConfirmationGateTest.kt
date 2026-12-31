@@ -151,14 +151,14 @@ class PriceActionConfirmationGateTest {
     }
 
     @Test
-    fun rejectsCandidateBelow65PointFloor() {
+    fun rejectsCandidateBelow75PointFloor() {
         val result = gate.evaluate(
-            decision("UP", score = 64),
+            decision("UP", score = 74),
             listOf(candle(50.0, 60.0), candle(60.0, 68.0), candle(68.0, 66.0))
         )
 
         assertNull(result.decision)
-        assertTrue(result.reason.contains("أقل من الحد الثابت 65/100"))
+        assertTrue(result.reason.contains("أقل من الحد الثابت 75/100"))
     }
 
     @Test
@@ -172,7 +172,7 @@ class PriceActionConfirmationGateTest {
         assertTrue(result.reason.contains("لا يوجد مرشح اتجاهي"))
     }
 
-    private fun decision(signal: String, score: Int = 72) = IndicatorDecision(
+    private fun decision(signal: String, score: Int = 80) = IndicatorDecision(
         signal = signal,
         rsi = null,
         emaTrend = "غير مستخدم",
