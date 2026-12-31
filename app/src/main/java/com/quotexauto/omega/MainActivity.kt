@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
                         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Q-ATLAS PRO 1.0.0", color = accent, fontSize = 23.sp)
+                        Text("Q-ATLAS PRO 1.2.0", color = accent, fontSize = 23.sp)
                         Text("105 INDEPENDENT STRATEGIES · M1", color = Color.LightGray, fontSize = 11.sp)
                         Text(
                             "يحتوي الكتالوج على 105 محركات مستقلة. في الوضع اليدوي تختار محركاً واحداً؛ وفي AUTO يصنّف السوق ويستدعي محركاً واحداً فقط دون دمج أو تصويت.",
@@ -228,6 +228,7 @@ class MainActivity : ComponentActivity() {
                                     Text("مستوى Supertrend المقاوم: " + snapshot.resistanceLevel, color = Color.LightGray, fontSize = 11.sp)
                                 }
                                 Text(snapshot.reason, color = Color.White, fontSize = 12.sp)
+                                Text("سبب اختيار AUTO / السجل: " + snapshot.strategyConsensus, color = Color(0xFFB8C6D8), fontSize = 10.sp)
                                 Text("حالة المحرك: " + snapshot.status, color = Color(0xFFB8C6D8), fontSize = 11.sp)
                                 Text(
                                     "الدرجة 0–100 مقياس جودة فنية وليست احتمال نجاح أو ضمان ربح.",
@@ -269,7 +270,14 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 Text("SCREEN / M1 DIAGNOSTICS", color = accent, fontSize = 12.sp)
                                 Text("آخر إطار: $frameTime", color = Color.White, fontSize = 12.sp)
-                                Text("الشموع المرئية: ${snapshot.detectedCandles} | المغلقة: ${snapshot.closedCandles}/${AtlasStrategyRouter.REQUIRED_CANDLES}", color = Color.White, fontSize = 11.sp)
+                                Text(
+                                    "الشموع المكتشفة: ${snapshot.detectedCandles} | المغلقة: ${snapshot.closedCandles} | الجارية: ${snapshot.formingCandles}",
+                                    color = Color.White, fontSize = 11.sp
+                                )
+                                Text(
+                                    "الشموع المكررة المستبعدة: ${snapshot.duplicateCandles} | المتتبعة: ${snapshot.trackedCandles} | المطابقة مع الإطار السابق: ${snapshot.matchedCandles}",
+                                    color = Color.LightGray, fontSize = 10.sp
+                                )
                                 Text("الإطارات المستلمة: ${snapshot.frameNumber} | المحللة: ${snapshot.analyzedFrameNumber}", color = Color.LightGray, fontSize = 11.sp)
                                 Text("الدقة: ${snapshot.frameWidth}×${snapshot.frameHeight} | دقة كشف الشموع: ${snapshot.detectionQuality}", color = Color.LightGray, fontSize = 11.sp)
                                 Text("مزامنة الساعة: ${snapshot.clockStatus}", color = Color.LightGray, fontSize = 10.sp)
