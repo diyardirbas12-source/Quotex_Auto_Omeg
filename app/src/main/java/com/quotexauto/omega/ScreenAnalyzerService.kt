@@ -22,6 +22,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -91,6 +92,8 @@ class ScreenAnalyzerService : Service() {
     private var overlayToggle: TextView? = null
     private var overlayExpanded = false
     private var overlayParams: WindowManager.LayoutParams? = null
+    @Volatile private var overlayExclusionRegion: NormalizedScreenRegion? = null
+    private val overlayRegionRefresh = Runnable { refreshOverlayExclusionRegion() }
 
     private val signalTimingGate = CandleCloseSignalGate()
     private val priceActionGate = PriceActionConfirmationGate()
@@ -144,7 +147,10 @@ class ScreenAnalyzerService : Service() {
         }
 
         override fun onCapturedContentResize(width: Int, height: Int) {
-            mainHandler.post { recreateVirtualDisplay(width, height) }
+            mainHandler.post {
+                recreateVirtualDisplay(width, height)
+                scheduleOverlayRegionRefresh()
+            }
         }
     }
 
@@ -246,6 +252,7 @@ class ScreenAnalyzerService : Service() {
             throw IllegalStateException("امنح إذن الظهور فوق التطبيقات أولاً")
         }
 
+        overlayExclusionRegion = null
         val metrics = resources.displayMetrics
         val sourceWidth = metrics.widthPixels
         val sourceHeight = metrics.heightPixels
@@ -380,8 +387,9 @@ class ScreenAnalyzerService : Service() {
             val bitmap = imageToBitmap(image)
                 ?: throw IllegalStateException("وصل إطار فارغ أو غير صالح من Android")
             try {
-                val fingerprint = visualFingerprint(bitmap)
-                val detailedFrameChanged = captureFrameHistory.observe(bitmap)
+                val frameExclusion = overlayExclusionRegion
+                val fingerprint = visualFingerprint(bitmap, frameExclusion)
+                val detailedFrameChanged = captureFrameHistory.observe(bitmap, frameExclusion)
                 if (lastVisualFingerprint == fingerprint && !detailedFrameChanged) unchangedVisualFrames++
                 else unchangedVisualFrames = 0
                 lastVisualFingerprint = fingerprint
@@ -398,7 +406,8 @@ class ScreenAnalyzerService : Service() {
                     bitmap,
                     minuteIntervalId = intervalId.takeIf {
                         quotexClockReady && syncedQuotexNow != null && trackingTimeframe == "M1"
-                    }
+                    },
+                    excludedRegion = frameExclusion
                 )
                 // A quiet chart may legitimately render identical candle pixels.
                 // Treat it as frozen only after the visible UTC clock also stops
@@ -1021,9 +1030,14 @@ class ScreenAnalyzerService : Service() {
         )
     }
 
-    private fun visualFingerprint(bitmap: Bitmap): Long {
+    private fun visualFingerprint(
+        bitmap: Bitmap,
+        excludedRegion: NormalizedScreenRegion? = null
+    ): Long {
         if (bitmap.width <= 0 || bitmap.height <= 0) return 0L
+        val mask = excludedRegion?.toPixelBounds(bitmap.width, bitmap.height)
         var hash = -3750763034362895579L
+        var sampledPixels = 0L
         // Sample the chart body, not the clock/status/toolbars. RGB555 quantization
         // tolerates harmless anti-aliasing noise while still detecting candle movement.
         val left = (bitmap.width * 0.08f).toInt()
@@ -1036,17 +1050,56 @@ class ScreenAnalyzerService : Service() {
             for (column in 0 until 13) {
                 val x = (left + (column + 0.5) * (right - left) / 13.0)
                     .toInt().coerceIn(0, bitmap.width - 1)
+                if (mask != null &&
+                    x >= mask.left && x < mask.right &&
+                    y >= mask.top && y < mask.bottom
+                ) continue
                 val color = bitmap.getPixel(x, y)
                 val red = (color shr 19) and 0x1F
                 val green = (color shr 11) and 0x1F
                 val blue = (color shr 3) and 0x1F
                 val quantized = (red shl 10) or (green shl 5) or blue
                 hash = (hash xor quantized.toLong()) * 1099511628211L
+                sampledPixels++
             }
         }
+        hash = (hash xor sampledPixels) * 1099511628211L
         hash = (hash xor bitmap.width.toLong()) * 1099511628211L
         hash = (hash xor bitmap.height.toLong()) * 1099511628211L
         return hash
+    }
+
+    private fun scheduleOverlayRegionRefresh() {
+        mainHandler.removeCallbacks(overlayRegionRefresh)
+        mainHandler.postDelayed(overlayRegionRefresh, 32L)
+    }
+
+    private fun refreshOverlayExclusionRegion() {
+        val current = overlay
+        if (current == null || current.parent == null || current.width <= 0 || current.height <= 0) {
+            overlayExclusionRegion = null
+            return
+        }
+
+        val location = IntArray(2)
+        current.getLocationOnScreen(location)
+        val realMetrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        val display = windowManager?.defaultDisplay
+        @Suppress("DEPRECATION")
+        display?.getRealMetrics(realMetrics)
+
+        val fallbackMetrics = resources.displayMetrics
+        val screenWidth = realMetrics.widthPixels.takeIf { it > 0 } ?: fallbackMetrics.widthPixels
+        val screenHeight = realMetrics.heightPixels.takeIf { it > 0 } ?: fallbackMetrics.heightPixels
+        overlayExclusionRegion = NormalizedScreenRegion.fromScreenBounds(
+            left = location[0],
+            top = location[1],
+            right = location[0] + current.width,
+            bottom = location[1] + current.height,
+            screenWidth = screenWidth,
+            screenHeight = screenHeight
+        )
     }
 
     private fun imageToBitmap(image: Image): Bitmap? {
@@ -1078,6 +1131,7 @@ class ScreenAnalyzerService : Service() {
         if (current != null && params != null && current.parent != null) {
             try {
                 windowManager?.updateViewLayout(current, params)
+                scheduleOverlayRegionRefresh()
             } catch (_: Exception) { }
         }
     }
@@ -1214,7 +1268,10 @@ class ScreenAnalyzerService : Service() {
         }
 
         try {
-            if (overlay?.parent == null) windowManager?.addView(overlay, overlayParams)
+            if (overlay?.parent == null) {
+                windowManager?.addView(overlay, overlayParams)
+            }
+            scheduleOverlayRegionRefresh()
         } catch (error: Exception) {
             VisionStateStore.setStatus(this, projection != null, "تعذر عرض النافذة المصغرة: " + (error.message ?: "خطأ"))
         }
@@ -1272,6 +1329,7 @@ class ScreenAnalyzerService : Service() {
                 decision.reason + " لا تدخل الآن؛ لم يكتمل إعداد الاستراتيجية المختارة بتأكيد صالح."
         } + " • العدّ: " + secondsToEntry + " ث"
 
+        scheduleOverlayRegionRefresh()
         showOverlay()
     }
 
@@ -1281,6 +1339,8 @@ class ScreenAnalyzerService : Service() {
         }.format(Date(epochMillis))
 
     private fun hideOverlay() {
+        mainHandler.removeCallbacks(overlayRegionRefresh)
+        overlayExclusionRegion = null
         try {
             if (overlay?.parent != null) windowManager?.removeView(overlay)
         } catch (_: Exception) { }
