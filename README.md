@@ -49,14 +49,15 @@ An exact 0.000-second publication from screen capture cannot be guaranteed: Andr
 - The paper journal now records strategy name, pair and detected market regime, and tracks all 100 names.
 - `StrategyPerformanceRanking` uses the Wilson 95% lower confidence bound rather than raw win-rate sorting.
 - A ranking is used only when every currently qualified candidate has at least 25 resolved win/loss outcomes for the same pair and regime. If this condition is not met, the service uses deterministic catalogue order among the setups that qualify and explicitly labels the ranking as unproven.
+- User-facing neutral states are `WAIT` when valid data exists but no strategy setup qualifies, and `NO DATA` when capture/history is missing or stale.
 - The screen-derived paper journal is not a verified broker execution log. It must not be described as a historical backtest or a calibrated probability.
 
 ## Backtesting
 
-- `IndependentStrategyBacktestingEngine` evaluates each of the 100 rule engines separately using chronological OHLC input.
+- `IndependentStrategyBacktestingEngine` evaluates each of the 100 rule engines separately using chronological OHLC input. The app exposes this through a CSV/M1 import panel; enter the symbol and actual net payout ratio before running.
 - For each target candle, the predictor receives only the closed history strictly before the target. The target candle is used only to score the prediction.
 - It groups trades by strategy and detected market regime and delegates chronological training/calibration/out-of-sample metrics to `OutOfSampleBacktestingEngine`.
-- At least ten signals are required for an individual engine to produce the three-way walk-forward report.
+- At least 50 signals are required for an individual engine to produce a three-way 60/20/20 walk-forward report, leaving at least 10 outcomes in the final out-of-sample partition.
 - This is a **closed-candle setup proxy**, not an exact reproduction of the live signal: ordinary M1 OHLC files do not contain the screenshot of the still-forming candle taken five seconds before its close. Exact parity needs timestamped intraminute snapshots.
 - The imported payout ratio must reflect the actual observed payout. At payout ratio (r), the break-even win rate before other costs is (1/(1+r)). For an 80% net payout this is about 55.6%; a 50% win rate is not profitable under that payout.
 

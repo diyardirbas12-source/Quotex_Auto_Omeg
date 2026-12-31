@@ -246,3 +246,8 @@
 - لا يجوز استخدام بيانات الشمعة المستهدفة أو أي شمعة لاحقة عند تكوين التوقع التاريخي.
 - يجب فصل التدريب والمعايرة والاختبار النهائي زمنياً، مع تضمين العائد الصافي وفق نسبة الدفع الفعلية.
 - لا يوجد في هذا المستودع ضمان ربحي أو نتائج اختبار حي مثبتة للاستراتيجيات المئة.
+
+
+## Walk-forward reporting threshold
+
+The three-way chronological report is withheld until a strategy has at least 50 completed historical signals. With the default 60% / 20% / 20% split, this leaves at least 10 outcomes in the final out-of-sample partition. Fewer signals are displayed as an insufficient sample, not as a performance result.

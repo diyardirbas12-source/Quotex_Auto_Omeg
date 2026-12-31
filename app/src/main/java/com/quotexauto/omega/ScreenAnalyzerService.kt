@@ -1111,7 +1111,7 @@ class ScreenAnalyzerService : Service() {
                 setTextColor(android.graphics.Color.rgb(46, 220, 190))
             }
             signalText = TextView(this).apply {
-                text = "SCAN · 0"
+                text = "NO DATA · 0"
                 textSize = 13f
                 setPadding(dp(7), 0, dp(4), 0)
                 setTextColor(android.graphics.Color.rgb(255, 200, 105))
@@ -1230,10 +1230,12 @@ class ScreenAnalyzerService : Service() {
     ) {
         val decision = analysis.decision
         val hasSignal = decision.signal == "UP" || decision.signal == "DOWN"
-        val direction = when (decision.signal) {
-            "UP" -> "صعود ↑"
-            "DOWN" -> "هبوط ↓"
-            else -> "تحليل"
+        val direction = when {
+            decision.signal == "UP" -> "UP ↑"
+            decision.signal == "DOWN" -> "DOWN ↓"
+            decision.closedCandles < IndependentMarketStrategyRouter.REQUIRED_CANDLES ||
+                analysis.diagnostics.visualFreezeFrames >= 7 -> "NO DATA"
+            else -> "WAIT"
         }
         signalText?.text = direction
         signalText?.setTextColor(when (decision.signal) {

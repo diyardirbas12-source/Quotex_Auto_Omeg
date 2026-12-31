@@ -38,7 +38,7 @@ data class IndependentStrategyBacktestReport(
 object IndependentStrategyBacktestingEngine {
     const val MAX_HISTORY_CANDLES = 5_000
     const val MAX_LOOKBACK_CANDLES = 80
-    const val MIN_OOS_SIGNALS = 10
+    const val MIN_OOS_SIGNALS = 50
 
     private data class StrategyAccumulator(
         val trades: MutableList<BacktestTrade> = mutableListOf(),

@@ -53,6 +53,45 @@ class IndependentStrategyPack100Test {
         }
     }
 
+    @Test
+    fun closedCandleBacktestTestsAllEnginesWithoutReadingTheTargetCandle() {
+        val history = OhlcHistory(
+            asset = "EURUSD",
+            timeframe = "M1",
+            bars = (0 until 80).map { i ->
+                val close = 1.1000 + i * 0.00005 + sin(i * 0.61) * 0.00010
+                val open = close - 0.00004
+                OhlcBar(
+                    timestampMillis = i * 60_000L,
+                    open = open,
+                    high = maxOf(open, close) + 0.00003,
+                    low = minOf(open, close) - 0.00003,
+                    close = close
+                )
+            }
+        )
+        val original = IndependentStrategyBacktestingEngine.evaluate(history, payoutRatio = 0.80)
+        val last = history.bars.last()
+        val reversedTargetClose = last.open - 0.00020
+        val changedTarget = last.copy(
+            close = reversedTargetClose,
+            high = last.open + 0.00003,
+            low = reversedTargetClose - 0.00003
+        )
+        val changedHistory = history.copy(bars = history.bars.dropLast(1) + changedTarget)
+        val changed = IndependentStrategyBacktestingEngine.evaluate(changedHistory, payoutRatio = 0.80)
+
+        assertEquals(100, original.enginesTested)
+        assertEquals(100, changed.enginesTested)
+        assertEquals(40, original.testedTargetCandles)
+        assertEquals(
+            original.rows.map { Triple(it.strategyId, it.setupSamples, it.eligibleTargets) },
+            changed.rows.map { Triple(it.strategyId, it.setupSamples, it.eligibleTargets) }
+        )
+        assertTrue(original.rows.all { it.outOfSampleReport == null })
+        assertTrue(changed.rows.all { it.outOfSampleReport == null })
+    }
+
     private fun makeBars(rising: Boolean, choppy: Boolean = false): List<VisualCandle> =
         (0 until 80).map { i ->
             val direction = if (rising) 1.0 else -1.0
