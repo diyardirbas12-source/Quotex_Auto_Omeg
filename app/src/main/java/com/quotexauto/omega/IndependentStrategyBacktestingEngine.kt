@@ -79,7 +79,7 @@ object IndependentStrategyBacktestingEngine {
                 invalidTargets++
                 continue
             }
-            if (source.size != bars.size || prefix.size < 30 ||
+            if (prefix.size < 30 ||
                 (history.expectedIntervalMillis != null &&
                     !hasContinuousWindow(source, prefixStart, targetIndex, history.expectedIntervalMillis))
             ) {
@@ -91,7 +91,8 @@ object IndependentStrategyBacktestingEngine {
             val family = IndependentStrategyPack100.familyFor(regime.regime) ?: continue
             val actualDirection = CandleOutcomeMath.direction(
                 target.open, target.high, target.low, target.close
-            ) ?: run {
+            )
+            if (actualDirection == null) {
                 invalidTargets++
                 continue
             }
