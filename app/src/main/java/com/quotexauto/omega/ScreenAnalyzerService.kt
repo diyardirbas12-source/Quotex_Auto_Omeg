@@ -564,18 +564,20 @@ class ScreenAnalyzerService : Service() {
                         chartMinuteAligned &&
                         historyReady &&
                         visualReady
-                val lastThreeClosedCandles = visionResult.closedCandles.takeLast(3)
-                val isStandalone100Engine =
-                    IndependentStrategyCatalogue.byName(liveCandidate.strategyName) != null
-                // The 100-engine rules already include their own setup + forming-candle
-                // confirmation. Do not silently add a second Price Action strategy gate.
-                val priceActionEvaluation = if (hasDirection && !isStandalone100Engine) {
-                    priceActionGate.evaluate(liveCandidate, lastThreeClosedCandles)
+                // Apply the same last-mile M1 gate to every catalogue engine and
+                // every legacy engine. No strategy is allowed to bypass it.
+                val entryQuality = if (hasDirection) {
+                    UniversalM1EntryGate.evaluate(
+                        candidate = liveCandidate,
+                        closedCandles = visionResult.closedCandles,
+                        formingCandle = visionResult.allCandles.lastOrNull(),
+                        minimumScore = IndependentMarketStrategyRouter.MIN_FINAL_SCORE
+                    )
                 } else null
-                val scoreReady =
-                    liveCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE
-                val strategyConfirmationReady =
-                    isStandalone100Engine || priceActionEvaluation?.confirmed == true
+                val scoreReady = entryQuality?.adjustedScore?.let {
+                    it >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE
+                } == true
+                val strategyConfirmationReady = entryQuality?.accepted == true
                 val candidateQualified =
                     frameReady &&
                         hasDirection &&
@@ -597,21 +599,27 @@ class ScreenAnalyzerService : Service() {
                             "جودة قراءة الشموع غير كافية؛ أعد ضبط الرسم."
                         !hasDirection ->
                             "لم ينتج المحرك المستقل المختار اتجاه UP/DOWN بعد."
+                        !strategyConfirmationReady ->
+                            entryQuality?.reason ?: "لم يجتز المرشح فحص الدخول العام."
                         !scoreReady ->
-                            "قوة المرشح أقل من الحد الثابت " +
+                            "درجة الدخول بعد الفحص العام أقل من الحد الثابت " +
                                 IndependentMarketStrategyRouter.MIN_FINAL_SCORE + "/100."
-                        !isStandalone100Engine && priceActionEvaluation == null ->
-                            "لا تتوفر آخر ثلاث شموع M1 مغلقة لتأكيد الضغط الاتجاهي للمحرك الاحتياطي."
-                        isStandalone100Engine ->
-                            "استراتيجية مستقلة: اجتازت قاعدة الإعداد ومرشح الشمعة الخاص بها؛ لا تُستخدم أصوات استراتيجية أخرى."
-                        else -> priceActionEvaluation?.reason ?: "لم يكتمل تأكيد Price Action للمحرك الاحتياطي."
+                        else ->
+                            entryQuality?.diagnostics ?: "اجتاز الاتجاه فحص الدخول العام."
                     }
 
                     if (signalTimingGate.isFinalizationTime(now)) {
-                        val finalCandidate = when {
-                            !candidateQualified || !frameReady -> null
-                            isStandalone100Engine -> liveCandidate
-                            else -> priceActionEvaluation?.decision
+                        val finalCandidate = if (!candidateQualified || !frameReady) {
+                            null
+                        } else {
+                            entryQuality?.let { quality ->
+                                liveCandidate.copy(
+                                    strengthScore = quality.adjustedScore,
+                                    reason = liveCandidate.reason +
+                                        " | فحص الدخول العام: " + quality.reason +
+                                        " " + quality.diagnostics
+                                )
+                            }
                         }
                         if (finalCandidate != null &&
                             finalCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE) {
@@ -675,9 +683,10 @@ class ScreenAnalyzerService : Service() {
                     hasLockedSignal -> stableDecision
                     hasLiveCandidate -> rawAnalysis.decision.copy(
                         signal = "SCAN",
-                        directionBias = rawAnalysis.decision.directionBias + " — مرشح فني غير مقفل",
-                        reason = rawAnalysis.decision.reason +
-                            " هذا توافق فني حي وليس إشارة دخول؛ ينتظر المحرك نافذة تثبيت التوقيت قبل إعلان UP/DOWN."
+                        directionBias = rawAnalysis.decision.directionBias + " — مرشح لم يجتز فحص الدخول بعد",
+                        reason = rawAnalysis.decision.reason + " | " +
+                            (entryQuality?.reason ?: "المرشح غير مكتمل.") +
+                            " لا تدخل قبل ظهور إشارة UP/DOWN المقفلة."
                     )
                     else -> rawAnalysis.decision
                 }
