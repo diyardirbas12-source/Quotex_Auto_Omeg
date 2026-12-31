@@ -68,3 +68,10 @@ Ordinary M1 OHLC files do not contain the live screenshot snapshot taken shortly
 ## AUTO ADAPTIVE signal policy
 
 AUTO ADAPTIVE continues to select and evaluate one independent strategy at a time. Its entry threshold is calibrated using only resolved paper outcomes for the same strategy, asset pair, and market regime. It waits for at least 20 decisive outcomes before adapting, uses a conservative Bayesian prior and Wilson confidence bounds, lowers the threshold by at most 5 points after sustained strong evidence, and raises it by up to 10 points when performance is weak. Four or more consecutive losses add a temporary threshold penalty. Missing, stale, tied, or unresolved outcomes are not treated as wins or losses. These controls affect signal admission only; they do not guarantee a win rate or profitability.
+
+
+## Per-candle directional forecast
+
+When at least 40 valid closed M1 candles, a valid forming candle, a synchronized Quotex clock, and a verified M1 chart are available, Q-ENGINE computes a separate UP/DOWN forecast for the next M1 candle. The forecast layer uses EMA trend, short-horizon momentum, price-path efficiency, the forming candle's body/close location, and regime-weighted mean reversion. It is not one of the ten entry strategies and does not change their independent entry conditions.
+
+The overlay labels this separately as `PRED CALL` or `PRED PUT`; `ENTRY WAIT` still means no strategy-qualified trade. A forecast is frozen for its target minute during the finalization window and is later scored against that pair's observed closed-candle direction. The app keeps the latest 100 resolved forecasts per pair. Its 0–100 forecast-strength value is a technical score, not a probability of success. Invalid, stale, misaligned, or insufficient screen data suppresses forecasting rather than fabricating a direction.
