@@ -227,7 +227,7 @@ object AtlasAutoStrategySelector {
         val result = if (ranked == null || selected == null) {
             AtlasAutoSelectionResult(
                 null, regime.label, 0, 0,
-                "تعذر ترتيب المرشحين المؤهلين؛ لم يصدر AUTO إشارة بديلة."
+                "لم يتبقَّ محرك قابل للاختيار بعد فحص الأداء؛ إذا كان العائد الصافي محفوظاً فقد تم إيقاف المرشحين الذين أظهرت آخر نتائجهم دليلاً إحصائياً على أداء دون حد التعادل. أعد اختبار المحرك يدوياً على بيانات جديدة."
             )
         } else {
             val transitionNote = if (state.regime == IndependentMarketRegime.TRANSITIONAL) {
