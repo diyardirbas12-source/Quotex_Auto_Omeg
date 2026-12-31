@@ -172,31 +172,50 @@ object AtlasStrategyRouter {
         }
 
         val base = diagnosticBase.copy(closedCandles = closed.size)
+        val activePair = PaperSignalJournal.activePair(context)
+        val calibrationRegime = autoSelection?.marketRegime ?: choice.category
         val decision = when (choice.id) {
             "ALLIGATOR" -> M1AlligatorStrategy.evaluate(
                 visibleClosedCandles = closed, diagnosticBase = base,
-                formingCandle = trigger, minimumScore = 65
+                formingCandle = trigger,
+                minimumScore = IndependentStrategyAdaptiveLearner.minimumScore(
+                    context, "ALLIGATOR", activePair, calibrationRegime,
+                    M1AlligatorStrategy.MIN_SCORE
+                )
             )
-            "MACD_HISTOGRAM" -> MacdHistogramIndependentStrategy.evaluate(closed, trigger, base)
-            "SUPERTREND" -> SupertrendIndependentStrategy.evaluate(closed, trigger, base)
+            "MACD_HISTOGRAM" -> MacdHistogramIndependentStrategy.evaluate(
+                closed, trigger, base,
+                minimumScore = IndependentStrategyAdaptiveLearner.minimumScore(
+                    context, "MACD_HISTOGRAM", activePair, calibrationRegime, 75
+                )
+            )
+            "SUPERTREND" -> SupertrendIndependentStrategy.evaluate(
+                closed, trigger, base,
+                minimumScore = IndependentStrategyAdaptiveLearner.minimumScore(
+                    context, "SUPERTREND", activePair, calibrationRegime, 75
+                )
+            )
             "BOLLINGER" -> {
-                val pair = PaperSignalJournal.activePair(context)
                 val tuning = BollingerMaAdaptiveLearner.tuning(
-                    context, BollingerBandsOnlyStrategy.SETUP_KEY, pair
+                    context, BollingerBandsOnlyStrategy.SETUP_KEY, activePair
                 )
                 BollingerBandsOnlyStrategy.evaluate(closed, trigger, tuning, base)
             }
             "MOVING_AVERAGE" -> {
-                val pair = PaperSignalJournal.activePair(context)
                 val tuning = BollingerMaAdaptiveLearner.tuning(
-                    context, MovingAverageOnlyStrategy.SETUP_KEY, pair
+                    context, MovingAverageOnlyStrategy.SETUP_KEY, activePair
                 )
                 MovingAverageOnlyStrategy.evaluate(closed, trigger, tuning, base)
             }
             else -> {
                 val engine = IndependentStrategyCatalogue.byId(choice.id)
                     ?: return waitDecision("تعذر تحميل المحرك المستقل ${choice.name}.", closed.size, selectedId)
-                engine.evaluate(closed, trigger, base)
+                engine.evaluate(
+                    closed, trigger, base,
+                    minimumScore = IndependentStrategyAdaptiveLearner.minimumScore(
+                        context, engine.id, activePair, calibrationRegime, 56
+                    )
+                )
             }
         }
 
