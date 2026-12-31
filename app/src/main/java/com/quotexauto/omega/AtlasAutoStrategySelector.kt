@@ -100,7 +100,8 @@ object AtlasAutoStrategySelector {
             IndependentStrategyFamily.TREND -> {
                 if (StrategyEnablementStore.isEnabled("ALLIGATOR")) {
                     val tuning = IndependentStrategyAdaptiveLearner.minimumScore(
-                        context, "ALLIGATOR", pair, state.regime.name
+                        context, "ALLIGATOR", pair, state.regime.name,
+                        M1AlligatorStrategy.MIN_SCORE
                     )
                     add(
                         "ALLIGATOR",
@@ -113,7 +114,10 @@ object AtlasAutoStrategySelector {
                     )
                 }
                 if (StrategyEnablementStore.isEnabled("SUPERTREND")) {
-                    add("SUPERTREND", SupertrendIndependentStrategy.evaluate(prefix, last, base))
+                    val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
+                        context, "SUPERTREND", pair, state.regime.name, 75
+                    )
+                    add("SUPERTREND", SupertrendIndependentStrategy.evaluate(prefix, last, base, minimum))
                 }
                 if (StrategyEnablementStore.isEnabled("MOVING_AVERAGE")) {
                     val tuning = BollingerMaAdaptiveLearner.tuning(
@@ -132,7 +136,10 @@ object AtlasAutoStrategySelector {
             }
             IndependentStrategyFamily.MOMENTUM -> {
                 if (StrategyEnablementStore.isEnabled("MACD_HISTOGRAM")) {
-                    add("MACD_HISTOGRAM", MacdHistogramIndependentStrategy.evaluate(prefix, last, base))
+                    val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
+                        context, "MACD_HISTOGRAM", pair, state.regime.name, 75
+                    )
+                    add("MACD_HISTOGRAM", MacdHistogramIndependentStrategy.evaluate(prefix, last, base, minimum))
                 }
             }
             IndependentStrategyFamily.BREAKOUT,
