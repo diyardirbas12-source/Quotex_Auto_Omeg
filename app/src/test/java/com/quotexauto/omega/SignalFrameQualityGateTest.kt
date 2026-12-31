@@ -16,7 +16,7 @@ class SignalFrameQualityGateTest {
 
     @Test
     fun acceptsOnlyACompleteStableAndCleanFrame() {
-        val result = SignalFrameQualityGate.evaluate(diagnostics(), 50, 50)
+        val result = SignalFrameQualityGate.evaluate(diagnostics(), 40, 40)
         assertTrue(result.accepted)
         assertTrue(result.qualityPercent >= 80)
     }
@@ -24,27 +24,40 @@ class SignalFrameQualityGateTest {
     @Test
     fun rejectsMissingFormingCandleOrInsufficientHistory() {
         val noForming = diagnostics().copy(acceptedCandles = 50)
-        assertFalse(SignalFrameQualityGate.evaluate(noForming, 50, 50).accepted)
-        assertFalse(SignalFrameQualityGate.evaluate(diagnostics(), 49, 50).accepted)
+        assertFalse(SignalFrameQualityGate.evaluate(noForming, 40, 40).accepted)
+        assertFalse(SignalFrameQualityGate.evaluate(diagnostics(), 39, 40).accepted)
     }
 
     @Test
-    fun rejectsLowDetectionGeometryOrTrackingQuality() {
+    fun acceptsModerateButUsableDetectionGeometryAndTrackingQuality() {
+        assertTrue(SignalFrameQualityGate.evaluate(
+            diagnostics().copy(detectionQuality = 0.61), 40, 40
+        ).accepted)
+        assertTrue(SignalFrameQualityGate.evaluate(
+            diagnostics().copy(geometryQuality = 0.59), 40, 40
+        ).accepted)
+        assertTrue(SignalFrameQualityGate.evaluate(
+            diagnostics().copy(trackingContinuity = 0.46), 40, 40
+        ).accepted)
+    }
+
+    @Test
+    fun stillRejectsFramesBelowTheRelaxedVisualThresholds() {
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(detectionQuality = 0.65), 50, 50
+            diagnostics().copy(detectionQuality = 0.59), 40, 40
         ).accepted)
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(geometryQuality = 0.63), 50, 50
+            diagnostics().copy(geometryQuality = 0.57), 40, 40
         ).accepted)
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(trackingContinuity = 0.54), 50, 50
+            diagnostics().copy(trackingContinuity = 0.44), 40, 40
         ).accepted)
     }
 
     @Test
     fun rejectsExcessiveRejectedComponentsAndFrozenFrames() {
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(rejectedCandles = 28), 50, 50
+            diagnostics().copy(rejectedCandles = 52), 40, 40
         ).accepted)
         assertFalse(SignalFrameQualityGate.evaluate(
             diagnostics().copy(visualFreezeFrames = 7), 50, 50
