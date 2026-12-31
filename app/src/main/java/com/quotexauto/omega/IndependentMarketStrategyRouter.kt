@@ -49,11 +49,25 @@ object IndependentMarketRegimeClassifier {
             IndependentStrategyPack50.select(it, bars, null) != null
         } ?: false
         val regime = if (detectedSpecial != null && specialHasSetup) detectedSpecial else basicRegime
-        val trendMature = bars.size >= 40 &&
+        val trendMature = bars.size >= M1AlligatorStrategy.REQUIRED_CANDLES &&
             efficiency >= 0.48 && displacementAtr >= 0.75
+        // Alligator is a specialist, not an automatic default for every mature trend.
+        // Require its own closed-candle setup before locking it; otherwise choose one
+        // eligible trend-family engine so a valid trend is not stranded by Alligator's
+        // extra pullback/oscillator filters.
+        val alligatorClosedSetup = trendMature && run {
+            val candidate = M1AlligatorStrategy.evaluate(
+                visibleClosedCandles = bars.takeLast(M1AlligatorStrategy.REQUIRED_CANDLES),
+                diagnosticBase = M1AlligatorStrategy.waitDecision(
+                    "فحص جاهزية Alligator من الشموع المغلقة"
+                ),
+                formingCandle = null
+            )
+            candidate.signal == "UP" || candidate.signal == "DOWN"
+        }
         val selected = when (regime) {
             IndependentMarketRegime.TREND -> when {
-                trendMature -> M1AlligatorStrategy.STRATEGY_NAME
+                alligatorClosedSetup -> M1AlligatorStrategy.STRATEGY_NAME
                 else -> IndependentStrategyPack50.select(IndependentStrategyFamily.TREND, bars, null)?.name
                     ?: MovingAverageOnlyStrategy.NAME
             }
