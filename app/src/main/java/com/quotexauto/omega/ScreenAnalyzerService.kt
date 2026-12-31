@@ -343,10 +343,24 @@ class ScreenAnalyzerService : Service() {
             virtualDisplay?.resize(captureWidth, captureHeight, captureDensity)
             virtualDisplay?.setSurface(imageReader?.surface)
             oldReader?.close()
+            // A resized chart changes candle x-coordinates and pixel geometry.
+            // Never reuse track IDs or minute-alignment proof across that boundary.
+            ChartVisionAnalyzer.resetTracking()
+            chartMinuteAlignmentGuard.reset()
+            minuteLatch.reset()
+            latchedDecision = AtlasStrategyRouter.waitDecision(
+                "تغيّرت أبعاد شاشة الالتقاط؛ أعيد بناء تتبع الشموع والتحقق من هوية الشمعة الجارية.",
+                0,
+                AtlasStrategySelectionStore.selectedId(this)
+            )
+            captureFrameHistory.clear()
+            lastVisualFingerprint = null
+            unchangedVisualFrames = 0
+            AtlasAutoStrategySelector.reset()
             VisionStateStore.setStatus(
                 this, true,
                 "تغيرت أبعاد الالتقاط إلى " + captureWidth + "×" + captureHeight +
-                    "؛ أعيد ضبط محلل الرسم"
+                    "؛ أعيد ضبط تتبع الشموع ومحاذاة الدقيقة قبل استئناف الإشارات."
             )
         } catch (error: Exception) {
             val message = "فشل ضبط أبعاد التقاط الشاشة: " + (error.message ?: "خطأ")
@@ -734,7 +748,8 @@ class ScreenAnalyzerService : Service() {
                         maxMs = maxCaptureLatencyMs,
                         samples = captureLatencySamples.size
                     ),
-                    clockOffsetMillis
+                    clockOffsetMillis,
+                    qualificationReason = lastQualificationReason
                 )
                 val targetIntervalForOverlay = when {
                     (stableDecision.signal == "UP" || stableDecision.signal == "DOWN") &&
