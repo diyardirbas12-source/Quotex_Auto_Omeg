@@ -538,25 +538,9 @@ class ScreenAnalyzerService : Service() {
                         chartMinuteAligned &&
                         historyReady &&
                         visualReady
-                // Apply the same last-mile M1 gate to every catalogue engine and
-                // every legacy engine. No strategy is allowed to bypass it.
-                val entryQuality = if (hasDirection) {
-                    UniversalM1EntryGate.evaluate(
-                        candidate = liveCandidate,
-                        closedCandles = visionResult.closedCandles,
-                        formingCandle = visionResult.allCandles.lastOrNull(),
-                        minimumScore = AtlasStrategyRouter.MIN_FINAL_SCORE
-                    )
-                } else null
-                val scoreReady = entryQuality?.adjustedScore?.let {
-                    it >= AtlasStrategyRouter.MIN_FINAL_SCORE
-                } == true
-                val strategyConfirmationReady = entryQuality?.accepted == true
-                val candidateQualified =
-                    frameReady &&
-                        hasDirection &&
-                        scoreReady &&
-                        strategyConfirmationReady
+                // The selected strategy enforces its own technical setup and score threshold.
+                // This boundary only checks frame quality, clock alignment and direction validity.
+                val candidateQualified = StrategySignalAdmission.canPublish(frameReady, liveCandidate)
 
                 if (inSignalWindow && !minuteLatch.isLockedFor(nextIntervalId)) {
                     lastQualificationReason = when {
@@ -573,33 +557,16 @@ class ScreenAnalyzerService : Service() {
                             frameQuality.reason
                         !hasDirection ->
                             "لم ينتج المحرك المستقل المختار اتجاه UP/DOWN بعد."
-                        !strategyConfirmationReady ->
-                            entryQuality?.reason ?: "لم يجتز المرشح فحص الدخول العام."
-                        !scoreReady ->
-                            "درجة الدخول بعد الفحص العام أقل من الحد الثابت " +
-                                AtlasStrategyRouter.MIN_FINAL_SCORE + "/100."
                         else ->
-                            entryQuality?.diagnostics ?: "اجتاز الاتجاه فحص الدخول العام."
+                            "اجتاز المحرك المختار شروطه الفنية؛ جودة بيانات الشاشة ومحاذاة الدقيقة مقبولتان."
                     }
 
                     if (signalTimingGate.isFinalizationTime(now)) {
-                        val finalCandidate = if (!candidateQualified || !frameReady) {
-                            null
-                        } else {
-                            entryQuality?.let { quality ->
-                                liveCandidate.copy(
-                                    strengthScore = quality.adjustedScore,
-                                    reason = liveCandidate.reason +
-                                        " | فحص الدخول العام: " + quality.reason +
-                                        " " + quality.diagnostics
-                                )
-                            }
-                        }
-                        if (finalCandidate != null &&
-                            finalCandidate.strengthScore >= AtlasStrategyRouter.MIN_FINAL_SCORE) {
+                        val finalCandidate = liveCandidate.takeIf { candidateQualified }
+                        if (finalCandidate != null) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
-                                    " ثُبتت الإشارة في نافذة 5.0–4.5 ثانية قبل بداية الدقيقة بعد اجتياز مرشح الدخول العام وفحص حداثة الحركة والامتداد السعري."
+                                    " ثُبتت الإشارة في نافذة 5.0–4.5 ثانية قبل بداية الدقيقة بعد اجتياز شروط الاستراتيجية المختارة وفحص جودة بيانات الشاشة ومحاذاة الدقيقة."
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
@@ -613,7 +580,7 @@ class ScreenAnalyzerService : Service() {
                 }
 
                 val stableDecision = latchedDecision ?: AtlasStrategyRouter.waitDecision(
-                    "بانتظار محاذاة الشموع واجتياز مرشح صلاحية الدخول العام للمحرك المختار.",
+                    "بانتظار محاذاة الشموع واجتياز فحص جودة بيانات الشاشة للمحرك المختار.",
                     0,
                     selectedEngine
                 )
@@ -660,10 +627,9 @@ class ScreenAnalyzerService : Service() {
                     hasLockedSignal -> stableDecision
                     hasLiveCandidate -> rawAnalysis.decision.copy(
                         signal = "SCAN",
-                        directionBias = rawAnalysis.decision.directionBias + " — مرشح لم يجتز فحص الدخول بعد",
-                        reason = rawAnalysis.decision.reason + " | " +
-                            (entryQuality?.reason ?: "المرشح غير مكتمل.") +
-                            " لا تدخل قبل ظهور إشارة UP/DOWN المقفلة."
+                        directionBias = rawAnalysis.decision.directionBias + " — مرشح غير مقفل",
+                        reason = rawAnalysis.decision.reason +
+                            " | بانتظار اكتمال شروط النشر الزمنية وجودة بيانات الشاشة. لا تدخل قبل ظهور إشارة UP/DOWN المقفلة."
                     )
                     else -> rawAnalysis.decision
                 }
@@ -736,9 +702,9 @@ class ScreenAnalyzerService : Service() {
                         "إشارة " + (if (stableDecision.signal == "UP") "صعود" else "هبوط") +
                             "؛ دخول " + entryClockText + " UTC، انتهاء " + expiryClockText + "."
                     inSignalWindow ->
-                        "يجري تقييم الاستراتيجية المختارة عبر مرشح الدخول العام؛ نافذة تثبيت الإشارة 5.0–4.5 ثانية قبل الدقيقة التالية."
+                        "يجري تقييم المحرك المختار؛ نافذة تثبيت الإشارة 5.0–4.5 ثانية قبل الدقيقة التالية بعد فحص جودة البيانات."
                     hasLiveCandidate && !hasLockedSignal ->
-                        "مرشح فني قوي مكتمل الشروط؛ بانتظار نافذة تثبيت الدخول. لا تدخل قبل ظهور الإشارة المقفلة."
+                        "المحرك أصدر مرشحاً فنياً؛ بانتظار نافذة تثبيت الدخول واجتياز فحص جودة البيانات."
                     signalTimingGate.isDeadlineMissed(now) &&
                         !minuteLatch.isLockedFor(intervalId + 1L) ->
                         "لم يكتمل إعداد الاستراتيجية المختارة؛ يستمر الفحص للدقيقة التالية."
