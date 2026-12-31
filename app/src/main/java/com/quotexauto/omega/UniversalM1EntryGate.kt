@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
  * placed directly into a nearby opposing swing level. It does not create or
  * reverse a signal and does not treat a technical score as a win probability.
  */
-enum class TrioGateFamily { TREND, MOMENTUM, RANGE, BREAKOUT, REVERSAL }
+enum class TrioGateFamily { TREND, MOMENTUM, RANGE, BREAKOUT, REVERSAL, NEUTRAL }
 
 data class UniversalM1EntryGateResult(
     val accepted: Boolean,
@@ -27,7 +27,7 @@ object UniversalM1EntryGate {
     const val DEFAULT_MIN_SCORE = TrioStrategyRouter.MIN_FINAL_SCORE
 
     private const val ATR_PERIOD = 14
-    private const val MAX_TRIGGER_RANGE_ATR = 2.60
+    private const val MAX_TRIGGER_RANGE_ATR = 2.40
     private const val MAX_TREND_EXTENSION_ATR = 1.85
     private const val LATE_MOVE_ATR = 2.10
     private const val SWING_BUFFER_ATR = 0.18
@@ -64,17 +64,24 @@ object UniversalM1EntryGate {
         val directionalProgressAtr = sign * (trigger.close - closedCandles.last().close) / atr
         val family = strategyFamily(candidate)
 
-        if (bodyRatio < 0.12) {
-            return reject("جسم شمعة التأكيد ضعيف (${percent(bodyRatio)}%)؛ لا يكفي لتأكيد اتجاه الدخول.")
+        // Range and reversal setups are allowed smaller continuation distance,
+        // but every family must still show a meaningful trigger body and close.
+        val meanReversionFamily = family == TrioGateFamily.RANGE || family == TrioGateFamily.REVERSAL
+        val minimumBodyRatio = if (meanReversionFamily) 0.14 else 0.16
+        val minimumDirectionalClose = if (meanReversionFamily) 0.57 else 0.58
+        val minimumProgressAtr = if (meanReversionFamily) 0.025 else 0.04
+
+        if (bodyRatio < minimumBodyRatio) {
+            return reject("جسم شمعة التأكيد ضعيف (${percent(bodyRatio)}%)؛ الحد لهذه العائلة ${percent(minimumBodyRatio)}%.")
         }
-        if (directionalClose < 0.56) {
+        if (directionalClose < minimumDirectionalClose) {
             return reject("إغلاق شمعة التأكيد ليس قريباً بما يكفي من طرفها الموافق لـ ${candidate.signal}.")
         }
         if (triggerRangeAtr !in 0.10..MAX_TRIGGER_RANGE_ATR) {
             return reject("مدى شمعة التأكيد غير مناسب: ${decimal(triggerRangeAtr)} ATR.")
         }
-        if (directionalProgressAtr < 0.015) {
-            return reject("السعر لم يحقق تقدماً فعلياً باتجاه ${candidate.signal} مقارنة بآخر إغلاق.")
+        if (directionalProgressAtr < minimumProgressAtr) {
+            return reject("التقدم باتجاه ${candidate.signal} ضعيف (${decimal(directionalProgressAtr)} ATR)؛ الحد ${decimal(minimumProgressAtr)} ATR.")
         }
 
         val closes = closedCandles.map { it.close }
@@ -169,18 +176,32 @@ object UniversalM1EntryGate {
     )
 
     internal fun strategyFamily(candidate: IndicatorDecision): TrioGateFamily {
-        val name = candidate.strategyName.uppercase()
+        // Resolve the family from registry metadata, not substrings in a display
+        // name. This matters for reversal/range engines whose names also contain
+        // words such as MACD, trend, breakout, or oscillator.
+        val independent = IndependentStrategyCatalogue.byName(candidate.strategyName)
+        if (independent != null) {
+            return when (independent.family) {
+                IndependentStrategyFamily.TREND -> TrioGateFamily.TREND
+                IndependentStrategyFamily.RANGE -> TrioGateFamily.RANGE
+                IndependentStrategyFamily.BREAKOUT -> TrioGateFamily.BREAKOUT
+                IndependentStrategyFamily.REVERSAL -> TrioGateFamily.REVERSAL
+                IndependentStrategyFamily.MOMENTUM -> TrioGateFamily.MOMENTUM
+            }
+        }
+
+        val name = candidate.strategyName.uppercase(java.util.Locale.ROOT)
         return when {
-            name.contains("MACD") -> TrioGateFamily.MOMENTUM
             name.contains("ALLIGATOR") || name.contains("SUPERTREND") ||
-                name.contains("MOVING AVERAGE") || name.contains("EMA") ||
-                name.contains("TREND CONTINUATION") -> TrioGateFamily.TREND
-            name.contains("BOLLINGER") || name.contains("BBMA") ||
-                candidate.marketRegime.contains("عرضي") -> TrioGateFamily.RANGE
+                name.contains("MOVING AVERAGE") || name.contains("EMA") -> TrioGateFamily.TREND
+            name.contains("BOLLINGER") -> TrioGateFamily.RANGE
+            name.contains("MACD HISTOGRAM") -> TrioGateFamily.MOMENTUM
             candidate.marketRegime.contains("اختراق") -> TrioGateFamily.BREAKOUT
             candidate.marketRegime.contains("انعكاس") -> TrioGateFamily.REVERSAL
+            candidate.marketRegime.contains("عرضي") -> TrioGateFamily.RANGE
             candidate.marketRegime.contains("زخم") -> TrioGateFamily.MOMENTUM
-            else -> TrioGateFamily.TREND
+            candidate.marketRegime.contains("اتجاه") -> TrioGateFamily.TREND
+            else -> TrioGateFamily.NEUTRAL
         }
     }
 
