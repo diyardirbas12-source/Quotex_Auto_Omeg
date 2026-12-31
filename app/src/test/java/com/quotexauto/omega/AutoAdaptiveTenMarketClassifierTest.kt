@@ -98,8 +98,8 @@ class AutoAdaptiveTenMarketClassifierTest {
         val forming = candle(
             index = bars.last().x + 1,
             open = open,
-            high = open + 0.00015,
-            low = open - 0.00015,
+            high = open + 0.00003,
+            low = open - 0.00003,
             close = open + 0.00001
         )
 
