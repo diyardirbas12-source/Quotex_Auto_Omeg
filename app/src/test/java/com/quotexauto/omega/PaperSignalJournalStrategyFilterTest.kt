@@ -16,9 +16,13 @@ class PaperSignalJournalStrategyFilterTest {
     }
 
     @Test
-    fun legacyStrategiesAreNoLongerTracked() {
-        assertFalse(PaperSignalJournal.isTrackedStrategy(MovingAverageOnlyStrategy.NAME))
-        assertFalse(PaperSignalJournal.isTrackedStrategy(BollingerBandsOnlyStrategy.NAME))
+    fun allAtlasEnginesAreTrackedAndUnrelatedLegacyLabelsAreNot() {
+        assertTrue(PaperSignalJournal.isTrackedStrategy(MovingAverageOnlyStrategy.NAME))
+        assertTrue(PaperSignalJournal.isTrackedStrategy(BollingerBandsOnlyStrategy.NAME))
+        IndependentStrategyCatalogue.names().forEach { name ->
+            assertTrue("Missing independent strategy in paper journal: $name",
+                PaperSignalJournal.isTrackedStrategy(name))
+        }
         assertFalse(PaperSignalJournal.isTrackedStrategy("M1 Trend Pullback Continuation"))
         assertFalse(PaperSignalJournal.isTrackedStrategy("M1 False Breakout Reversal"))
         assertFalse(PaperSignalJournal.isTrackedStrategy("Donchian Channel Breakout"))
