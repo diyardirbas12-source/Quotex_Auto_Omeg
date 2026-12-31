@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Text(state.signal, color = signalColor, fontSize = 34.sp)
                                 Text("ENGINE STRENGTH: " + state.score + "/100  ·  REQUIRED: 62", color = Color.White, fontSize = 13.sp)
-                                Text("ENGINE: " + state.strategy, color = Color.White, fontSize = 15.sp)
+                                Text("ENGINE: " + state.engineName, color = Color.White, fontSize = 15.sp)
                                 Text("MARKET STATE: " + state.regime, color = Color.LightGray, fontSize = 12.sp)
                                 Text(
                                     "Candles: " + state.candleCount +
