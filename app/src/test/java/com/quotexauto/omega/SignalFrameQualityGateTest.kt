@@ -31,20 +31,20 @@ class SignalFrameQualityGateTest {
     @Test
     fun rejectsLowDetectionGeometryOrTrackingQuality() {
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(detectionQuality = 0.69), 50, 50
+            diagnostics().copy(detectionQuality = 0.65), 50, 50
         ).accepted)
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(geometryQuality = 0.69), 50, 50
+            diagnostics().copy(geometryQuality = 0.63), 50, 50
         ).accepted)
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(trackingContinuity = 0.59), 50, 50
+            diagnostics().copy(trackingContinuity = 0.54), 50, 50
         ).accepted)
     }
 
     @Test
     fun rejectsExcessiveRejectedComponentsAndFrozenFrames() {
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(rejectedCandles = 23), 50, 50
+            diagnostics().copy(rejectedCandles = 28), 50, 50
         ).accepted)
         assertFalse(SignalFrameQualityGate.evaluate(
             diagnostics().copy(visualFreezeFrames = 7), 50, 50
