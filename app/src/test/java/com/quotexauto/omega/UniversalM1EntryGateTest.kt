@@ -97,19 +97,21 @@ class UniversalM1EntryGateTest {
     }
 
     @Test
-    fun familyDetectionCoversEveryRegisteredEngineAndLegacyEngine() {
-        IndependentStrategyCatalogue.all().forEach { engine ->
-            val decision = candidate("DOWN", engine.name)
-            assertEquals(engine.family, UniversalM1EntryGate.strategyFamily(decision))
-        }
+    fun familyDetectionCoversOnlyTheThreeStandaloneEngines() {
         assertEquals(
-            IndependentStrategyFamily.TREND,
-            UniversalM1EntryGate.strategyFamily(candidate("DOWN", MovingAverageOnlyStrategy.NAME))
+            TrioGateFamily.TREND,
+            UniversalM1EntryGate.strategyFamily(candidate("DOWN", "Alligator"))
         )
         assertEquals(
-            IndependentStrategyFamily.RANGE,
+            TrioGateFamily.MOMENTUM,
             UniversalM1EntryGate.strategyFamily(
-                candidate("UP", BollingerBandsOnlyStrategy.NAME, "سوق عرضي")
+                candidate("DOWN", "MACD Histogram", "زخم سعري")
+            )
+        )
+        assertEquals(
+            TrioGateFamily.TREND,
+            UniversalM1EntryGate.strategyFamily(
+                candidate("DOWN", "Supertrend", "اتجاه واضح")
             )
         )
     }
