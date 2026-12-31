@@ -92,6 +92,7 @@ object PaperSignalJournal {
         (
             listOf(
                 M1AlligatorStrategy.STRATEGY_NAME,
+                TrioStrategyEngine.ALLIGATOR.title,
                 MacdHistogramIndependentStrategy.NAME,
                 SupertrendIndependentStrategy.NAME,
                 BollingerBandsOnlyStrategy.NAME,
