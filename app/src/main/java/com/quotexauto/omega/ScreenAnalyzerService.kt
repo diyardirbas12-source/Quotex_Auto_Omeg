@@ -493,6 +493,17 @@ class ScreenAnalyzerService : Service() {
                             )
                         }
                     }
+                }.let { decision ->
+                    if (IndependentStrategyCatalogue.byName(decision.strategyName) == null) {
+                        decision
+                    } else {
+                        decision.copy(
+                            strategyConsensus = decision.strategyConsensus + " | " +
+                                StrategyPerformanceRanking.selectionNote(
+                                    decision.strategyName, decision.marketRegime
+                                )
+                        )
+                    }
                 }
                 val rawAnalysis = visionResult.copy(
                     decision = selectedDecision,
