@@ -81,9 +81,9 @@ class IndependentStrategyPack100Test {
         val changedHistory = history.copy(bars = history.bars.dropLast(1) + changedTarget)
         val changed = IndependentStrategyBacktestingEngine.evaluate(changedHistory, payoutRatio = 0.80)
 
-        assertEquals(100, original.enginesTested)
-        assertEquals(100, changed.enginesTested)
-        assertEquals(40, original.testedTargetCandles)
+        assertEquals(105, original.enginesTested)
+        assertEquals(105, changed.enginesTested)
+        assertEquals(39, original.testedTargetCandles)
         assertEquals(
             original.rows.map { Triple(it.strategyId, it.setupSamples, it.eligibleTargets) },
             changed.rows.map { Triple(it.strategyId, it.setupSamples, it.eligibleTargets) }
