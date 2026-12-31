@@ -1,43 +1,48 @@
-# QUOTEX AUTO Ω — Telegram Bot Signal Monitor
+# Q-ENGINE LIVE 62
 
-Android notification reader and floating signal reminder for Quotex. The configured source is **@EyadTraderBot** only.
+Standalone Android screen-analysis companion for Quotex. This branch builds a new app package with application ID com.quotexauto.livemax, so it can be installed alongside the existing QUOTEX AUTO Omega notification-reader app.
 
-## Included in version 1.1.0
+## Included in this branch
 
-- Reads Telegram notification previews after Android Notification Access is enabled.
-- Accepts notifications whose Telegram source metadata contains the exact bot name **EyadTraderBot**; notifications from other chats/channels are ignored.
-- Parses supported forex pairs, OTC suffixes, timeframe (M1–M5), CALL/PUT (also UP/DOWN), and the entry time.
-- Stores the latest accepted signal and local counters for accepted, ignored, and duplicate notifications.
-- Shows a floating panel over other apps with pair, timeframe, direction, entry time, and live countdown.
-- Uses an Android foreground service while the floating panel is enabled.
-- Schedules a local sound/vibration reminder **5 seconds before entry**.
-- Does not log in to Quotex, access account credentials, or place trades.
+- Android MediaProjection screen capture started only after the user approves the Android system prompt.
+- Continuous chart-region sampling, approximately one frame every 850 ms.
+- Red/green candle-shape extraction from captured pixels. The right edge of the chart region can be adjusted in the app.
+- Ten separately evaluated rule-based strategies:
+  1. EMA Pullback
+  2. Supertrend
+  3. Alligator
+  4. MACD Histogram
+  5. Bollinger Bands Reversal
+  6. RSI Mean Reversion
+  7. Support / Resistance Rejection
+  8. Bollinger Squeeze
+  9. Donchian Breakout
+  10. False Breakout / Liquidity Sweep
+- AUTO ADAPTIVE regime selection: trend, range, or squeeze. Only strategies appropriate for the detected regime are eligible; strategies are not merged into one blended indicator.
+- Minimum setup-score threshold: 62/100.
+- Two consecutive screen reads are required before a signal is locked. The first accepted direction and strategy is not changed for the rest of the current M1 minute.
+- Draggable floating panel above other apps.
+- A visible foreground-service notification while screen capture is running.
 
 ## Important limits
 
-This app reads **Android Telegram notifications**, not Telegram's private bot API. It can only process messages that Telegram actually exposes in a notification preview. In Telegram, open the direct chat with @EyadTraderBot, enable message notifications, and allow full message previews. If notifications are disabled, grouped, or truncated, a message may not be parsed.
+The 62/100 value is a rule-based setup-quality threshold. It is not a measured 62% win probability, a backtest result, or a profitability guarantee. No market strategy can guarantee a win rate from a screen image alone.
 
-The source filter relies on the notification title/chat metadata shown by your Telegram client. Verify the app's Accepted/Ignored counters with a test signal before relying on it. If Telegram labels the chat differently on your device, the bot may be ignored until that metadata is available.
+This initial implementation estimates OHLC from chart pixels. It does not read Quotex's internal market feed, browser DOM, or account data. Results depend on screen resolution, chart theme, zoom, candle spacing, overlays, and correct chart-region calibration. If candle detection quality or sample count is insufficient, it should show WAIT rather than fabricate a signal. It requires live visual testing on the target phone before real-money use.
 
-Entry times are interpreted in the Android device's current time zone. The dashboard displays that time-zone ID. Set the phone clock/time zone to the same basis as the bot and Quotex before testing. A mismatch can produce an incorrect reminder time. Exact-alarm permission improves timing; without it Android may deliver a reminder late.
+The analyzer does not log in to Quotex, click Buy/Sell, or place trades. All trading actions remain manual. Android requires the user to grant overlay permission and approve every new screen-capture session.
 
-The parser validates common 3-letter currency/asset codes, M1–M5 timeframe, direction, and HH:mm or HH:mm:ss entry time. Unsupported message formats are counted as ignored, not guessed. The app does not calculate an independent market forecast or guarantee signal accuracy.
+## Install / run
 
-## Install and configure
+1. Build the debug APK from the GitHub Actions artifact named Q-ENGINE-LIVE-62-debug-apk.
+2. Install the APK. Its application ID is com.quotexauto.livemax, separate from the older app.
+3. Open Q-ENGINE LIVE 62 and grant the floating-window permission.
+4. Tap Start live screen analysis and approve Android's screen-capture prompt.
+5. Open Quotex and leave the candlestick chart visible. Adjust the horizontal chart-region slider if the detected candle count or visual quality is low.
+6. Confirm that the floating panel is reading candles and showing WAIT or a locked CALL/PUT setup before testing further.
 
-1. Install the APK and allow notification permission.
-2. Tap **Enable Telegram notification access** and enable QUOTEX AUTO Ω in Android's Notification Access settings.
-3. In Telegram, open the direct bot chat **@EyadTraderBot**, enable notifications, and set message previews to show the full text.
-4. Return to the app and grant **floating window permission**.
-5. Tap **Show floating panel over Quotex**. Keep the foreground-service notification active while using the overlay.
-6. Grant **Exact alarm** access when Android offers it.
-7. Send or wait for a test bot signal and confirm the pair, direction, entry time, source status, and countdown before using it with a live account.
+## Build locally
 
-## Build
+Open the repository in Android Studio or run: gradle --no-daemon :app:assembleDebug
 
-Open the project in Android Studio and run gradle --no-daemon :app:assembleDebug.
-
-GitHub Actions also builds a debug APK on pushes to main and uploads it as an artifact named QUOTEX-AUTO-Omega-debug-apk.
-
-Package: com.quotexauto.omega  
-Version: 1.1.0 (versionCode 2)
+The APK output path is app/build/outputs/apk/debug/app-debug.apk.
