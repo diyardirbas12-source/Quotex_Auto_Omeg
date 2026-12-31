@@ -30,6 +30,9 @@ internal class MinuteStrategySelectionLatch(
     private var candidateState: MarketStrategyState? = null
     private var stableReads = 0
     private var lockedSelection: Selection? = null
+    // Once a frame is invalid, the prior committed key may not immediately
+    // relock on the first recovered frame. Require fresh stable reads first.
+    private var requiresFreshStabilityAfterInvalidData = false
 
     // Cross-minute committed selection and pending regime-change confirmation.
     private var committedKey: SelectionKey? = null
@@ -74,6 +77,7 @@ internal class MinuteStrategySelectionLatch(
             candidateState = null
             stableReads = 0
             lockedSelection = null
+            requiresFreshStabilityAfterInvalidData = true
             pendingKey = null
             pendingIntervalCount = 0
             lastPendingIntervalId = Long.MIN_VALUE
@@ -83,6 +87,32 @@ internal class MinuteStrategySelectionLatch(
         lockedSelection?.let { return it }
 
         val key = SelectionKey(state.regime, state.strategyName)
+
+        // Recovery from invalid data starts a new stability sequence, even if
+        // the recovered regime and engine match the last committed selection.
+        if (requiresFreshStabilityAfterInvalidData) {
+            if (key == candidateKey) {
+                stableReads++
+                candidateState = state
+            } else {
+                candidateKey = key
+                candidateState = state
+                stableReads = 1
+            }
+            val proposed = candidateState ?: state
+            if (stableReads >= requiredStableReads) {
+                committedKey = key
+                committedState = proposed
+                requiresFreshStabilityAfterInvalidData = false
+                candidateKey = null
+                candidateState = null
+                stableReads = 0
+                return Selection(
+                    intervalId, proposed, requiredStableReads, locked = true
+                ).also { lockedSelection = it }
+            }
+            return Selection(intervalId, proposed, stableReads, locked = false)
+        }
         val currentCommittedKey = committedKey
         val currentCommittedState = committedState
 
@@ -207,5 +237,6 @@ internal class MinuteStrategySelectionLatch(
         pendingKey = null
         pendingIntervalCount = 0
         lastPendingIntervalId = Long.MIN_VALUE
+        requiresFreshStabilityAfterInvalidData = false
     }
 }
