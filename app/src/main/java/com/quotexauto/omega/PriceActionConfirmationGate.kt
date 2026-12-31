@@ -17,7 +17,7 @@ data class PriceActionConfirmationResult(
 }
 
 class PriceActionConfirmationGate(
-    private val minimumDirectionalPressure: Double = 0.25,
+    private val minimumDirectionalPressure: Double = 0.18,
     private val minimumScore: Int = IndependentMarketStrategyRouter.MIN_FINAL_SCORE
 ) {
     init {
