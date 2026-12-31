@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Text("Q-ENGINE LIVE", color = accent, fontSize = 26.sp)
                         Text("CONTINUOUS SCREEN ANALYZER  ·  QUOTEX", color = Color.LightGray, fontSize = 11.sp)
-                        Text("AUTO ADAPTIVE 10  ·  ENGINE THRESHOLD 62/100", color = accent, fontSize = 12.sp)
+                        Text("SINGLE LIVE ENGINE  ·  THRESHOLD 62/100", color = accent, fontSize = 12.sp)
 
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
                             Column(
@@ -111,9 +111,9 @@ class MainActivity : ComponentActivity() {
                                     Text(if (state.locked) "LOCKED" else "SCANNING", color = if (state.locked) accent else Color.LightGray, fontSize = 11.sp)
                                 }
                                 Text(state.signal, color = signalColor, fontSize = 34.sp)
-                                Text("SETUP QUALITY: " + state.score + "/100  ·  REQUIRED: 62", color = Color.White, fontSize = 13.sp)
-                                Text("STRATEGY: " + state.strategy, color = Color.White, fontSize = 15.sp)
-                                Text("MARKET: " + state.regime, color = Color.LightGray, fontSize = 12.sp)
+                                Text("ENGINE STRENGTH: " + state.score + "/100  ·  REQUIRED: 62", color = Color.White, fontSize = 13.sp)
+                                Text("ENGINE: " + state.strategy, color = Color.White, fontSize = 15.sp)
+                                Text("MARKET STATE: " + state.regime, color = Color.LightGray, fontSize = 12.sp)
                                 Text(
                                     "Candles: " + state.candleCount +
                                         "   ·   Visual quality: " + (state.quality * 100).toInt() + "%",
@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
                                     valueRange = 0.60f..0.99f
                                 )
                                 Text(
-                                    "إعداد أفقي تلقائي مبدئي. عدّل الشريط حتى يشمل الشموع فقط ويستبعد أزرار التداول والقائمة.",
+                                    "اضبط المنطقة لتشمل الشموع فقط وتستبعد أزرار التداول والقوائم.",
                                     color = Color.LightGray,
                                     fontSize = 11.sp
                                 )
@@ -178,16 +178,28 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(15.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text("ENGINE DESIGN", color = accent, fontSize = 12.sp)
-                                Text("10 independent strategies; AUTO ADAPTIVE selects only the strategies appropriate to the detected market regime.", color = Color.White, fontSize = 12.sp)
-                                Text("A signal must exceed 62/100 and remain stable across two consecutive screen reads. The chosen signal is locked for the current M1 minute.", color = Color.LightGray, fontSize = 11.sp)
-                                Text("62/100 is a technical setup-score threshold, not a 62% win rate or a profitability guarantee.", color = Color(0xFFFFC56B), fontSize = 11.sp)
+                                Text("ONE CONTINUOUS ANALYZER", color = accent, fontSize = 12.sp)
+                                Text(
+                                    "يحلل اتجاه السعر والزخم وبنية القمم والقيعان والتذبذب ورفض المستويات ضمن محرك واحد متصل.",
+                                    color = Color.White,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    "تُعرض الإشارة بعد تجاوز عتبة 62/100 وثباتها في قراءتين متتاليتين. بعد تثبيتها لا تتبدل خلال الدقيقة الحالية.",
+                                    color = Color.LightGray,
+                                    fontSize = 11.sp
+                                )
+                                Text(
+                                    "62/100 درجة تقييم فني وليست نسبة ربح أو ضماناً للنتيجة.",
+                                    color = Color(0xFFFFC56B),
+                                    fontSize = 11.sp
+                                )
                             }
                         }
 
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            "Android requires your approval for every screen-capture session. The app only analyzes pixels and displays alerts; it does not log in to Quotex or place trades.",
+                            "Android requires your approval for every screen-capture session. The app analyzes screen pixels and displays alerts; it does not log in to Quotex or place trades.",
                             color = Color.LightGray,
                             fontSize = 11.sp
                         )
