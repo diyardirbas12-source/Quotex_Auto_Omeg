@@ -52,7 +52,7 @@ class TrioStrategyEnginesTest {
         assertTrue(result.macdSignal == null || result.macdSignal!!.isFinite())
         assertTrue(result.macdHistogram == null || result.macdHistogram!!.isFinite())
         assertTrue(result.strategyConsensus.contains("لا يدخل Alligator"))
-        assertTrue(result.strategyConsensus.contains("لا يدخل Supertrend"))
+        assertTrue(result.strategyConsensus.contains("ولا Supertrend"))
     }
 
     @Test
