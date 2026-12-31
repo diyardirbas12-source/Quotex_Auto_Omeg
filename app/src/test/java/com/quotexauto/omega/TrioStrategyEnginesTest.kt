@@ -179,8 +179,8 @@ class TrioStrategyEnginesTest {
         VisualCandle(
             x = i,
             open = open,
-            high = close + 0.035,
-            low = open - 0.035,
+            high = close + 0.20,
+            low = open - 0.20,
             close = close,
             bullish = true
         )
