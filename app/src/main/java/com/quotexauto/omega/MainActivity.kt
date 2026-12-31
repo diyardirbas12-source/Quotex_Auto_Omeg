@@ -179,7 +179,7 @@ class MainActivity : ComponentActivity() {
                         Text("Q-ENGINE PRO MAX 1.0.0", color = accent, fontSize = 23.sp)
                         Text("105 INDEPENDENT ENGINES · M1 · LOCAL VISION", color = Color.LightGray, fontSize = 11.sp)
                         Text(
-                            "يحتوي الكتالوج على 105 محركات مستقلة. في الوضع اليدوي تختار محركاً واحداً؛ وفي AUTO يصنّف السوق ويستدعي محركاً واحداً فقط دون دمج أو تصويت.",
+                            "الوضع AUTO ADAPTIVE يختار محركاً واحداً فقط. يوسّع القبول بعد نتائج ورقية قوية، ويرفع العتبة عند ضعف الأداء أو تتابع الخسائر؛ ولا يدمج الاستراتيجيات.",
                             color = Color.White,
                             fontSize = 12.sp
                         )
@@ -201,15 +201,15 @@ class MainActivity : ComponentActivity() {
                                         selectedEngine = AtlasStrategyCatalogue.AUTO_ID
                                         VisionStateStore.setStatus(
                                             this@MainActivity, snapshot.active,
-                                            "تم تفعيل AUTO؛ سيُختار محرك مستقل واحد حسب حالة السوق."
+                                            "تم تفعيل AUTO ADAPTIVE؛ سيُختار محرك مستقل واحد وفق حالة السوق وسجل الأداء."
                                         )
                                     },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
                                         if (selectedEngine == AtlasStrategyCatalogue.AUTO_ID)
-                                            "● AUTO ACTIVE · اختيار تلقائي حسب السوق"
-                                        else "AUTO · اختيار تلقائي حسب السوق"
+                                            "● AUTO ADAPTIVE ACTIVE"
+                                        else "AUTO ADAPTIVE · اختيار تلقائي متكيّف"
                                     )
                                 }
                                 OutlinedTextField(

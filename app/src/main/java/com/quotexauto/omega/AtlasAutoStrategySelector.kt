@@ -93,6 +93,25 @@ object AtlasAutoStrategySelector {
         fun add(optionId: String, decision: IndicatorDecision) {
             if (decision.signal != "UP" && decision.signal != "DOWN") return
             val option = AtlasStrategyCatalogue.find(optionId) ?: return
+
+            // Apply the same adaptive gate during shortlist ranking and final
+            // live evaluation. AUTO should not shortlist a weak engine only
+            // to have that engine rejected a moment later during publication.
+            val baseMinimum = when (optionId) {
+                "ALLIGATOR" -> M1AlligatorStrategy.MIN_SCORE
+                "MACD_HISTOGRAM", "SUPERTREND" -> 70
+                "BOLLINGER" -> BollingerMaAdaptiveLearner.tuning(
+                    context, BollingerBandsOnlyStrategy.SETUP_KEY, pair
+                ).minimumScore
+                "MOVING_AVERAGE" -> BollingerMaAdaptiveLearner.tuning(
+                    context, MovingAverageOnlyStrategy.SETUP_KEY, pair
+                ).minimumScore
+                else -> 56
+            }
+            val adaptiveMinimum = IndependentStrategyAdaptiveLearner.minimumScore(
+                context, optionId, pair, regime.name, baseMinimum
+            )
+            if (decision.strengthScore < adaptiveMinimum) return
             candidates.add(Candidate(option, decision))
         }
 
