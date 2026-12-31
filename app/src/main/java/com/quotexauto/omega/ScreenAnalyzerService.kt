@@ -296,13 +296,15 @@ class ScreenAnalyzerService : Service() {
         lastCaptureLatencyMs = 0L
         maxCaptureLatencyMs = 0L
         missedOpportunityMinutes = 0
-        lastQualificationReason = "محركات مستقلة؛ اختيار استراتيجية واحدة فقط حسب حالة السوق."
+        lastQualificationReason = "تم تعيين محرك مستقل واحد؛ لا يوجد دمج بين الاستراتيجيات."
         quotexClock.reset()
         chartMinuteAlignmentGuard.reset()
         intelligentStrategyCoordinator.reset()
+        activeTrioStrategy = TrioStrategySelectionStore.selected(this@ScreenAnalyzerService)
         latchedDecision = TrioStrategyRouter.waitDecision(
-            "اختر إطار M1؛ يصنّف المنسق السوق ويختار محركاً مستقلاً من فهرس 100 استراتيجية.",
-            0
+            "اختر إطار M1؛ المحرك النشط: " + activeTrioStrategy!!.title,
+            0,
+            activeTrioStrategy!!
         )
         lastFrameAt = 0L
         lastAnalyzedAt = 0L
@@ -419,7 +421,8 @@ class ScreenAnalyzerService : Service() {
                 ) {
                     val frozen = TrioStrategyRouter.waitDecision(
                         "لم تتغير صورة الرسم ولم تعد ساعة UTC الظاهرة تتقدم بصورة متزامنة؛ أُوقف التحليل لاحتمال تجمّد الالتقاط.",
-                        detectedVision.closedCandles.size
+                        detectedVision.closedCandles.size,
+                        TrioStrategySelectionStore.selected(this@ScreenAnalyzerService)
                     )
                     detectedVision.copy(
                         decision = frozen,
@@ -439,9 +442,11 @@ class ScreenAnalyzerService : Service() {
                     minuteLatch.reset()
                     latchedDecision = TrioStrategyRouter.waitDecision(
                         "انتهت صلاحية مزامنة ساعة Quotex؛ أُلغيت الإشارة السابقة حتى تعود قراءتا UTC متوافقتين.",
-                        visionResult.closedCandles.size
+                        visionResult.closedCandles.size,
+                        TrioStrategySelectionStore.selected(this@ScreenAnalyzerService)
                     )
                 }
+                val activePair = PaperSignalJournal.activePair(this@ScreenAnalyzerService)
                 val activeTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
                 val selectedEngine = TrioStrategySelectionStore.selected(this@ScreenAnalyzerService)
                 if (activeTrioStrategy != selectedEngine) {
@@ -507,8 +512,9 @@ class ScreenAnalyzerService : Service() {
                     } else {
                         missedOpportunityMinutes += 1
                         latchedDecision = TrioStrategyRouter.waitDecision(
-                            "لم يكتمل إعداد الاستراتيجية المختارة في النافذة السابقة؛ تم تجاوز هذه الدقيقة ويستمر الفحص دون فرض إشارة.",
-                            0
+                            "لم يكتمل إعداد الاستراتيجية المحددة في النافذة السابقة؛ تم تجاوز هذه الدقيقة ويستمر الفحص دون فرض إشارة.",
+                            0,
+                            selectedEngine
                         )
                     }
                 }
@@ -608,7 +614,8 @@ class ScreenAnalyzerService : Service() {
 
                 val stableDecision = latchedDecision ?: TrioStrategyRouter.waitDecision(
                     "بانتظار محاذاة الشموع واجتياز مرشح صلاحية الدخول العام للمحرك المختار.",
-                    0
+                    0,
+                    selectedEngine
                 )
                 val hasLockedSignal =
                     (stableDecision.signal == "UP" || stableDecision.signal == "DOWN") &&
@@ -618,7 +625,8 @@ class ScreenAnalyzerService : Service() {
                 val displayDecision = when {
                     !quotexClockReady -> TrioStrategyRouter.waitDecision(
                         "ساعة الشاشة غير متزامنة؛ لا أعرض إشارة دخول قبل قراءتين حديثتين ومتوافقتين.",
-                        rawAnalysis.closedCandles.size
+                        rawAnalysis.closedCandles.size,
+                        selectedEngine
                     ).copy(
                         marketRegime = rawAnalysis.decision.marketRegime,
                         strategyConsensus = rawAnalysis.decision.strategyConsensus
@@ -634,7 +642,8 @@ class ScreenAnalyzerService : Service() {
                         }
                         TrioStrategyRouter.waitDecision(
                             "هوية آخر شمعة مغلقة والشمعة الجارية غير ثابتة بعد؛ لا تُنشر إشارة قبل قراءتين بصريتين متوافقتين.",
-                            rawAnalysis.closedCandles.size
+                            rawAnalysis.closedCandles.size,
+                            selectedEngine
                         ).copy(
                             reason = diagnostic,
                             marketRegime = candidate.marketRegime,
@@ -1002,9 +1011,11 @@ class ScreenAnalyzerService : Service() {
         minuteLatch.reset()
         missedOpportunityMinutes = 0
         lastQualificationReason = "أُعيد بدء الانتقاء بسبب تغيير الزوج أو إطار الرسم."
+        activeTrioStrategy = TrioStrategySelectionStore.selected(this@ScreenAnalyzerService)
         latchedDecision = TrioStrategyRouter.waitDecision(
             reason + "؛ تم إلغاء الإشارة السابقة حتى لا تنتقل بين أزواج أو أطر مختلفة.",
-            0
+            0,
+            activeTrioStrategy!!
         )
         PaperSignalJournal.invalidatePendingForPair(
             this@ScreenAnalyzerService,
