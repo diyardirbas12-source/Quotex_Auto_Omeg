@@ -69,7 +69,8 @@ data class VisionSnapshot(
     val resistanceZone: String,
     val falseBreakout: String,
     val strategyConsensus: String,
-    val volatilityRatio: String
+    val volatilityRatio: String,
+    val qualificationReason: String
 )
 
 object VisionStateStore {
@@ -89,7 +90,8 @@ object VisionStateStore {
         trainer: StrategyWeights? = null,
         clockStatus: String = "وقت الجهاز؛ لم يتم تأكيد ساعة خادم Quotex",
         captureLatency: CaptureLatencyStats? = null,
-        clockOffsetMillis: Long = 0L
+        clockOffsetMillis: Long = 0L,
+        qualificationReason: String? = null
     ) {
         val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("active", active)
@@ -139,6 +141,7 @@ object VisionStateStore {
             .putString("falseBreakout", decision.falseBreakout ?: "لا يوجد")
             .putString("strategyConsensus", decision.strategyConsensus)
             .putString("volatilityRatio", String.format(Locale.US, "%.2f", decision.volatilityRatio))
+            .putString("qualificationReason", qualificationReason ?: decision.reason)
             .putLong("updated", System.currentTimeMillis())
 
         if (captureLatency != null) {
@@ -237,7 +240,8 @@ object VisionStateStore {
             resistanceZone = prefs.getString("resistanceZone", "—") ?: "—",
             falseBreakout = prefs.getString("falseBreakout", "لا يوجد") ?: "لا يوجد",
             strategyConsensus = prefs.getString("strategyConsensus", "غير متاح") ?: "غير متاح",
-            volatilityRatio = prefs.getString("volatilityRatio", "1.00") ?: "1.00"
+            volatilityRatio = prefs.getString("volatilityRatio", "1.00") ?: "1.00",
+            qualificationReason = prefs.getString("qualificationReason", "لم يبدأ تأهيل الإشارة") ?: "لم يبدأ تأهيل الإشارة"
         )
     }
 
