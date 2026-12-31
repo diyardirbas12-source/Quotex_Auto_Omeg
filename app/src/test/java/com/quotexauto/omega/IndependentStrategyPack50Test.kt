@@ -41,7 +41,7 @@ class IndependentStrategyPack50Test {
     }
 
     @Test
-    fun supertrendContinuationProducesBothDirectionsOnConfirmedSyntheticTriggers() {
+    fun supertrendContinuationProducesBothDirectionsAfterARealTrailRetest() {
         val engine = IndependentStrategyPack50.engineByName("Supertrend ATR Continuation")
             ?: error("Supertrend engine is missing")
         val base = IndicatorDecision(
@@ -49,35 +49,111 @@ class IndependentStrategyPack50Test {
             macdTrend = "غير مستخدم", reason = "", closedCandles = 60
         )
 
-        val rising = (0 until 60).map { i ->
+        val rising = (0 until 54).map { i ->
             val close = 100.0 + i * 0.10
             val open = close - 0.02
             VisualCandle(i * 20, open, close + 0.06, open - 0.06, close, true)
+        }.toMutableList()
+        var priorClose = rising.last().close
+        listOf(-0.10, -0.15, -0.10).forEach { delta ->
+            val close = priorClose + delta
+            rising += VisualCandle(
+                x = rising.size * 20,
+                open = priorClose,
+                high = maxOf(priorClose, close) + 0.04,
+                low = minOf(priorClose, close) - 0.04,
+                close = close,
+                bullish = close >= priorClose
+            )
+            priorClose = close
         }
-        val risingLast = rising.last()
+        val reboundClose = priorClose + 0.18
+        rising += VisualCandle(
+            x = rising.size * 20,
+            open = priorClose,
+            high = reboundClose + 0.04,
+            low = 104.78,
+            close = reboundClose,
+            bullish = true
+        )
+        priorClose = reboundClose
+        repeat(2) {
+            val close = priorClose + 0.12
+            rising += VisualCandle(
+                x = rising.size * 20,
+                open = priorClose,
+                high = close + 0.04,
+                low = priorClose - 0.04,
+                close = close,
+                bullish = true
+            )
+            priorClose = close
+        }
         val upTrigger = VisualCandle(
-            1200, risingLast.close, risingLast.close + 0.20,
-            risingLast.close - 0.02, risingLast.close + 0.18, true
+            x = rising.last().x + 20,
+            open = priorClose,
+            high = priorClose + 0.20,
+            low = priorClose - 0.02,
+            close = priorClose + 0.18,
+            bullish = true
         )
         val up = engine.evaluate(rising, upTrigger, base)
         assertEquals("UP", up.signal)
 
-        val falling = (0 until 60).map { i ->
+        val falling = (0 until 54).map { i ->
             val close = 100.0 - i * 0.10
             val open = close + 0.02
             VisualCandle(i * 20, open, open + 0.06, close - 0.06, close, false)
+        }.toMutableList()
+        priorClose = falling.last().close
+        listOf(0.10, 0.15, 0.10).forEach { delta ->
+            val close = priorClose + delta
+            falling += VisualCandle(
+                x = falling.size * 20,
+                open = priorClose,
+                high = close + 0.04,
+                low = minOf(priorClose, close) - 0.04,
+                close = close,
+                bullish = true
+            )
+            priorClose = close
         }
-        val fallingLast = falling.last()
+        val rejectionClose = priorClose - 0.18
+        falling += VisualCandle(
+            x = falling.size * 20,
+            open = priorClose,
+            high = 95.22,
+            low = rejectionClose - 0.04,
+            close = rejectionClose,
+            bullish = false
+        )
+        priorClose = rejectionClose
+        repeat(2) {
+            val close = priorClose - 0.12
+            falling += VisualCandle(
+                x = falling.size * 20,
+                open = priorClose,
+                high = priorClose + 0.04,
+                low = close - 0.04,
+                close = close,
+                bullish = false
+            )
+            priorClose = close
+        }
         val downTrigger = VisualCandle(
-            1200, fallingLast.close, fallingLast.close + 0.02,
-            fallingLast.close - 0.20, fallingLast.close - 0.18, false
+            x = falling.last().x + 20,
+            open = priorClose,
+            high = priorClose + 0.02,
+            low = priorClose - 0.20,
+            close = priorClose - 0.18,
+            bullish = false
         )
         val down = engine.evaluate(falling, downTrigger, base)
         assertEquals("DOWN", down.signal)
     }
 
     @Test
-    fun supertrendAcceptsModestDirectionalTriggerWithoutPriorCloseBreak() {
+    fun supertrendRejectsPersistentTrendWithoutARetestEvenWhenTriggerIsModest() {
         val engine = IndependentStrategyPack50.engineByName("Supertrend ATR Continuation")
             ?: error("Supertrend engine is missing")
         val base = IndicatorDecision(
@@ -95,7 +171,7 @@ class IndependentStrategyPack50Test {
             last.close - 0.20, last.close + 0.05, true
         )
         val up = engine.evaluate(rising, modestUp, base)
-        assertEquals("UP", up.signal)
+        assertEquals("SCAN", up.signal)
 
         val falling = (0 until 60).map { i ->
             val close = 100.0 - i * 0.10
@@ -108,7 +184,7 @@ class IndependentStrategyPack50Test {
             downLast.close - 0.20, downLast.close - 0.05, false
         )
         val down = engine.evaluate(falling, modestDown, base)
-        assertEquals("DOWN", down.signal)
+        assertEquals("SCAN", down.signal)
     }
 
     @Test
