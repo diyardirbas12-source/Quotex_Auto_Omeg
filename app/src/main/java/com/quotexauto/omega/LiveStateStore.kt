@@ -6,7 +6,7 @@ data class LiveUiState(
     val running: Boolean = false,
     val signal: String = "WAIT",
     val score: Int = 0,
-    val strategy: String = "—",
+    val engineName: String = "—",
     val regime: String = "—",
     val reason: String = "ابدأ مشاركة الشاشة لتحليل الشموع.",
     val candleCount: Int = 0,
@@ -26,7 +26,7 @@ object LiveStateStore {
             running = p.getBoolean("running", false),
             signal = p.getString("signal", "WAIT") ?: "WAIT",
             score = p.getInt("score", 0),
-            strategy = p.getString("strategy", "—") ?: "—",
+            engineName = p.getString("engineName", "—") ?: "—",
             regime = p.getString("regime", "—") ?: "—",
             reason = p.getString("reason", "ابدأ مشاركة الشاشة لتحليل الشموع.") ?: "",
             candleCount = p.getInt("candleCount", 0),
@@ -43,7 +43,7 @@ object LiveStateStore {
             .putBoolean("running", state.running)
             .putString("signal", state.signal)
             .putInt("score", state.score)
-            .putString("strategy", state.strategy)
+            .putString("engineName", state.strategy)
             .putString("regime", state.regime)
             .putString("reason", state.reason.take(260))
             .putInt("candleCount", state.candleCount)
