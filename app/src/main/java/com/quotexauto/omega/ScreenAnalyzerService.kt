@@ -98,11 +98,12 @@ class ScreenAnalyzerService : Service() {
     private val quotexClock = QuotexClockSynchronizer()
     private val chartMinuteAlignmentGuard = ChartMinuteAlignmentGuard()
     private val intelligentStrategyCoordinator = IntelligentStrategyCoordinator()
+    private val minuteStrategySelectionLatch = MinuteStrategySelectionLatch()
     private var activeIntervalId = Long.MIN_VALUE
     private val minuteLatch = MinuteSignalLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
     private var missedOpportunityMinutes = 0
-    private var lastQualificationReason = "جارٍ تصنيف السوق لاختيار محرك مستقل واحد من الشموع المرئية."
+    private var lastQualificationReason = "جارٍ تصنيف السوق لاختيار محرك مستقل واحد من فهرس 100 استراتيجية."
 
     private val watchdog = object : Runnable {
         override fun run() {
@@ -293,8 +294,9 @@ class ScreenAnalyzerService : Service() {
         quotexClock.reset()
         chartMinuteAlignmentGuard.reset()
         intelligentStrategyCoordinator.reset()
+        minuteStrategySelectionLatch.reset()
         latchedDecision = IndependentMarketStrategyRouter.waitDecision(
-            "اختر إطار M1؛ يختار المنسق واحدًا من أربعة محركات أساسية وفق حالة السوق.",
+            "اختر إطار M1؛ يصنّف المنسق السوق ويختار محركاً مستقلاً من فهرس 100 استراتيجية.",
             0
         )
         lastFrameAt = 0L
@@ -458,20 +460,34 @@ class ScreenAnalyzerService : Service() {
                         "[WAIT:STALE_SCREEN_DATA] الرسم متوقف؛ تم تعطيل تحليل الدخول حتى عودة الإطارات.",
                         visionResult.closedCandles.size
                     )
-                    else -> intelligentStrategyCoordinator.evaluate(
-                        intervalId = intervalId,
-                        closedCandles = visionResult.closedCandles,
-                        formingCandle = visionResult.allCandles.lastOrNull(),
-                        tuningForSetup = { setup ->
-                            BollingerMaAdaptiveLearner.tuning(
-                                this@ScreenAnalyzerService, setup, tuningPair
+                    else -> {
+                        val selection = minuteStrategySelectionLatch.observe(
+                            intervalId = intervalId,
+                            closedCandles = visionResult.closedCandles
+                        )
+                        if (selection?.locked == true) {
+                            IndependentMarketStrategyRouter.evaluate(
+                                visibleClosedCandles = visionResult.closedCandles,
+                                formingCandle = visionResult.allCandles.lastOrNull(),
+                                tuningForSetup = { setup ->
+                                    BollingerMaAdaptiveLearner.tuning(
+                                        this@ScreenAnalyzerService, setup, tuningPair
+                                    )
+                                },
+                                diagnosticBase = baseDecision.copy(
+                                    closedCandles = visionResult.closedCandles.size
+                                ),
+                                selectedState = selection.state,
+                                fixedSelection = true
                             )
-                        },
-                        diagnosticBase = baseDecision.copy(
-                            closedCandles = visionResult.closedCandles.size
-                        ),
-                        diagnostics = visionResult.diagnostics
-                    ).decision
+                        } else {
+                            IndependentMarketStrategyRouter.preview(
+                                visibleClosedCandles = visionResult.closedCandles,
+                                selectedState = selection?.state,
+                                selectionLocked = false
+                            )
+                        }
+                    }
                 }
                 val rawAnalysis = visionResult.copy(
                     decision = selectedDecision,
@@ -962,6 +978,7 @@ class ScreenAnalyzerService : Service() {
         ChartVisionAnalyzer.resetTracking()
         chartMinuteAlignmentGuard.reset()
         intelligentStrategyCoordinator.reset()
+        minuteStrategySelectionLatch.reset()
         lastVisualFingerprint = null
         captureFrameHistory.clear()
         unchangedVisualFrames = 0
@@ -1273,6 +1290,7 @@ class ScreenAnalyzerService : Service() {
         ChartVisionAnalyzer.resetTracking()
         chartMinuteAlignmentGuard.reset()
         intelligentStrategyCoordinator.reset()
+        minuteStrategySelectionLatch.reset()
         minuteClock.reset()
         quotexClock.reset()
         activeIntervalId = Long.MIN_VALUE
