@@ -96,7 +96,7 @@ object PaperSignalJournal {
             TrioStrategyEngine.ALLIGATOR.title,
             TrioStrategyEngine.MACD_HISTOGRAM.title,
             TrioStrategyEngine.SUPERTREND.title
-        ) + IndependentStrategyPack100.names()
+        )
     }
     private val TRACKED_STRATEGY_FILTER: String by lazy {
         "strategy_name IN (" + TRACKED_STRATEGY_NAMES.joinToString(",") { "?" } + ")"
