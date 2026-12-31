@@ -75,9 +75,13 @@ object StrategyPerformanceRanking {
     fun selectionNote(strategyName: String, marketRegime: String?): String {
         val metric = marketRegime?.let { evidenceByRegime[it]?.get(strategyName) }
             ?: return "لا توجد عينة ورقية كافية للزوج/حالة السوق؛ الاختيار مبني على أول إعداد مستقل مؤهل، وليس على ادعاء تفوق."
-        return "سجل ورقي للزوج الحالي وحالة السوق: \${metric.samples} نتيجة حاسمة، " +
-            "\${"%.1f".format(java.util.Locale.US, metric.wins * 100.0 / metric.samples)}% نجاح؛ " +
-            "حد Wilson الأدنى 95% = \${"%.1f".format(java.util.Locale.US, metric.lowerBound * 100.0)}%."
+        return String.format(
+            java.util.Locale.US,
+            "سجل ورقي للزوج الحالي وحالة السوق: %d نتيجة حاسمة، %.1f%% نجاح؛ حد Wilson الأدنى 95%% = %.1f%%.",
+            metric.samples,
+            metric.wins * 100.0 / metric.samples,
+            metric.lowerBound * 100.0
+        )
     }
 
     internal fun wilsonLowerBound(wins: Int, samples: Int): Double {
