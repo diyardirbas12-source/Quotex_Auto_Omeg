@@ -23,6 +23,7 @@ The catalogue contains exactly 100 unique IDs and names: 20 trend engines, 20 ra
 - Each engine has its own closed-candle setup rule. A common validity and forming-candle quality check is applied inside the standalone engine, not by adding another strategy's vote.
 - The separate legacy Bollinger, Moving Average, Alligator and Price Action modules remain as fallback paths where supported.
 - If no strategy in the applicable family qualifies, the service returns WAIT instead of forcing an unrelated engine.
+- The internal `SCAN` placeholder is presented to users as `WAIT` when valid history exists but no setup qualifies, and as `NO DATA` when the screen feed/history is missing or stale.
 - The catalogue UI allows each strategy to be enabled or disabled independently.
 
 The complete index and rule IDs are documented in [docs/STRATEGY_CATALOG_100.md](docs/STRATEGY_CATALOG_100.md).
