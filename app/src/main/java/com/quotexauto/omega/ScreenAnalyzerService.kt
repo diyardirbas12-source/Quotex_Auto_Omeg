@@ -102,6 +102,7 @@ class ScreenAnalyzerService : Service() {
     private var activeIntervalId = Long.MIN_VALUE
     private var activeStrategyId: String? = null
     private val minuteLatch = MinuteSignalLatch()
+    private val forecastLatch = MinuteForecastLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
     private var missedOpportunityMinutes = 0
     private var lastQualificationReason = "جارٍ تشغيل محرك مستقل واحد من كتالوج Q-ENGINE PRO MAX."
@@ -291,6 +292,7 @@ class ScreenAnalyzerService : Service() {
         ChartVisionAnalyzer.resetTracking()
         activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
         minuteLatch.reset()
+        forecastLatch.reset()
         AtlasAutoStrategySelector.reset()
         captureLatencySamples.clear()
         lastCaptureLatencyMs = 0L
@@ -349,6 +351,7 @@ class ScreenAnalyzerService : Service() {
             ChartVisionAnalyzer.resetTracking()
             chartMinuteAlignmentGuard.reset()
             minuteLatch.reset()
+            forecastLatch.reset()
             latchedDecision = AtlasStrategyRouter.waitDecision(
                 "تغيّرت أبعاد شاشة الالتقاط؛ أعيد بناء تتبع الشموع والتحقق من هوية الشمعة الجارية.",
                 0,
@@ -453,6 +456,7 @@ class ScreenAnalyzerService : Service() {
                     // A previously locked call/put must not survive expiry of the
                     // visible Quotex clock sync and reappear as a late entry.
                     minuteLatch.reset()
+                    forecastLatch.reset()
                     AtlasAutoStrategySelector.reset()
                     latchedDecision = AtlasStrategyRouter.waitDecision(
                         "انتهت صلاحية مزامنة ساعة Quotex؛ أُلغيت الإشارة السابقة حتى تعود قراءتا UTC متوافقتين.",
@@ -482,6 +486,16 @@ class ScreenAnalyzerService : Service() {
                         currentFormingTrackId = visionResult.allCandles.lastOrNull()?.trackId ?: 0L,
                         rolloverVerifiedByTracker = visionResult.verifiedMinuteRollover
                     )
+                if (chartMinuteAligned && pairConfirmedForSession && timeframeConfirmedForSession &&
+                    activeTimeframe == "M1"
+                ) {
+                    EveryCandleForecastJournal.resolvePrevious(
+                        applicationContext,
+                        activePair,
+                        intervalId,
+                        visionResult.closedCandles.lastOrNull()
+                    )
+                }
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
                 val selectedDecision = when {
                     activeTimeframe != "M1" -> AtlasStrategyRouter.waitDecision(
@@ -559,6 +573,27 @@ class ScreenAnalyzerService : Service() {
                 // The selected strategy enforces its own technical setup and score threshold.
                 // This boundary only checks frame quality, clock alignment and direction validity.
                 val candidateQualified = StrategySignalAdmission.canPublish(frameReady, liveCandidate)
+
+                // Forecast is independent from entry admission. It is refreshed from each
+                // valid frame, then one direction is frozen for the target M1 candle.
+                val forecastCandidate = if (
+                    historyReady && quotexClockReady && activeTimeframe == "M1" &&
+                    visionResult.diagnostics.visualFreezeFrames < 7
+                ) {
+                    EveryCandleForecastEngine.predict(
+                        visionResult.closedCandles,
+                        visionResult.allCandles.lastOrNull()
+                    )
+                } else null
+                if (signalTimingGate.isFinalizationTime(now) && frameReady &&
+                    pairConfirmedForSession && timeframeConfirmedForSession &&
+                    activeTimeframe == "M1" && forecastCandidate != null &&
+                    forecastLatch.lock(activePair, nextIntervalId, forecastCandidate)
+                ) {
+                    EveryCandleForecastJournal.recordPending(
+                        applicationContext, activePair, nextIntervalId, forecastCandidate
+                    )
+                }
 
                 if (inSignalWindow && !minuteLatch.isLockedFor(nextIntervalId)) {
                     lastQualificationReason = when {
@@ -651,9 +686,37 @@ class ScreenAnalyzerService : Service() {
                     )
                     else -> rawAnalysis.decision
                 }
+                val lockedCurrentForecast = forecastLatch.current(activePair, intervalId)
+                val lockedNextForecast = forecastLatch.current(activePair, nextIntervalId)
+                val selectedForecast = if (inSignalWindow) {
+                    lockedNextForecast ?: lockedCurrentForecast ?: forecastCandidate
+                } else {
+                    lockedCurrentForecast ?: lockedNextForecast ?: forecastCandidate
+                }
+                val forecastTargetIntervalId = when {
+                    inSignalWindow && lockedNextForecast != null -> nextIntervalId
+                    lockedCurrentForecast != null -> intervalId
+                    lockedNextForecast != null -> nextIntervalId
+                    else -> nextIntervalId
+                }
+                val forecastIsLocked =
+                    forecastLatch.current(activePair, forecastTargetIntervalId) != null
+                val forecastPerformance = EveryCandleForecastJournal.stats(
+                    applicationContext, activePair
+                ).displayText()
+                val decisionWithForecast = displayDecision.copy(
+                    forecastDirection = selectedForecast?.direction ?: "",
+                    forecastStrength = selectedForecast?.strength ?: 0,
+                    forecastGrade = selectedForecast?.grade ?: "بيانات غير كافية",
+                    forecastReason = selectedForecast?.explanation
+                        ?: "يلزم 40 شمعة M1 مغلقة وقراءة شمعة جارية صالحة.",
+                    forecastTargetIntervalId = forecastTargetIntervalId,
+                    forecastLocked = forecastIsLocked,
+                    forecastPerformance = forecastPerformance
+                )
                 val analysis = rawAnalysis.copy(
                     diagnostics = diagnostics,
-                    decision = displayDecision
+                    decision = decisionWithForecast
                 )
 
                 // Resolve or create paper outcomes only when the visible M1 history
@@ -736,7 +799,7 @@ class ScreenAnalyzerService : Service() {
                     true,
                     status,
                     analysis.detectedCandles,
-                    displayDecision,
+                    decisionWithForecast,
                     diagnostics,
                     null,
                     null,
@@ -993,6 +1056,7 @@ class ScreenAnalyzerService : Service() {
         captureFrameHistory.clear()
         unchangedVisualFrames = 0
         minuteLatch.reset()
+        forecastLatch.reset()
         AtlasAutoStrategySelector.reset()
         missedOpportunityMinutes = 0
         lastQualificationReason = "أُعيد بدء الانتقاء بسبب تغيير الزوج أو إطار الرسم."
@@ -1266,16 +1330,20 @@ class ScreenAnalyzerService : Service() {
         val decision = analysis.decision
         val hasSignal = decision.signal == "UP" || decision.signal == "DOWN"
         val direction = when {
-            decision.signal == "UP" -> "CALL ↑"
-            decision.signal == "DOWN" -> "PUT ↓"
+            decision.forecastDirection == "UP" -> "PRED CALL ↑"
+            decision.forecastDirection == "DOWN" -> "PRED PUT ↓"
             decision.closedCandles < AtlasStrategyRouter.REQUIRED_CANDLES ||
                 analysis.diagnostics.visualFreezeFrames >= 7 -> "NO DATA"
+            decision.signal == "UP" -> "ENTRY CALL ↑"
+            decision.signal == "DOWN" -> "ENTRY PUT ↓"
             else -> "WAIT"
         }
         signalText?.text = direction
-        signalText?.setTextColor(when (decision.signal) {
-            "UP" -> android.graphics.Color.rgb(65, 220, 145)
-            "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
+        signalText?.setTextColor(when {
+            decision.forecastDirection == "UP" -> android.graphics.Color.rgb(65, 220, 145)
+            decision.forecastDirection == "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
+            decision.signal == "UP" -> android.graphics.Color.rgb(65, 220, 145)
+            decision.signal == "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
             else -> android.graphics.Color.rgb(255, 200, 105)
         })
 
@@ -1288,12 +1356,32 @@ class ScreenAnalyzerService : Service() {
         }
         val secondsToEntry = ((untilBoundaryMillis + 999L) / 1_000L).coerceAtLeast(0L)
 
+        val forecastText = when (decision.forecastDirection) {
+            "UP" -> "CALL ↑"
+            "DOWN" -> "PUT ↓"
+            else -> "غير متاح"
+        }
+        val forecastEntryClock = if (decision.forecastTargetIntervalId > 0L) {
+            formatUtc(decision.forecastTargetIntervalId * 60_000L)
+        } else "—"
+        val entryText = when (decision.signal) {
+            "UP" -> "CALL مقفلة"
+            "DOWN" -> "PUT مقفلة"
+            else -> "WAIT — لا يوجد دخول مؤهل"
+        }
         detailsText?.text =
             "نظام السوق: " + decision.marketRegime + " • الاستراتيجية: " + decision.strategyName +
                 " • شموع M1: " + decision.closedCandles +
-                "\nجودة الإعداد الفني: " + decision.strengthScore + "/100 (ليست نسبة نجاح)" +
+                "\nتوقع الشمعة " + forecastEntryClock + " UTC: " + forecastText +
+                " • قوة الاتجاه " + decision.forecastStrength + "/100 • " +
+                (if (decision.forecastLocked) "مثبّت" else "مبدئي") +
+                " • " + decision.forecastGrade +
+                "\nالدخول الفعلي: " + entryText +
+                "\nسجل التوقعات السابق لهذا الزوج: " + decision.forecastPerformance +
+                "\nتفاصيل التوقع: " + decision.forecastReason.take(220) +
+                "\nجودة إعداد الدخول: " + decision.strengthScore + "/100 (ليست نسبة نجاح)" +
                 "\nالأصل: " + pair + " • " + entryLabel +
-                "\nحالة الاستراتيجية المختارة:\n" + decision.strategyConsensus.take(440)
+                "\nحالة الاستراتيجية المختارة:\n" + decision.strategyConsensus.take(280)
 
         reasonText?.text = when {
             !clockSynced ->
@@ -1305,8 +1393,8 @@ class ScreenAnalyzerService : Service() {
             hasSignal ->
                 "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."
             else ->
-                decision.reason + " لا تدخل الآن؛ لم يكتمل إعداد الاستراتيجية المختارة بتأكيد صالح."
-        } + " • العدّ: " + secondsToEntry + " ث"
+                decision.reason + " لا تدخل الآن؛ التوقع الاتجاهي ليس إشارة دخول تلقائية."
+        } + " • التوقع ليس نسبة نجاح. • العدّ: " + secondsToEntry + " ث"
 
         scheduleOverlayRegionRefresh()
         showOverlay()
@@ -1360,6 +1448,7 @@ class ScreenAnalyzerService : Service() {
         quotexClock.reset()
         activeIntervalId = Long.MIN_VALUE
         minuteLatch.reset()
+        forecastLatch.reset()
         missedOpportunityMinutes = 0
         lastQualificationReason = "تم إيقاف البحث الانتقائي."
         captureLatencySamples.clear()
