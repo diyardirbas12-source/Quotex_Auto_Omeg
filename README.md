@@ -1,4 +1,4 @@
-# Q-LENS 23.3.0 — 53 Independent Quotex Strategies
+# Q-LENS 23.3.15 — 53 Independent Quotex Strategies
 
 This is an independently installable Android build for visual analysis of the visible Quotex chart. Its Android application ID is `com.quotexauto.visionalligator23`, which is distinct from Q-LENS 22.0.0 (`com.quotexauto.visionalligator`), Q-LENS 21.0.0 (`com.quotexauto.vision`) and the legacy Omega app (`com.quotexauto.omega`). It can therefore be installed alongside those builds.
 
@@ -40,13 +40,13 @@ The router checks completed-candle setups in the selected family and keeps one e
 
 ## History and timing requirements
 
-- Minimum router history: **55 closed M1 candles**.
-- Ichimoku requires up to 52 bars; Alligator calculates from its own 50-bar window.
+- Minimum router history: **40 closed M1 candles**.
+- Ichimoku requires up to 52 bars; Alligator requires its own 40-bar closed-candle history.
 - Up to 80 visible closed bars are retained for rules that need a wider context.
 - A forming M1 candle is used only as the live confirmation candle; an incomplete confirmation results in SCAN. The confirmation tolerance was eased slightly (body ratio 0.18, directional close 0.54, live range 0.10–2.60 ATR; engine score floor 72/100). Alligator's score floor is now 74/100; its live candle body threshold is 0.25 and directional close threshold is 0.56/0.44.
 - **Signal publication:** the candidate window opens 11 seconds before the next M1 boundary. The UP/DOWN signal is locked and shown only inside the final 5.0-to-4.5-second window before that boundary, using the synchronized visible Quotex UTC clock. The displayed entry time is the exact next M1 boundary.
 - **No late signal:** if the five-second lock window is missed, the app skips that minute instead of publishing a delayed direction.
-- **Same-engine confirmation:** at least 2 of 3 reads must repeat the same strategy name and the same direction. Two different engines cannot combine their votes, even if both point UP or both point DOWN.
+- **Engine-selection stability:** the same market regime and selected engine must remain stable for 2 consecutive visual reads within the M1 interval. A live entry still requires the selected engine's setup, a score of at least 65/100, and directional pressure of at least 18% across the last 3 closed M1 candles. Different strategies are never pooled or combined.
 - The existing Quotex clock synchronization, pair/timeframe confirmation, chart-minute alignment and minute-boundary latch remain enabled. Once locked, the signal cannot change direction or strategy for that target minute.
 
 ## Quotex integration
