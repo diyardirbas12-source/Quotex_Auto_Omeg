@@ -1,14 +1,14 @@
 package com.quotexauto.omega
 
 /**
- * Opens an 11-second candidate window and locks 3-8 seconds before the next
- * M1 candle, leaving a usable finalization margin for screen-capture latency.
+ * Opens an 11-second candidate window and locks only in the 5.0-to-4.5-second
+ * pre-boundary interval. Candidates that miss the finalization window are skipped.
  */
 class CandleCloseSignalGate(
     private val intervalMillis: Long = 60_000L,
     private val leadMillis: Long = 11_000L,
-    private val finalizationMillis: Long = 8_000L,
-    private val finalizationGraceMillis: Long = 5_000L
+    private val finalizationMillis: Long = 5_000L,
+    private val finalizationGraceMillis: Long = 500L
 ) {
     init {
         require(intervalMillis > 0L)

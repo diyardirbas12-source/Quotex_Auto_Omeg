@@ -54,7 +54,7 @@ Engines do not vote, average directions, or require unanimous agreement. Other e
 
 The existing capture, visible-clock synchronization, chart-minute alignment and target-minute lock remain in the service. A locked target-minute signal is not reversed or rewritten. If timing or visual-data checks fail, the candidate is cancelled/omitted rather than converted to the opposite direction.
 
-The five-second pre-boundary publication window remains governed by the existing timing gate. Actual timing must still be verified on the target device and Quotex display because screenshot latency and OCR timing vary.
+The coordinator opens a candidate window 11 seconds before the next M1 boundary and attempts finalization only in the 5.0-to-4.5-second interval. If the lock window is missed, that minute is skipped instead of publishing a late signal. Actual timing must still be verified on the target device because screenshot latency and OCR timing vary.
 
 ## WAIT diagnostics
 

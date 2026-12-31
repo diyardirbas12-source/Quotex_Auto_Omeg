@@ -560,7 +560,7 @@ class ScreenAnalyzerService : Service() {
                             finalCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
-                                    " ثُبتت الإشارة قبل موعد الدخول بين 3 و8 ثوانٍ بعد تحقق ضغط آخر ثلاث شموع M1 مغلقة."
+                                    " ثُبتت الإشارة في نافذة 5.0–4.5 ثانية قبل بداية الدقيقة بعد تحقق ضغط آخر ثلاث شموع M1 مغلقة."
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
@@ -693,7 +693,7 @@ class ScreenAnalyzerService : Service() {
                         "إشارة " + (if (stableDecision.signal == "UP") "صعود" else "هبوط") +
                             "؛ دخول " + entryClockText + " UTC، انتهاء " + expiryClockText + "."
                     inSignalWindow ->
-                        "ينفذ الاستراتيجية المختارة بعد تصنيف النظام؛ يثبت الإشارة بين 3 و8 ثوانٍ قبل الدقيقة التالية."
+                        "ينفذ الاستراتيجية المختارة بعد تصنيف السوق؛ نافذة تثبيت الإشارة 5.0–4.5 ثانية قبل الدقيقة التالية."
                     hasLiveCandidate && !hasLockedSignal ->
                         "مرشح فني قوي مكتمل الشروط؛ بانتظار نافذة تثبيت الدخول. لا تدخل قبل ظهور الإشارة المقفلة."
                     signalTimingGate.isDeadlineMissed(now) &&
