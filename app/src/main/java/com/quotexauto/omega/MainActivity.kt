@@ -133,12 +133,12 @@ class MainActivity : ComponentActivity() {
                                 Text("SELECT ONE ENGINE", color = accent, fontSize = 12.sp)
                                 TrioStrategyEngine.values().forEach { engine ->
                                     if (selectedEngine == engine) {
-                                        Button(
-                                            onClick = { },
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text("●  " + engine.title + "  —  ACTIVE")
-                                        }
+                                        Text(
+                                            "●  " + engine.title + "  —  ACTIVE",
+                                            color = accent,
+                                            fontSize = 14.sp,
+                                            modifier = Modifier.fillMaxWidth().padding(10.dp)
+                                        )
                                     } else {
                                         OutlinedButton(
                                             onClick = {
