@@ -1,85 +1,65 @@
-# Q-ENGINE PRO 25.0.0 — 100 Independent Quotex Visual Strategies
+# Q-ENGINE PRO MAX 1.0.0
 
-Android application for local, screen-based analysis of the visible Quotex M1 chart. This branch adds fifty new standalone rule engines to the fifty-engine research pack and connects the complete 100-engine catalogue to the live market-regime router.
+Android M1 visual-analysis application for Quotex. This is a new installable application identity, separate from the previous Q-ATLAS package.
 
-## Installation identity
+## Package and device
 
-- Application ID: `com.quotexauto.qenginepro100`
-- Version: `25.0.0` (versionCode `73`)
+- Application ID: `com.quotexauto.qenginepromax`
+- Version: `1.0.0` (versionCode `1`)
 - Namespace: `com.quotexauto.omega`
 - Minimum Android SDK: 26
-- Target / compile SDK: 35 (Android 15)
-- ABI: ARM64
-- Local processing; no paid prediction API or external prediction server is required.
-- The package ID is different from Q-ENGINE PRO 24.0.0, so both versions can be installed side by side.
+- Target / compile SDK: 35
+- Target ABI: ARM64
+- Local screen processing; no paid prediction API or prediction server.
+- The distinct application ID allows it to be installed alongside the preceding Q-ATLAS build.
 
-## Live decision path
+## Independent strategy catalogue
 
-`ScreenAnalyzerService` uses `MinuteStrategySelectionLatch` and `IndependentMarketStrategyRouter`. The router classifies the closed M1 history, chooses the corresponding strategy family, identifies one eligible standalone engine and holds that selection stable for the current minute.
+The catalogue contains **105 distinct engines**:
+- 100 separate rule-based M1 engines across trend, range, breakout, reversal and momentum families.
+- 5 standalone specialist engines: Alligator, MACD Histogram, Supertrend, Bollinger Bands only, and EMA/Moving Average only.
 
-The catalogue contains exactly 100 unique IDs and names: 20 trend engines, 20 range/reversion engines, 20 breakout engines, 20 reversal engines and 20 momentum engines. The original 50 are retained; the additional 50 have separate rule IDs and rule branches.
+AUTO classifies completed M1 history, identifies qualifying engines for the current market family and ranks candidates. It selects one engine only; it does not average signals, ask all engines to agree, or take the first match as the final decision. Manual mode remains available for testing a single engine.
 
-- One selected engine provides one direction. No majority vote, averaging, or requirement that all strategies agree.
-- Each engine has its own closed-candle setup rule. A common validity and forming-candle quality check is applied inside the standalone engine, not by adding another strategy's vote.
-- The separate legacy Bollinger, Moving Average, Alligator and Price Action modules remain as fallback paths where supported.
-- If no strategy in the applicable family qualifies, the service returns WAIT instead of forcing an unrelated engine.
-- The internal `SCAN` placeholder is presented to users as `WAIT` when valid history exists but no setup qualifies, and as `NO DATA` when the screen feed/history is missing or stale.
-- The catalogue UI allows each strategy to be enabled or disabled independently.
+The global history gate is 40 completed M1 candles. An individual engine may require more data for its own indicator warm-up. If no valid setup qualifies, the output remains WAIT rather than forcing a trade.
 
-The complete index and rule IDs are documented in [docs/STRATEGY_CATALOG_100.md](docs/STRATEGY_CATALOG_100.md).
+## Market reading and screen processing
 
-## Market and candle data
+- Detects rising/falling trend, range, breakout, reversal, momentum and high-volatility regimes.
+- Uses Android MediaProjection after explicit user consent.
+- Reconstructs chart-relative candle geometry from the visible chart; it is not a broker OHLC feed.
+- Uses chart-region detection and masking to avoid UI regions. The floating window's own screen rectangle is excluded from subsequent chart analysis.
+- Bad geometry, stale frames, invalid candles and clock misalignment remain safety rejections.
+- Current live analysis is for M1.
 
-- The live M1 router requires 40 completed M1 candles; individual engines can require more.
-- Up to 80 recent candles are available to the 100-engine rule calculations.
-- The forming candle is a trigger only; the regime classifier uses completed M1 history.
-- M4 context is synthesized locally from consecutive groups of four completed M1 candles. It is not authoritative broker M4 OHLC.
-- The vision engine reconstructs chart-relative OHLC geometry from pixels. These values are not exchange/broker prices.
-- Invalid OHLC, non-monotonic candle positions, stale frames and low visual confidence result in WAIT.
-- The visible Quotex clock is used for synchronization and minute-boundary alignment. There is no private broker clock or direct market-data feed.
+## Entry timing and signal lock
 
-## Timing
+- The engine uses completed candle history to shortlist setups and the still-forming candle as the final trigger.
+- A CALL/PUT direction is locked to one target M1 interval and cannot be replaced within that interval.
+- Duplicate signals for the same target interval are rejected.
+- The current operating publication window is 5.0–4.5 seconds before the next minute boundary.
+- The display uses CALL, PUT, WAIT and NO DATA. It does not claim zero-latency execution; Android capture and chart rendering are asynchronous.
 
-The existing gate is intentionally retained: the candidate window opens before the next M1 boundary and finalization is attempted in the 5.0-to-4.5-second interval before that boundary. The signal is then fixed for the target minute.
+## Performance evidence and safeguards
 
-An exact 0.000-second publication from screen capture cannot be guaranteed: Android frame delivery, chart rendering and clock recognition are asynchronous. Waiting for the first post-boundary frame would also make the displayed signal late. The 5-second pre-boundary lock is therefore the current operating mode; it is not represented as a verified zero-latency event. Actual capture and overlay latency must be measured on the target phone.
+- Paper outcomes are resolved against the exact target candle observed on screen; they are not broker-execution records.
+- Strategy performance is separated by pair and market regime. AUTO uses a rolling window of up to the latest 100 decisive outcomes per strategy/regime.
+- The 60% figure is a **research target**, not a promised or currently measured success rate. Wilson 95% lower confidence evidence is required before the UI says the 60% target is statistically supported.
+- When the user saves the net payout ratio actually observed for a pair, AUTO can pause a candidate only after at least 50 recent decisive outcomes and when its Wilson 95% upper bound is below that pair's break-even win rate. Manual selection remains available for fresh testing; as the rolling evidence changes, AUTO can consider the engine again.
+- The paper journal shows wins, losses, draws, the maximum consecutive losing streak, and expected value per unit staked using the saved net payout ratio. Without a saved payout ratio, expected value is shown as unavailable rather than guessed.
+- A technical setup score from 0 to 100 is not a win probability.
 
-## Independent selection and performance evidence
+## Walk-forward test
 
-- `StrategyEnablementStore` stores a distinct on/off setting for each of the 100 IDs.
-- The paper journal now records strategy name, pair and detected market regime, and tracks all 100 names.
-- `StrategyPerformanceRanking` uses the Wilson 95% lower confidence bound rather than raw win-rate sorting.
-- A ranking is used only when every currently qualified candidate has at least 25 resolved win/loss outcomes for the same pair and regime. If this condition is not met, the service uses deterministic catalogue order among the setups that qualify and explicitly labels the ranking as unproven.
-- User-facing neutral states are `WAIT` when valid data exists but no strategy setup qualifies, and `NO DATA` when capture/history is missing or stale.
-- The screen-derived paper journal is not a verified broker execution log. It must not be described as a historical backtest or a calibrated probability.
+Import chronological CSV data with `time, open, high, low, close`. Each prediction uses only candles strictly before the target candle. The app separates training, calibration and out-of-sample segments and reports the limitations of a closed-candle proxy.
 
-## Backtesting
+Ordinary M1 OHLC files do not contain the live screenshot snapshot taken shortly before the next minute. Thus, the CSV lab is not an exact reproduction of the live forming-candle trigger. For exact parity, timestamped intraminute snapshots are needed. Do not select a strategy based on in-sample performance alone.
 
-- `IndependentStrategyBacktestingEngine` evaluates each of the 100 rule engines separately using chronological OHLC input. The app exposes this through a CSV/M1 import panel; enter the symbol and actual net payout ratio before running.
-- For each target candle, the predictor receives only the closed history strictly before the target. The target candle is used only to score the prediction.
-- It groups trades by strategy and detected market regime and delegates chronological training/calibration/out-of-sample metrics to `OutOfSampleBacktestingEngine`.
-- At least 50 signals are required for an individual engine to produce a three-way 60/20/20 walk-forward report, leaving at least 10 outcomes in the final out-of-sample partition.
-- This is a **closed-candle setup proxy**, not an exact reproduction of the live signal: ordinary M1 OHLC files do not contain the screenshot of the still-forming candle taken five seconds before its close. Exact parity needs timestamped intraminute snapshots.
-- The imported payout ratio must reflect the actual observed payout. At payout ratio (r), the break-even win rate before other costs is (1/(1+r)). For an 80% net payout this is about 55.6%; a 50% win rate is not profitable under that payout.
-
-## Tests and verification
-
-- Registry invariants: 100 entries, 100 unique IDs, 100 unique names and 20 engines per family.
-- Runtime test: each engine is evaluated against rising, falling and choppy synthetic candle histories; this checks execution safety, not profitability.
-- Wilson confidence-bound tests.
-- Existing regime, candle-close, signal-latch, capture and out-of-sample tests remain in the project.
-- GitHub Actions builds the debug APK and runs JVM unit tests on each branch push.
-
-A passing build or unit test does not prove a strategy profitable. No verified historical Quotex OHLC corpus or independently measured live outcome sample is bundled in this repository.
-
-## Android 14/15 capture requirements
-
-Screen capture uses Android MediaProjection, a user-approved capture session and a media-projection foreground service. Each capture session requires fresh user consent; a MediaProjection token must not be reused to create multiple virtual displays. Android 15 also restricts launching a media-projection foreground service from BOOT_COMPLETED.
-
-## Limitations
+## Important limits
 
 - No Quotex API, broker account access, balance reading or automatic order placement.
-- Screen-derived candle values can be wrong if zoom, theme, chart layout, overlays or display scaling change.
-- An M4 context assembled from M1 bars is an internal approximation.
-- OTC prices, payout changes, chart rendering and timing latency can materially change results.
-- Test on a demo account and retain every result, including losses, before drawing performance conclusions.
+- Chart prices and candle geometry are screen-derived and may be distorted by chart zoom, theme, overlays, scaling or payout/OTC changes.
+- Synthesized higher-timeframe context is an internal approximation, not an authoritative broker feed.
+- No verified dataset of historical Quotex screenshots/outcomes is bundled. No 60% profitability claim is made.
+- Build/unit tests verify software behavior, not trading profitability.
+- Test on a Quotex demo account first and compare the paper journal with actual demo outcomes before considering any live use.
