@@ -843,8 +843,8 @@ class ScreenAnalyzerService : Service() {
         val recognizer = metadataRecognizer ?: TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             .also { metadataRecognizer = it }
         val executor = ContextCompat.getMainExecutor(this)
-            recognizer.process(InputImage.fromBitmap(bitmapForRecognition, 0))
-                .addOnSuccessListener(executor) { recognized ->
+        recognizer.process(InputImage.fromBitmap(bitmapForRecognition, 0))
+            .addOnSuccessListener(executor) { recognized ->
                     if (projection == null || shuttingDown) return@addOnSuccessListener
                     val clockSynced = quotexClock.observe(recognized.text, now)
                     if (clockSynced) {
