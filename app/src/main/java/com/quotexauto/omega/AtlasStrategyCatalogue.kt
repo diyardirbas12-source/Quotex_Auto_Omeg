@@ -101,7 +101,7 @@ object AtlasStrategySelectionStore {
  * Other engines are never queried for agreement, votes, or score blending.
  */
 object AtlasStrategyRouter {
-    const val REQUIRED_CANDLES = 50
+    const val REQUIRED_CANDLES = 40
     const val MAX_HISTORY_CANDLES = 120
     // Each strategy owns its own technical checks and minimum score; no global score floor exists here.
 
