@@ -46,7 +46,7 @@ object IndependentMarketRegimeClassifier {
         val detectedSpecial = IndependentStrategyPack100.detectSpecialRegime(bars, atr)
         val specialFamily = detectedSpecial?.let { IndependentStrategyPack100.familyFor(it) }
         val specialHasSetup = specialFamily?.let {
-            IndependentStrategyPack100.select(it, bars, null) != null
+            IndependentStrategyPack100.select(it, bars, null, detectedSpecial?.label) != null
         } ?: false
         val regime = if (detectedSpecial != null && specialHasSetup) detectedSpecial else basicRegime
         val trendMature = bars.size >= M1AlligatorStrategy.REQUIRED_CANDLES &&
@@ -68,17 +68,17 @@ object IndependentMarketRegimeClassifier {
         val selected = when (regime) {
             IndependentMarketRegime.TREND -> when {
                 alligatorClosedSetup -> M1AlligatorStrategy.STRATEGY_NAME
-                else -> IndependentStrategyPack100.select(IndependentStrategyFamily.TREND, bars, null)?.name
+                else -> IndependentStrategyPack100.select(IndependentStrategyFamily.TREND, bars, null, regime.label)?.name
                     ?: MovingAverageOnlyStrategy.NAME
             }
             IndependentMarketRegime.RANGE ->
-                IndependentStrategyPack100.select(IndependentStrategyFamily.RANGE, bars, null)?.name
+                IndependentStrategyPack100.select(IndependentStrategyFamily.RANGE, bars, null, regime.label)?.name
                     ?: BollingerBandsOnlyStrategy.NAME
             IndependentMarketRegime.BREAKOUT,
             IndependentMarketRegime.REVERSAL,
             IndependentMarketRegime.MOMENTUM -> {
                 val family = IndependentStrategyPack100.familyFor(regime)
-                if (family == null) null else IndependentStrategyPack100.select(family, bars, null)?.name
+                if (family == null) null else IndependentStrategyPack100.select(family, bars, null, regime.label)?.name
             }
             else -> null
         }
@@ -482,7 +482,7 @@ object IndependentMarketStrategyRouter {
                         // trigger, try one independently eligible trend engine rather than
                         // letting the first non-confirming engine block the whole family.
                         val liveTrend = IndependentStrategyPack100.select(
-                            IndependentStrategyFamily.TREND, closed, formingCandle
+                            IndependentStrategyFamily.TREND, closed, formingCandle, state.regime.label
                         ) ?: state.strategyName?.let { IndependentStrategyPack100.engineByName(it) }
                         if (liveTrend != null) {
                             liveTrend.evaluate(closed, formingCandle, diagnosticBase)
@@ -496,7 +496,7 @@ object IndependentMarketStrategyRouter {
                     }
                 } else {
                     val liveTrend = IndependentStrategyPack100.select(
-                        IndependentStrategyFamily.TREND, closed, formingCandle
+                        IndependentStrategyFamily.TREND, closed, formingCandle, state.regime.label
                     )
                     val standalone = liveTrend ?: state.strategyName?.let {
                         IndependentStrategyPack100.engineByName(it)
@@ -514,7 +514,7 @@ object IndependentMarketStrategyRouter {
             }
             IndependentMarketRegime.RANGE -> {
                 val liveRange = IndependentStrategyPack100.select(
-                    IndependentStrategyFamily.RANGE, closed, formingCandle
+                    IndependentStrategyFamily.RANGE, closed, formingCandle, state.regime.label
                 )
                 if (liveRange != null) {
                     liveRange.evaluate(closed, formingCandle, diagnosticBase)
@@ -531,7 +531,7 @@ object IndependentMarketStrategyRouter {
             IndependentMarketRegime.MOMENTUM -> {
                 val family = IndependentStrategyPack100.familyFor(state.regime)
                 val liveEngine = family?.let {
-                    IndependentStrategyPack100.select(it, closed, formingCandle)
+                    IndependentStrategyPack100.select(it, closed, formingCandle, state.regime.label)
                 }
                 val standalone = liveEngine ?: state.strategyName?.let {
                     IndependentStrategyPack100.engineByName(it)
