@@ -39,10 +39,12 @@ object IndependentMarketRegimeClassifier {
         val displacement = abs(sample.last().close - sample.first().close)
         val efficiency = if (path > 1e-8) (displacement / path).coerceIn(0.0, 1.0) else 0.0
         val displacementAtr = displacement / atr
+        // Non-overlapping regime boundaries: an ambiguous middle state is
+        // TRANSITIONAL rather than silently favouring TREND because of branch order.
         val basicRegime = when {
-            efficiency >= 0.28 && displacementAtr >= 0.40 -> IndependentMarketRegime.TREND
-            efficiency <= 0.68 && displacementAtr <= 1.80 -> IndependentMarketRegime.RANGE
-            else -> if (displacementAtr >= 0.85) IndependentMarketRegime.TREND else IndependentMarketRegime.RANGE
+            efficiency >= 0.45 && displacementAtr >= 0.75 -> IndependentMarketRegime.TREND
+            efficiency <= 0.32 || displacementAtr <= 0.55 -> IndependentMarketRegime.RANGE
+            else -> IndependentMarketRegime.TRANSITIONAL
         }
         // Keep a special regime only when its own family has a closed-candle setup.
         // Otherwise fall back to the base trend/range classification instead of
