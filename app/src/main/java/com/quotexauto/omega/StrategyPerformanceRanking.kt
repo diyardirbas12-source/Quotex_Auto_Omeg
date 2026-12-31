@@ -43,7 +43,7 @@ object StrategyPerformanceRanking {
 
         val grouped = PaperSignalJournal.readStrategyPerformance(context, pair)
             .filter { it.decisiveSamples >= MIN_DECISIVE_SAMPLES }
-            .groupBy { it.marketRegime }
+            .groupBy { canonicalMarketRegime(it.marketRegime) }
             .mapValues { (_, rows) ->
                 rows.associate { row ->
                     row.strategyName to Evidence(
@@ -61,21 +61,53 @@ object StrategyPerformanceRanking {
 
     fun select(
         candidates: List<StandaloneM1Strategy>,
-        marketRegime: String?
+        marketRegime: String?,
+        closedCandles: List<VisualCandle> = emptyList()
     ): StandaloneM1Strategy? {
         if (candidates.isEmpty()) return null
-        val regimeEvidence = marketRegime?.let { evidenceByRegime[it] }.orEmpty()
+        val regimeEvidence = marketRegime?.let {
+            evidenceByRegime[canonicalMarketRegime(it)]
+        }.orEmpty()
         val comparable = candidates.mapNotNull { candidate ->
             regimeEvidence[candidate.name]?.let { candidate to it }
         }
-        // Do not prefer an engine with data over an unmeasured competitor. A
-        // meaningful ranking requires a minimum sample for every live candidate.
-        if (comparable.size != candidates.size) return candidates.first()
-        return comparable.maxByOrNull { it.second.lowerBound }?.first ?: candidates.first()
+        // Use outcome evidence only when every eligible engine has enough
+        // comparable samples. Otherwise choose the best current closed setup
+        // score rather than silently selecting the first catalogue entry.
+        if (comparable.size == candidates.size) {
+            return comparable.maxWithOrNull(
+                compareBy<Pair<StandaloneM1Strategy, Evidence>> { it.second.lowerBound }
+                    .thenBy { it.second.samples }
+            )?.first ?: candidates.first()
+        }
+        if (closedCandles.isEmpty()) return candidates.first()
+        val base = IndicatorEngine.waitDecision("تقييم جودة الإعداد قبل اختيار المحرك", closedCandles.size)
+        return candidates.map { engine ->
+            engine to engine.evaluateClosedSetup(closedCandles, base).strengthScore
+        }.sortedWith(
+            compareByDescending<Pair<StandaloneM1Strategy, Int>> { it.second }
+                .thenBy { it.first.id }
+        ).firstOrNull()?.first ?: candidates.first()
+    }
+
+    internal fun canonicalMarketRegime(value: String): String {
+        val key = value.trim().uppercase(java.util.Locale.ROOT)
+        return when {
+            key.contains("TREND") || key.contains("اتجاه") -> "TREND"
+            key.contains("RANGE") || key.contains("عرضي") -> "RANGE"
+            key.contains("BREAKOUT") || key.contains("اختراق") -> "BREAKOUT"
+            key.contains("REVERSAL") || key.contains("انعكاس") -> "REVERSAL"
+            key.contains("MOMENTUM") || key.contains("زخم") -> "MOMENTUM"
+            key.contains("HIGH_VOLATILITY") || key.contains("تذبذب مرتفع") -> "HIGH_VOLATILITY"
+            key.contains("TRANSITIONAL") || key.contains("انتقالي") -> "TRANSITIONAL"
+            else -> "UNCLASSIFIED"
+        }
     }
 
     fun selectionNote(strategyName: String, marketRegime: String?): String {
-        val metric = marketRegime?.let { evidenceByRegime[it]?.get(strategyName) }
+        val metric = marketRegime?.let {
+            evidenceByRegime[canonicalMarketRegime(it)]?.get(strategyName)
+        }
             ?: return "لا توجد عينة ورقية كافية للزوج/حالة السوق؛ هدف النجاح " +
                 TARGET_WIN_RATE_PERCENT + "% غير مثبت بعد، والاختيار مبني على إعداد مؤهل لا على نسبة نجاح مفترضة."
         val targetNote = if (hasConservativeEightyPercentEvidence(metric.wins, metric.samples)) {
