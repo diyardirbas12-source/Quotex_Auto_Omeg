@@ -26,7 +26,7 @@ class UniversalM1EntryGateTest {
         val forming = VisualCandle(
             x = last.x + 1,
             open = last.close,
-            high = last.close + 0.08,
+            high = last.close + 0.16,
             low = last.close - 0.04,
             close = last.close + 0.14,
             bullish = true
