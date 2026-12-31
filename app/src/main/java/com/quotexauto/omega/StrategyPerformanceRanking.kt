@@ -13,6 +13,8 @@ import kotlin.math.sqrt
  */
 object StrategyPerformanceRanking {
     const val MIN_DECISIVE_SAMPLES = 25
+    const val TARGET_WIN_RATE_PERCENT = 80
+    private const val TARGET_WILSON_LOWER_BOUND = 0.80
     private const val REFRESH_INTERVAL_MS = 30_000L
     private const val Z_95 = 1.96
 
@@ -74,15 +76,26 @@ object StrategyPerformanceRanking {
 
     fun selectionNote(strategyName: String, marketRegime: String?): String {
         val metric = marketRegime?.let { evidenceByRegime[it]?.get(strategyName) }
-            ?: return "لا توجد عينة ورقية كافية للزوج/حالة السوق؛ الاختيار مبني على أول إعداد مستقل مؤهل، وليس على ادعاء تفوق."
+            ?: return "لا توجد عينة ورقية كافية للزوج/حالة السوق؛ هدف النجاح " +
+                TARGET_WIN_RATE_PERCENT + "% غير مثبت بعد، والاختيار مبني على إعداد مؤهل لا على نسبة نجاح مفترضة."
+        val targetNote = if (hasConservativeEightyPercentEvidence(metric.wins, metric.samples)) {
+            "الحد الأدنى المحافظ 95% يدعم بلوغ هدف " + TARGET_WIN_RATE_PERCENT + "% في هذه العينة الورقية."
+        } else {
+            "لم يثبت هدف " + TARGET_WIN_RATE_PERCENT + "% بعد وفق الحد الأدنى المحافظ 95%."
+        }
         return String.format(
             java.util.Locale.US,
-            "سجل ورقي للزوج الحالي وحالة السوق: %d نتيجة حاسمة، %.1f%% نجاح؛ حد Wilson الأدنى 95%% = %.1f%%.",
+            "سجل ورقي لهذا الأصل وحالة السوق: %d نتيجة حاسمة، %.1f%% نجاح؛ حد Wilson الأدنى 95%% = %.1f%%. %s",
             metric.samples,
             metric.wins * 100.0 / metric.samples,
-            metric.lowerBound * 100.0
+            metric.lowerBound * 100.0,
+            targetNote
         )
     }
+
+    internal fun hasConservativeEightyPercentEvidence(wins: Int, samples: Int): Boolean =
+        samples >= MIN_DECISIVE_SAMPLES &&
+            wilsonLowerBound(wins, samples) >= TARGET_WILSON_LOWER_BOUND
 
     internal fun wilsonLowerBound(wins: Int, samples: Int): Double {
         if (samples <= 0 || wins !in 0..samples) return 0.0

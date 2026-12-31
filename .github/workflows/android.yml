@@ -1,4 +1,4 @@
-name: Q-ENGINE PRO 25 Android Build and Unit Tests
+name: Q-ENGINE PRO 25.0.6 Android Build, Unit Tests and Lint
 concurrency:
   group: q-engine-pro-android-${{ github.ref }}
   cancel-in-progress: true
@@ -54,6 +54,6 @@ jobs:
         run: gradle --no-daemon :app:lintDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: Q-ENGINE-PRO-25.0.5-100-STRATEGIES-debug-apk
+          name: Q-ENGINE-PRO-25.0.6-100-STRATEGIES-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

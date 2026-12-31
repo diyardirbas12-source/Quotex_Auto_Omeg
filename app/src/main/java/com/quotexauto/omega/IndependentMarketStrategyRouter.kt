@@ -282,7 +282,7 @@ object BollingerBandsOnlyStrategy {
 object IndependentMarketStrategyRouter {
     const val REQUIRED_CANDLES = 40
     const val MAX_HISTORY_CANDLES = 80
-    const val MIN_FINAL_SCORE = 65
+    const val MIN_FINAL_SCORE = 75
 
     fun waitDecision(reason: String, candleCount: Int = 0, regime: String = "بانتظار تصنيف السوق", details: String = "") =
         IndicatorDecision(
@@ -303,7 +303,18 @@ object IndependentMarketStrategyRouter {
     fun preview(
         visibleClosedCandles: List<VisualCandle>,
         selectedState: MarketStrategyState? = null,
-        selectionLocked: Boolean = false
+        selectionLocked: Boolean = false,
+        formingCandle: VisualCandle? = null,
+        tuningForSetup: (String) -> BollingerMaAdaptiveLearner.Tuning = {
+            BollingerMaAdaptiveLearner.Tuning(
+                minimumScore = 72,
+                minimumBodyRatio = 0.22,
+                pullbackToleranceAtr = 0.36,
+                maximumExtensionAtr = 1.80,
+                examples = 0,
+                winRate = null
+            )
+        }
     ): IndicatorDecision {
         val count = visibleClosedCandles.size
         if (count < REQUIRED_CANDLES) {
@@ -328,12 +339,12 @@ object IndependentMarketStrategyRouter {
         val detail = if (strategy != null) {
             (if (selectionLocked) "المحرك المثبت لهذه الدقيقة: " else "المحرك المرشح: ") +
                 strategy + "؛ التصنيف: " + state.regime.label +
-                ". لم يصدر دخول لأن تثبيت المحرك لم يكتمل بعد."
+                ". لا يُنشر دخول قبل اكتمال تثبيت المحرك وشروط شمعة الدخول."
         } else {
             "حالة السوق: " + state.regime.label + "؛ لم يُختَر محرك حتى الآن."
         }
-        return waitDecision(
-            "تصنيف أولي للشموع المغلقة؛ لا تُصدر إشارة قبل تأكيد انتقال الشمعة.",
+        val summary = waitDecision(
+            "تصنيف السوق جاهز؛ يجري تقييم الشمعة الجارية كمرشح مستقل دون تحويل التقييم إلى دخول.",
             count,
             state.regime.label,
             detail
@@ -342,6 +353,40 @@ object IndependentMarketStrategyRouter {
             marketRegime = state.regime.label,
             overallTrend = state.regime.label,
             instantTrend = strategy ?: "لا يوجد محرك مرشح"
+        )
+
+        // Evaluate the forming candle on every visual update even while the
+        // engine-selection latch is collecting stable reads. Keep this as SCAN:
+        // a preview is never allowed to publish or journal a live entry.
+        if (strategy == null || formingCandle == null) return summary
+        val candidate = evaluateFixedSelection(
+            state = state.copy(strategyName = strategy),
+            closed = closed,
+            formingCandle = formingCandle,
+            tuningForSetup = tuningForSetup,
+            diagnosticBase = summary,
+            count = count
+        )
+        val hasDirection = candidate.signal == "UP" || candidate.signal == "DOWN"
+        if (!hasDirection) {
+            return summary.copy(
+                reason = "تقييم الشمعة الجارية: لا يوجد مرشح دخول مكتمل بعد. " + candidate.reason,
+                strategyName = candidate.strategyName.ifBlank { strategy },
+                strategyConsensus = detail + "؛ فُحصت الشمعة الجارية، ولم تكتمل قاعدة الإعداد أو التأكيد."
+            )
+        }
+        val directionLabel = if (candidate.signal == "UP") "صعود UP" else "هبوط DOWN"
+        return summary.copy(
+            reason = "تقييم الشمعة الجارية — توقع مبدئي غير مقفل: " + directionLabel +
+                "؛ القوة الفنية " + candidate.strengthScore + "/100. هذا ليس دخولاً؛ " +
+                "تبقى إشارة الصفقة خاضعة لحد القبول النهائي وثبات التوقيت. " + candidate.reason,
+            directionBias = "تقييم الشمعة: مرشح " + candidate.signal + " — غير مقفل",
+            strengthScore = candidate.strengthScore,
+            instantTrend = candidate.instantTrend,
+            strategyName = candidate.strategyName.ifBlank { strategy },
+            strategyConsensus = detail + "؛ تقييم الشمعة الجارية: " + candidate.signal +
+                " بقوة فنية " + candidate.strengthScore +
+                "/100؛ لا تُحوّل المعاينة إلى إشارة دخول."
         )
     }
 

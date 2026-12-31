@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
  */
 object BollingerMaEngine {
     const val REQUIRED_CANDLES = 40
-    const val MIN_FINAL_SCORE = 72
+    const val MIN_FINAL_SCORE = 75
     const val STRATEGY_NAME = "Bollinger Bands + Moving Average"
 
     const val TREND_SETUP_NAME = "BBMA · Trend Continuation"

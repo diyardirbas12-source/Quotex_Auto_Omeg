@@ -88,6 +88,39 @@ class IndependentMarketStrategyRouterTest {
     }
 
     @Test
+    fun previewScoresTheFormingCandleButNeverPublishesItAsAnEntry() {
+        val bars = (0 until 60).map { i ->
+            val close = 100.0 + i * 0.10
+            val open = close - 0.02
+            VisualCandle(i * 20, open, close + 0.06, open - 0.06, close, true)
+        }
+        val last = bars.last()
+        val forming = VisualCandle(
+            1200, last.close, last.close + 0.20,
+            last.close - 0.02, last.close + 0.18, true
+        )
+        val selected = MarketStrategyState(
+            regime = IndependentMarketRegime.TREND,
+            strategyName = "Supertrend ATR Continuation",
+            efficiencyRatio = 0.90,
+            displacementAtr = 1.20,
+            volatilityRatio = 0.80
+        )
+
+        val preview = IndependentMarketStrategyRouter.preview(
+            visibleClosedCandles = bars,
+            selectedState = selected,
+            selectionLocked = false,
+            formingCandle = forming
+        )
+
+        assertEquals("SCAN", preview.signal)
+        assertTrue(preview.strengthScore > 0)
+        assertTrue(preview.reason.contains("توقع مبدئي غير مقفل"))
+        assertTrue(preview.strategyConsensus.contains("UP"))
+    }
+
+    @Test
     fun shortHistoryCannotSelectAnEngine() {
         val state = IndependentMarketRegimeClassifier.classify(trendBars().take(15))
         assertEquals(IndependentMarketRegime.INSUFFICIENT_DATA, state.regime)

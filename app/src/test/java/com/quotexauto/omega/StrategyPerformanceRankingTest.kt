@@ -16,6 +16,13 @@ class StrategyPerformanceRankingTest {
     }
 
     @Test
+    fun eightyPercentTargetRequiresEnoughEvidenceAndConservativeLowerBound() {
+        assertTrue(StrategyPerformanceRanking.hasConservativeEightyPercentEvidence(25, 25))
+        assertTrue(!StrategyPerformanceRanking.hasConservativeEightyPercentEvidence(20, 25))
+        assertTrue(!StrategyPerformanceRanking.hasConservativeEightyPercentEvidence(10, 10))
+    }
+
+    @Test
     fun invalidOrEmptySamplesNeverCreateEvidence() {
         assertTrue(StrategyPerformanceRanking.wilsonLowerBound(0, 0) == 0.0)
         assertTrue(StrategyPerformanceRanking.wilsonLowerBound(7, 5) == 0.0)

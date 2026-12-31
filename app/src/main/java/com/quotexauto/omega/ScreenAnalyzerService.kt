@@ -498,7 +498,13 @@ class ScreenAnalyzerService : Service() {
                             IndependentMarketStrategyRouter.preview(
                                 visibleClosedCandles = visionResult.closedCandles,
                                 selectedState = selection?.state,
-                                selectionLocked = false
+                                selectionLocked = false,
+                                formingCandle = visionResult.allCandles.lastOrNull(),
+                                tuningForSetup = { setup ->
+                                    BollingerMaAdaptiveLearner.tuning(
+                                        this@ScreenAnalyzerService, setup, tuningPair
+                                    )
+                                }
                             )
                         }
                     }

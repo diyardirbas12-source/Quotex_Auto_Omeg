@@ -49,7 +49,7 @@ object IndependentStrategyBacktestingEngine {
     fun evaluate(
         history: OhlcHistory,
         payoutRatio: Double,
-        minimumSetupScore: Int = 65
+        minimumSetupScore: Int = IndependentMarketStrategyRouter.MIN_FINAL_SCORE
     ): IndependentStrategyBacktestReport {
         require(payoutRatio.isFinite() && payoutRatio >= 0.0) {
             "payoutRatio must be a finite non-negative net return multiplier."
