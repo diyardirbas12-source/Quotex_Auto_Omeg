@@ -1728,7 +1728,7 @@ private object IndependentStrategyMath {
                     var trueRange = 0.0
                     for (i in start..lastIndex) {
                         val priorClose = bars[i - 1].close
-                        buying += last.close.coerceAtMost(bars[i].high) - min(bars[i].low, priorClose)
+                        buying += bars[i].close - min(bars[i].low, priorClose)
                         trueRange += max(bars[i].high, priorClose) - min(bars[i].low, priorClose)
                     }
                     return buying / trueRange.coerceAtLeast(1e-8)
