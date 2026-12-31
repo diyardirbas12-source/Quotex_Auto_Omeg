@@ -10,8 +10,8 @@ android {
         applicationId = "com.quotexauto.atlas"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.2.1"
         ndk {
             // Target the user's ARM64 Infinix X6728 and omit x86/32-bit OCR binaries.
             abiFilters += listOf("arm64-v8a")
