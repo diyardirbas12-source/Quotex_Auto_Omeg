@@ -70,7 +70,14 @@ data class VisionSnapshot(
     val falseBreakout: String,
     val strategyConsensus: String,
     val volatilityRatio: String,
-    val qualificationReason: String
+    val qualificationReason: String,
+    val forecastDirection: String = "",
+    val forecastStrength: Int = 0,
+    val forecastGrade: String = "غير متاح",
+    val forecastReason: String = "",
+    val forecastTargetIntervalId: Long = 0L,
+    val forecastLocked: Boolean = false,
+    val forecastPerformance: String = "لا توجد نتائج توقعات محسومة بعد"
 )
 
 object VisionStateStore {
@@ -142,6 +149,13 @@ object VisionStateStore {
             .putString("strategyConsensus", decision.strategyConsensus)
             .putString("volatilityRatio", String.format(Locale.US, "%.2f", decision.volatilityRatio))
             .putString("qualificationReason", qualificationReason ?: decision.reason)
+            .putString("forecastDirection", decision.forecastDirection)
+            .putInt("forecastStrength", decision.forecastStrength)
+            .putString("forecastGrade", decision.forecastGrade)
+            .putString("forecastReason", decision.forecastReason)
+            .putLong("forecastTargetIntervalId", decision.forecastTargetIntervalId)
+            .putBoolean("forecastLocked", decision.forecastLocked)
+            .putString("forecastPerformance", decision.forecastPerformance)
             .putLong("updated", System.currentTimeMillis())
 
         if (captureLatency != null) {
@@ -241,7 +255,15 @@ object VisionStateStore {
             falseBreakout = prefs.getString("falseBreakout", "لا يوجد") ?: "لا يوجد",
             strategyConsensus = prefs.getString("strategyConsensus", "غير متاح") ?: "غير متاح",
             volatilityRatio = prefs.getString("volatilityRatio", "1.00") ?: "1.00",
-            qualificationReason = prefs.getString("qualificationReason", "لم يبدأ تأهيل الإشارة") ?: "لم يبدأ تأهيل الإشارة"
+            qualificationReason = prefs.getString("qualificationReason", "لم يبدأ تأهيل الإشارة") ?: "لم يبدأ تأهيل الإشارة",
+            forecastDirection = prefs.getString("forecastDirection", "") ?: "",
+            forecastStrength = prefs.getInt("forecastStrength", 0),
+            forecastGrade = prefs.getString("forecastGrade", "غير متاح") ?: "غير متاح",
+            forecastReason = prefs.getString("forecastReason", "") ?: "",
+            forecastTargetIntervalId = prefs.getLong("forecastTargetIntervalId", 0L),
+            forecastLocked = prefs.getBoolean("forecastLocked", false),
+            forecastPerformance = prefs.getString("forecastPerformance", "لا توجد نتائج توقعات محسومة بعد")
+                ?: "لا توجد نتائج توقعات محسومة بعد"
         )
     }
 
