@@ -97,23 +97,46 @@ class UniversalM1EntryGateTest {
     }
 
     @Test
-    fun familyDetectionCoversOnlyTheThreeStandaloneEngines() {
-        assertEquals(
-            TrioGateFamily.TREND,
-            UniversalM1EntryGate.strategyFamily(candidate("DOWN", "Alligator"))
+    fun familyDetectionUsesCatalogueMetadataForAllFiveFamilies() {
+        fun family(id: String) = UniversalM1EntryGate.strategyFamily(
+            candidate("DOWN", IndependentStrategyCatalogue.byId(id)!!.name)
         )
-        assertEquals(
-            TrioGateFamily.MOMENTUM,
-            UniversalM1EntryGate.strategyFamily(
-                candidate("DOWN", "MACD Histogram", "زخم سعري")
-            )
+        assertEquals(TrioGateFamily.TREND, family("T01"))
+        assertEquals(TrioGateFamily.RANGE, family("R01"))
+        assertEquals(TrioGateFamily.BREAKOUT, family("B01"))
+        assertEquals(TrioGateFamily.REVERSAL, family("V01"))
+        assertEquals(TrioGateFamily.MOMENTUM, family("M01"))
+
+        assertEquals(TrioGateFamily.TREND,
+            UniversalM1EntryGate.strategyFamily(candidate("DOWN", "Alligator")))
+        assertEquals(TrioGateFamily.MOMENTUM,
+            UniversalM1EntryGate.strategyFamily(candidate("DOWN", "MACD Histogram", "زخم سعري")))
+        assertEquals(TrioGateFamily.TREND,
+            UniversalM1EntryGate.strategyFamily(candidate("DOWN", "Supertrend", "اتجاه واضح")))
+        assertEquals(TrioGateFamily.RANGE,
+            UniversalM1EntryGate.strategyFamily(candidate("DOWN", BollingerBandsOnlyStrategy.NAME, "سوق عرضي")))
+        assertEquals(TrioGateFamily.TREND,
+            UniversalM1EntryGate.strategyFamily(candidate("DOWN", MovingAverageOnlyStrategy.NAME, "اتجاه واضح")))
+    }
+
+    @Test
+    fun reversalEnginesAreNotMistakenForTrendEnginesOnExtendedMoves() {
+        val closed = extendedDowntrend()
+        val last = closed.last()
+        val forming = VisualCandle(
+            x = last.x + 1,
+            open = last.close,
+            high = last.close + 0.03,
+            low = last.close - 0.18,
+            close = last.close - 0.15,
+            bullish = false
         )
-        assertEquals(
-            TrioGateFamily.TREND,
-            UniversalM1EntryGate.strategyFamily(
-                candidate("DOWN", "Supertrend", "اتجاه واضح")
-            )
+        val reversalName = IndependentStrategyCatalogue.byId("V05")!!.name
+        val result = UniversalM1EntryGate.evaluate(
+            candidate("DOWN", reversalName, "انعكاس", 92), closed, forming
         )
+        assertFalse(result.reason.contains("دخول متأخر"))
+        assertFalse(result.reason.contains("مطاردة موجة مكتملة"))
     }
 
     private fun healthyUptrend(): List<VisualCandle> = (0 until 60).map { index ->
