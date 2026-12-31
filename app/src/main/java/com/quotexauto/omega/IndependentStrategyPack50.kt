@@ -509,11 +509,13 @@ private object IndependentStrategyMath {
                 val retestBars = bars.dropLast(1).takeLast(6)
                 val retest = retestBars.any { candle ->
                     if (current.bullish) {
-                        candle.low <= current.line + atrValue * 0.55 &&
-                            candle.close >= current.line - atrValue * 0.25
+                        candle.low <= previous.line &&
+                            candle.close >= previous.line + atrValue * 0.10 &&
+                            candle.close > candle.open
                     } else {
-                        candle.high >= current.line - atrValue * 0.55 &&
-                            candle.close <= current.line + atrValue * 0.25
+                        candle.high >= previous.line &&
+                            candle.close <= previous.line - atrValue * 0.10 &&
+                            candle.close < candle.open
                     }
                 }
                 when {
