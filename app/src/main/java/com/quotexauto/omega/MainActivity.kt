@@ -229,6 +229,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Text(snapshot.reason, color = Color.White, fontSize = 12.sp)
                                 Text("سبب اختيار AUTO / السجل: " + snapshot.strategyConsensus, color = Color(0xFFB8C6D8), fontSize = 10.sp)
+                                Text("سبب قبول / رفض الإشارة: " + snapshot.qualificationReason, color = Color(0xFFFFC56B), fontSize = 11.sp)
                                 Text("حالة المحرك: " + snapshot.status, color = Color(0xFFB8C6D8), fontSize = 11.sp)
                                 Text(
                                     "الدرجة 0–100 مقياس جودة فنية وليست احتمال نجاح أو ضمان ربح.",
