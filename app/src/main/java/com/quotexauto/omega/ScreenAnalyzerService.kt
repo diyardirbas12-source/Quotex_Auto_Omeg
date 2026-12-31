@@ -104,7 +104,7 @@ class ScreenAnalyzerService : Service() {
     private val minuteLatch = MinuteSignalLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
     private var missedOpportunityMinutes = 0
-    private var lastQualificationReason = "جارٍ تشغيل المحرك المستقل المحدد من المحركات الثلاثة."
+    private var lastQualificationReason = "جارٍ تشغيل محرك مستقل واحد من كتالوج Q-ENGINE PRO MAX."
 
     private val watchdog = object : Runnable {
         override fun run() {
@@ -295,7 +295,7 @@ class ScreenAnalyzerService : Service() {
         lastCaptureLatencyMs = 0L
         maxCaptureLatencyMs = 0L
         missedOpportunityMinutes = 0
-        lastQualificationReason = "تم تعيين محرك مستقل واحد؛ لا يوجد دمج بين الاستراتيجيات."
+        lastQualificationReason = "تم تعيين محرك مستقل واحد من 105؛ لا يوجد دمج بين الاستراتيجيات."
         quotexClock.reset()
         chartMinuteAlignmentGuard.reset()
         activeStrategyId = AtlasStrategySelectionStore.selectedId(this@ScreenAnalyzerService)
@@ -482,7 +482,7 @@ class ScreenAnalyzerService : Service() {
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
                 val selectedDecision = when {
                     activeTimeframe != "M1" -> AtlasStrategyRouter.waitDecision(
-                        "[WAIT:STRATEGY_NOT_APPLICABLE] اختر إطار M1؛ المحركات الثلاثة مصممة لشموع الدقيقة.",
+                        "[WAIT:STRATEGY_NOT_APPLICABLE] اختر إطار M1؛ المحركات المستقلة مصممة لشموع الدقيقة.",
                         visionResult.closedCandles.size,
                         selectedEngine
                     )
@@ -1133,7 +1133,7 @@ class ScreenAnalyzerService : Service() {
                 isClickable = true
             }
             val title = TextView(this).apply {
-                text = "Q-LENS"
+                text = "Q-ENGINE MAX"
                 textSize = 9f
                 setTextColor(android.graphics.Color.rgb(46, 220, 190))
             }
