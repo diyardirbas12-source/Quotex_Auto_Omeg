@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.ui.Alignment
@@ -28,6 +29,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -35,13 +37,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -76,6 +82,45 @@ class MainActivity : ComponentActivity() {
             var overlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(this@MainActivity)) }
             var enabledStrategyIds by remember { mutableStateOf(StrategyEnablementStore.enabledIds(this@MainActivity)) }
             var showStrategyCatalog by remember { mutableStateOf(false) }
+            var backtestAsset by remember { mutableStateOf("EURUSD") }
+            var backtestPayout by remember { mutableStateOf("0.80") }
+            var backtestStatus by remember { mutableStateOf("استورد CSV يحتوي على وقت وOHLC لاختبار الاستراتيجيات المئة.") }
+            var backtestBusy by remember { mutableStateOf(false) }
+            var showBacktestRows by remember { mutableStateOf(false) }
+            var backtestReport by remember { mutableStateOf<IndependentStrategyBacktestReport?>(null) }
+            val backtestScope = rememberCoroutineScope()
+            val independentBacktestPicker = rememberLauncherForActivityResult(
+                ActivityResultContracts.GetContent()
+            ) { uri: Uri? ->
+                if (uri != null) {
+                    val asset = backtestAsset.trim().uppercase(Locale.US)
+                    val payout = backtestPayout.trim().replace(',', '.').toDoubleOrNull()
+                    if (asset.length !in 3..24 || payout == null || !payout.isFinite() || payout < 0.0) {
+                        backtestStatus = "تحقق من رمز الزوج ونسبة الدفع الصافية مثل 0.80."
+                    } else {
+                        backtestBusy = true
+                        backtestStatus = "جارٍ استيراد البيانات واختبار 100 محرك..."
+                        backtestScope.launch {
+                            try {
+                                val report = withContext(Dispatchers.IO) {
+                                    val rawCsv = contentResolver.openInputStream(uri)
+                                        ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                                        ?: error("تعذر فتح ملف CSV.")
+                                    val history = OhlcCsvImporter.parse(rawCsv, asset, "M1")
+                                    OhlcHistoryStore.save(this@MainActivity, rawCsv, history)
+                                    IndependentStrategyBacktestingEngine.evaluate(history, payout)
+                                }
+                                backtestReport = report
+                                backtestStatus = "اكتمل الاختبار؛ هذه نتائج تاريخية وليست وعداً بأداء مستقبلي."
+                            } catch (error: Exception) {
+                                backtestStatus = "تعذر الاختبار: " + (error.message ?: "ملف أو بيانات غير صالحة.")
+                            } finally {
+                                backtestBusy = false
+                            }
+                        }
+                    }
+                }
+            }
 
             LaunchedEffect(Unit) {
                 while (true) {
@@ -89,7 +134,15 @@ class MainActivity : ComponentActivity() {
             val background = Color(0xFF080D14)
             val panel = Color(0xFF151E2B)
             val accent = Color(0xFF39D5BD)
-            val signalColor = when (snapshot.signal) {
+            val displaySignal = when {
+                !snapshot.active || snapshot.lastFrameAt <= 0L ||
+                    System.currentTimeMillis() - snapshot.lastFrameAt > 3_000L ||
+                    snapshot.closedCandles < IndependentMarketStrategyRouter.REQUIRED_CANDLES -> "NO DATA"
+                snapshot.signal == "UP" -> "UP"
+                snapshot.signal == "DOWN" -> "DOWN"
+                else -> "WAIT"
+            }
+            val signalColor = when (displaySignal) {
                 "UP" -> Color(0xFF42D69A)
                 "DOWN" -> Color(0xFFFF727A)
                 else -> Color(0xFFFFC56B)
@@ -157,7 +210,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 Text("INTELLIGENT STRATEGY COORDINATOR", color = accent, fontSize = 11.sp)
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text(snapshot.signal, color = signalColor, fontSize = 34.sp)
+                                    Text(displaySignal, color = signalColor, fontSize = 34.sp)
                                     Text(snapshot.strengthScore.toString() + "/100", color = Color.White, fontSize = 26.sp)
                                 }
                                 Text("الميل المرجح: " + snapshot.directionBias, color = Color.White, fontSize = 15.sp)
@@ -292,6 +345,89 @@ class MainActivity : ComponentActivity() {
                                     color = Color(0xFFFFC56B),
                                     fontSize = 10.sp
                                 )
+                            }
+                        }
+
+                        Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("100-ENGINE HISTORICAL BACKTEST · CSV / M1", color = accent, fontSize = 11.sp)
+                                Text(
+                                    "استورد ملف OHLC M1 تاريخياً. يرى كل محرك الشموع السابقة فقط، وتُستخدم شمعة الهدف للتقييم بعد تثبيت التوقع. لا يحاكي هذا الاختبار لقطة الشمعة الجارية قبل الإغلاق بخمس ثوانٍ.",
+                                    color = Color.LightGray, fontSize = 10.sp
+                                )
+                                OutlinedTextField(
+                                    value = backtestAsset,
+                                    onValueChange = { backtestAsset = it },
+                                    label = { Text("رمز الأصل كما في سجل البيانات") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = backtestPayout,
+                                    onValueChange = { value -> if (value.all { it.isDigit() || it == '.' || it == ',' }) backtestPayout = value },
+                                    label = { Text("صافي عائد الربح لكل وحدة (مثال 0.80)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedButton(
+                                    onClick = { independentBacktestPicker.launch("text/*") },
+                                    enabled = !backtestBusy,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (backtestBusy) "جاري الاختبار..." else "استيراد CSV وتشغيل 100 استراتيجية")
+                                }
+                                Text(backtestStatus, color = if (backtestBusy) accent else Color.White, fontSize = 11.sp)
+                                backtestReport?.let { report ->
+                                    Text(
+                                        "الأصل: " + report.asset + " | الإطار: " + report.timeframe +
+                                            " | الشموع: " + report.sourceCandles,
+                                        color = Color.White, fontSize = 11.sp
+                                    )
+                                    Text(
+                                        "شموع الهدف المختبرة: " + report.testedTargetCandles +
+                                            " | نوافذ مستبعدة بسبب فجوات: " + report.excludedGapWindows +
+                                            " | شموع غير صالحة: " + report.invalidTargetCandles,
+                                        color = Color.LightGray, fontSize = 10.sp
+                                    )
+                                    Text(
+                                        "محركات أصدرت إعدادات: " + report.rows.count { it.setupSamples > 0 } +
+                                            "/100 | الحد الأدنى لتقرير OOS: " +
+                                            IndependentStrategyBacktestingEngine.MIN_OOS_SIGNALS + " إشارة لكل محرك.",
+                                        color = accent, fontSize = 11.sp
+                                    )
+                                    Text(report.limitation, color = Color(0xFFFFC56B), fontSize = 10.sp)
+                                    OutlinedButton(
+                                        onClick = { showBacktestRows = !showBacktestRows },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(if (showBacktestRows) "إخفاء نتائج المحركات" else "عرض نتائج المحركات المئة")
+                                    }
+                                    if (showBacktestRows) {
+                                        report.rows.forEach { row ->
+                                            val metrics = row.outOfSampleReport?.outOfSampleMetrics
+                                            val resultText = if (metrics == null) {
+                                                "OOS غير متاح: العينة أقل من الحد المطلوب"
+                                            } else {
+                                                "OOS: " + metrics.winningSignals + " فوز / " +
+                                                    metrics.losingSignals + " خسارة | نجاح " +
+                                                    (metrics.winRatePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—") +
+                                                    " | EV " +
+                                                    (metrics.expectedValuePerStake?.let { String.format(Locale.US, "%.3f", it) } ?: "—")
+                                            }
+                                            Text(
+                                                row.strategyId + " · " + row.strategyName +
+                                                    " | إشارات: " + row.setupSamples +
+                                                    " | فرص مؤهلة: " + row.eligibleTargets +
+                                                    " | لم تُصدر: " + row.missedSetups +
+                                                    " | " + resultText,
+                                                color = Color.White, fontSize = 10.sp
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
 
