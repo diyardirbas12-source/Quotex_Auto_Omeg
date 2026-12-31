@@ -167,6 +167,36 @@ class MinuteStrategySelectionLatchTest {
     }
 
     @Test
+    fun recoveredValidFrameMustRebuildStabilityBeforeRelockingPreviousEngine() {
+        val latch = MinuteStrategySelectionLatch(requiredStableReads = 2)
+        val trend = state(IndependentMarketRegime.TREND, "Trend engine A")
+        val insufficient = MarketStrategyState(
+            regime = IndependentMarketRegime.INSUFFICIENT_DATA,
+            strategyName = null,
+            efficiencyRatio = 0.0,
+            displacementAtr = 0.0,
+            volatilityRatio = 0.0
+        )
+
+        latch.observeClassified(900L, trend)
+        val initialLock = latch.observeClassified(900L, trend)
+            ?: error("Initial strategy selection was not produced")
+        assertTrue(initialLock.locked)
+
+        latch.observeClassified(901L, insufficient)
+        val firstRecoveredRead = latch.observeClassified(901L, trend)
+            ?: error("Recovered strategy classification was not produced")
+        assertTrue(!firstRecoveredRead.locked)
+        assertEquals(1, firstRecoveredRead.stableReads)
+        assertEquals("Trend engine A", firstRecoveredRead.state.strategyName)
+
+        val secondRecoveredRead = latch.observeClassified(901L, trend)
+            ?: error("Second recovered strategy classification was not produced")
+        assertTrue(secondRecoveredRead.locked)
+        assertEquals(2, secondRecoveredRead.stableReads)
+    }
+
+    @Test
     fun resetClearsCommittedEngineBeforeSwitchingTheChartPair() {
         val latch = MinuteStrategySelectionLatch(requiredStableReads = 2)
         val trend = trendBars()
