@@ -24,7 +24,6 @@ class LiveFloatingOverlay(
     private var detailsText: TextView? = null
     private var reasonText: TextView? = null
     private var timerText: TextView? = null
-    private var params: WindowManager.LayoutParams? = null
 
     fun show() {
         if (root != null) return
@@ -132,24 +131,21 @@ class LiveFloatingOverlay(
         }
 
         root = container
-        params = windowParams
         try {
             windowManager.addView(container, windowParams)
         } catch (_: Exception) {
             root = null
-            params = null
         }
     }
 
     fun update(state: LiveUiState) {
         if (root == null) show()
         val signal = state.signal.uppercase()
-        val label = when (signal) {
+        signalText?.text = when (signal) {
             "CALL" -> "CALL  ↑"
             "PUT" -> "PUT  ↓"
             else -> "WAIT  —"
         }
-        signalText?.text = label
         signalText?.setTextColor(
             when (signal) {
                 "CALL" -> Color.rgb(61, 211, 135)
@@ -157,7 +153,7 @@ class LiveFloatingOverlay(
                 else -> Color.rgb(255, 197, 107)
             }
         )
-        scoreText?.text = "SETUP QUALITY " + state.score + "/100   ·   THRESHOLD 62"
+        scoreText?.text = "ENGINE STRENGTH " + state.score + "/100   ·   REQUIRED 62"
         detailsText?.text = state.regime + "  ·  " + state.strategy +
             "\nشموع: " + state.candleCount + "  ·  جودة الصورة: " + (state.quality * 100).toInt() + "%"
         timerText?.text = if (state.locked) {
@@ -176,7 +172,6 @@ class LiveFloatingOverlay(
             if (view.parent != null) windowManager.removeView(view)
         } catch (_: Exception) { }
         root = null
-        params = null
     }
 
     private fun textView(size: Float, color: Int, bold: Boolean): TextView =
