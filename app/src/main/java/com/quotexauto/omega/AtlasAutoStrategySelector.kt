@@ -12,10 +12,9 @@ data class AtlasAutoSelectionResult(
 )
 
 /**
- * AUTO evaluates the closed-candle setup of every enabled engine in the
- * classified family (100 rule engines plus five specialist engines), ranks
- * only those eligible setups, and returns exactly one engine. The chosen
- * engine alone is later called with the live forming candle.
+ * AUTO selects from closed-candle setups first. A selected engine then receives
+ * the actual forming candle once, at live evaluation time. This avoids making
+ * the most recent closed candle act as an extra confirmation before selection.
  */
 object AtlasAutoStrategySelector {
     private data class Candidate(
@@ -28,6 +27,18 @@ object AtlasAutoStrategySelector {
 
     @Volatile
     private var cachedResult: AtlasAutoSelectionResult? = null
+
+    /** Transitional markets are routed to their nearest usable family instead of blocking AUTO. */
+    internal fun resolveRegime(state: MarketStrategyState): IndependentMarketRegime =
+        when (state.regime) {
+            IndependentMarketRegime.TRANSITIONAL ->
+                if (state.efficiencyRatio >= 0.40 && state.displacementAtr >= 0.62) {
+                    IndependentMarketRegime.TREND
+                } else {
+                    IndependentMarketRegime.RANGE
+                }
+            else -> state.regime
+        }
 
     @Synchronized
     fun select(
@@ -42,35 +53,39 @@ object AtlasAutoStrategySelector {
                     " شمعة M1 مغلقة على الأقل؛ المتاح " + closedCandles.size + "."
             )
         }
+
+        // Refresh enablement before classification so disabled engines cannot
+        // make an otherwise unavailable special regime appear eligible.
+        val enabledIds = StrategyEnablementStore.enabledIds(context)
         val state = IndependentMarketRegimeClassifier.classify(
             closedCandles, forming = null, selectCandidate = false
         )
-        val family = IndependentStrategyPack100.familyFor(state.regime)
+        val regime = resolveRegime(state)
+        val family = IndependentStrategyPack100.familyFor(regime)
         if (family == null) {
             return AtlasAutoSelectionResult(
-                null, state.regime.label, 0, 0,
-                "لم يختر AUTO محركاً: حالة السوق " + state.regime.label +
-                    " انتقالية أو شديدة التذبذب أو بياناتها غير كافية؛ لا يتم فرض استراتيجية."
+                null, regime.label, 0, 0,
+                "AUTO لم يختر محركاً بسبب تذبذب شديد أو بيانات غير كافية؛ لم تُلغَ شروط سلامة السوق."
             )
         }
 
-        val last = closedCandles.last()
-        val enabledIds = StrategyEnablementStore.enabledIds(context)
+        val lastClosed = closedCandles.last()
         val key = buildString {
             append(pair.trim().uppercase(Locale.ROOT))
-            append('|').append(state.regime.name)
-            append('|').append(last.trackId)
-            append('|').append(last.x)
-            append('|').append(String.format(Locale.US, "%.6f", last.close))
+            append('|').append(regime.name)
+            append('|').append(lastClosed.trackId)
+            append('|').append(lastClosed.x)
+            append('|').append(String.format(Locale.US, "%.6f", lastClosed.close))
             append('|').append(enabledIds.sorted().joinToString(","))
         }
         if (key == cachedKey) cachedResult?.let { return it }
 
-        val prefix = closedCandles.dropLast(1)
-        val base = IndicatorEngine.waitDecision(
-            "فحص إعداد AUTO من الشموع المغلقة فقط", prefix.size
+        val setupBase = IndicatorEngine.waitDecision(
+            "ترتيب الإعدادات المغلقة لهذه الفئة دون اشتراط شمعة تأكيد ثانية",
+            closedCandles.size
         )
-        val candidates = ArrayList<Candidate>(24)
+        val livePrefix = closedCandles.dropLast(1)
+        val candidates = ArrayList<Candidate>(120)
 
         fun add(optionId: String, decision: IndicatorDecision) {
             if (decision.signal != "UP" && decision.signal != "DOWN") return
@@ -78,76 +93,100 @@ object AtlasAutoStrategySelector {
             candidates.add(Candidate(option, decision))
         }
 
+        // All 100 rule engines are ranked on the complete closed-candle history.
+        // The currently forming candle will be checked later, exactly once, by
+        // the winning engine in AtlasStrategyRouter.
         IndependentStrategyPack100.qualifiedCandidates(
             family = family,
-            bars = prefix,
+            bars = closedCandles,
             honorEnablement = true
         ).forEach { engine ->
             add(
                 engine.id,
-                engine.evaluate(
-                    prefix,
-                    last,
-                    base,
-                    minimumScore = IndependentStrategyAdaptiveLearner.minimumScore(
-                        context, engine.id, pair, state.regime.name
-                    )
-                )
+                engine.evaluateClosedSetup(closedCandles, setupBase)
             )
         }
 
+        // Specialist engines expose their own independent setup logic. Where
+        // a specialist API requires a trigger candle, use the latest closed bar
+        // for shortlist discovery; live publication still rechecks the new
+        // forming candle in the selected engine only.
         when (family) {
             IndependentStrategyFamily.TREND -> {
-                if (StrategyEnablementStore.isEnabled("ALLIGATOR")) {
-                    val tuning = IndependentStrategyAdaptiveLearner.minimumScore(
-                        context, "ALLIGATOR", pair, state.regime.name,
+                if ("ALLIGATOR" in enabledIds) {
+                    val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
+                        context, "ALLIGATOR", pair, regime.name,
                         M1AlligatorStrategy.MIN_SCORE
                     )
                     add(
                         "ALLIGATOR",
                         M1AlligatorStrategy.evaluate(
-                            visibleClosedCandles = prefix,
-                            diagnosticBase = base,
-                            formingCandle = last,
-                            minimumScore = tuning
+                            visibleClosedCandles = closedCandles,
+                            diagnosticBase = setupBase,
+                            formingCandle = null,
+                            minimumScore = minimum
                         )
                     )
                 }
-                if (StrategyEnablementStore.isEnabled("SUPERTREND")) {
+                if ("SUPERTREND" in enabledIds && livePrefix.size >= 50) {
                     val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
-                        context, "SUPERTREND", pair, state.regime.name, 75
+                        context, "SUPERTREND", pair, regime.name, 70
                     )
-                    add("SUPERTREND", SupertrendIndependentStrategy.evaluate(prefix, last, base, minimum))
+                    add(
+                        "SUPERTREND",
+                        SupertrendIndependentStrategy.evaluate(
+                            livePrefix, lastClosed, setupBase, minimum
+                        )
+                    )
                 }
-                if (StrategyEnablementStore.isEnabled("MOVING_AVERAGE")) {
+                if ("MOVING_AVERAGE" in enabledIds && livePrefix.size >= 35) {
                     val pairTuning = BollingerMaAdaptiveLearner.tuning(
                         context, MovingAverageOnlyStrategy.SETUP_KEY, pair
                     )
-                    val regimeMinimum = IndependentStrategyAdaptiveLearner.minimumScore(
-                        context, "MOVING_AVERAGE", pair, state.regime.name, pairTuning.minimumScore
+                    val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
+                        context, "MOVING_AVERAGE", pair, regime.name, pairTuning.minimumScore
                     )
-                    val tuning = pairTuning.copy(minimumScore = regimeMinimum)
-                    add("MOVING_AVERAGE", MovingAverageOnlyStrategy.evaluate(prefix, last, tuning, base))
+                    add(
+                        "MOVING_AVERAGE",
+                        MovingAverageOnlyStrategy.evaluate(
+                            livePrefix,
+                            lastClosed,
+                            pairTuning.copy(minimumScore = minimum),
+                            setupBase
+                        )
+                    )
                 }
             }
             IndependentStrategyFamily.RANGE -> {
-                if (StrategyEnablementStore.isEnabled("BOLLINGER")) {
+                if ("BOLLINGER" in enabledIds && livePrefix.size >= 35) {
                     val pairTuning = BollingerMaAdaptiveLearner.tuning(
                         context, BollingerBandsOnlyStrategy.SETUP_KEY, pair
                     )
-                    val regimeMinimum = IndependentStrategyAdaptiveLearner.minimumScore(
-                        context, "BOLLINGER", pair, state.regime.name, pairTuning.minimumScore
+                    val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
+                        context, "BOLLINGER", pair, regime.name, pairTuning.minimumScore
                     )
-                    val tuning = pairTuning.copy(minimumScore = regimeMinimum)
-                    add("BOLLINGER", BollingerBandsOnlyStrategy.evaluate(prefix, last, tuning, base))
+                    add(
+                        "BOLLINGER",
+                        BollingerBandsOnlyStrategy.evaluate(
+                            livePrefix,
+                            lastClosed,
+                            pairTuning.copy(minimumScore = minimum),
+                            setupBase
+                        )
+                    )
                 }
             }
             IndependentStrategyFamily.MOMENTUM -> {
-                if (StrategyEnablementStore.isEnabled("MACD_HISTOGRAM")) {
+                if ("MACD_HISTOGRAM" in enabledIds && livePrefix.size >= 50) {
                     val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
-                        context, "MACD_HISTOGRAM", pair, state.regime.name, 75
+                        context, "MACD_HISTOGRAM", pair, regime.name, 70
                     )
-                    add("MACD_HISTOGRAM", MacdHistogramIndependentStrategy.evaluate(prefix, last, base, minimum))
+                    add(
+                        "MACD_HISTOGRAM",
+                        MacdHistogramIndependentStrategy.evaluate(
+                            livePrefix, lastClosed, setupBase, minimum
+                        )
+                    )
                 }
             }
             IndependentStrategyFamily.BREAKOUT,
@@ -157,11 +196,11 @@ object AtlasAutoStrategySelector {
         if (candidates.isEmpty()) {
             val result = AtlasAutoSelectionResult(
                 null,
-                state.regime.label,
+                regime.label,
                 0,
                 0,
-                "حالة السوق: " + state.regime.label +
-                    ". فُحصت محركات الفئة المؤهلة، لكن لم ينتج أي منها إعداداً مغلقاً صالحاً؛ يستمر الانتظار دون فرض إشارة."
+                "حالة السوق: " + regime.label +
+                    ". لم يظهر إعداد مغلق صالح داخل هذه الفئة حتى الآن؛ لم تُفرض إشارة، ويستمر الفحص على الشموع التالية."
             )
             cachedKey = key
             cachedResult = result
@@ -175,24 +214,30 @@ object AtlasAutoStrategySelector {
                     setupScore = it.decision.strengthScore
                 )
             },
-            marketRegime = state.regime.label,
+            marketRegime = regime.label,
             context = context,
             pair = pair
         )
-        val selected = ranked?.let { choice -> candidates.firstOrNull { it.option.name == choice.strategyName } }
+        val selected = ranked?.let { choice ->
+            candidates.firstOrNull { it.option.name == choice.strategyName }
+        }
         val result = if (ranked == null || selected == null) {
             AtlasAutoSelectionResult(
-                null, state.regime.label, 0, 0,
+                null, regime.label, 0, 0,
                 "تعذر ترتيب المرشحين المؤهلين؛ لم يصدر AUTO إشارة بديلة."
             )
         } else {
+            val transitionNote = if (state.regime == IndependentMarketRegime.TRANSITIONAL) {
+                "التصنيف الأولي انتقالي، فتم توجيهه إلى الفئة الأقرب (" + regime.label + ") بدلاً من إيقاف AUTO. "
+            } else ""
             AtlasAutoSelectionResult(
                 option = selected.option,
-                marketRegime = state.regime.label,
+                marketRegime = regime.label,
                 setupScore = selected.decision.strengthScore,
                 historicalSamples = ranked.samples,
-                explanation = "AUTO: حالة السوق " + state.regime.label +
-                    "؛ فُحص " + candidates.size + " إعداداً مؤهلاً واختير محرك واحد: " +
+                explanation = "AUTO: " + transitionNote +
+                    "حالة السوق " + regime.label +
+                    "؛ فُحص " + candidates.size + " إعداداً مغلقاً واختير محرك واحد: " +
                     selected.option.name + "؛ جودة الإعداد=" + ranked.setupScore +
                     "/100؛ درجة الترتيب=" + String.format(Locale.US, "%.1f", ranked.combinedScore) +
                     "/100؛ عينات هذا الزوج/النظام=" + ranked.samples +
