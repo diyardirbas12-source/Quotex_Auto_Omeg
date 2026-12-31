@@ -168,7 +168,15 @@ object PaperSignalJournal {
         val pair: String,
         val mlFeatures: String,
         val mlProbabilityUp: Double,
-        val strategy: String
+        val strategy: String,
+        val marketRegime: String
+    )
+
+    private data class LearnedOutcome(
+        val strategy: String,
+        val pair: String,
+        val marketRegime: String,
+        val outcome: String
     )
 
     @Synchronized
@@ -189,7 +197,7 @@ object PaperSignalJournal {
         if (closedCloses.size < 2 || closedCloses.any { !it.isFinite() }) return
         val selectedPair = activePair(context.applicationContext)
         val mlFeatureJson = ""
-        val learnedOutcomes = mutableListOf<Triple<String, String, String>>()
+        val learnedOutcomes = mutableListOf<LearnedOutcome>()
         val latestValue = closedCloses.last()
         val key = candleKey(closedCloses, closedCandles)
         val safeEntryValue = (entryValue ?: latestValue).takeIf { it.isFinite() }
@@ -200,7 +208,7 @@ object PaperSignalJournal {
             val pending = db.rawQuery(
                 "SELECT id, direction, entry_value, entry_key, target_track_id, target_interval, expires_at, " +
                     "trend_feature, momentum_feature, price_feature, secondary_feature, " +
-                    "pair, ml_features, ml_probability_up, strategy_name FROM $TABLE " +
+                    "pair, ml_features, ml_probability_up, strategy_name, market_regime FROM $TABLE " +
                     "WHERE status='PENDING' AND pair=? AND $TRACKED_STRATEGY_FILTER",
                 arrayOf(selectedPair, *trackedStrategyArgs())
             )
@@ -223,7 +231,8 @@ object PaperSignalJournal {
                             pair = it.getString(11) ?: selectedPair,
                             mlFeatures = it.getString(12) ?: "",
                             mlProbabilityUp = it.getDouble(13),
-                            strategy = it.getString(14) ?: MovingAverageOnlyStrategy.NAME
+                            strategy = it.getString(14) ?: MovingAverageOnlyStrategy.NAME,
+                            marketRegime = it.getString(15) ?: "UNCLASSIFIED"
                         )
                     )
                 }
@@ -277,7 +286,9 @@ object PaperSignalJournal {
                         }
                         val changed = db.update(TABLE, values, "id=?", arrayOf(record.id.toString()))
                         if (changed > 0 && (outcome == "WIN" || outcome == "LOSS")) {
-                            learnedOutcomes += Triple(record.strategy, record.pair, outcome)
+                            learnedOutcomes += LearnedOutcome(
+                                record.strategy, record.pair, record.marketRegime, outcome
+                            )
                         }
                     } else if (!withinTargetCandleGrace) {
                         // Do not leave an unobservable/missing target candle pending forever.
@@ -325,15 +336,23 @@ object PaperSignalJournal {
             db.endTransaction()
             helper.close()
         }
-        learnedOutcomes.forEach { (strategy, pair, outcome) ->
-            val setupKey = when (strategy) {
+        learnedOutcomes.forEach { learned ->
+            val option = AtlasStrategyCatalogue.byName(learned.strategy)
+            if (option != null) {
+                IndependentStrategyAdaptiveLearner.recordOutcome(
+                    context, option.id, learned.pair, learned.marketRegime, learned.outcome
+                )
+            }
+            val setupKey = when (learned.strategy) {
                 MovingAverageOnlyStrategy.NAME -> MovingAverageOnlyStrategy.SETUP_KEY
                 BollingerBandsOnlyStrategy.NAME -> BollingerBandsOnlyStrategy.SETUP_KEY
                 M1AlligatorStrategy.STRATEGY_NAME -> M1AlligatorStrategy.SETUP_KEY
                 else -> null
             }
             if (setupKey != null) {
-                BollingerMaAdaptiveLearner.recordOutcome(context, setupKey, pair, outcome)
+                BollingerMaAdaptiveLearner.recordOutcome(
+                    context, setupKey, learned.pair, learned.outcome
+                )
             }
         }
     }
