@@ -52,7 +52,14 @@ data class IndicatorDecision(
     val falseBreakout: String? = null,
     val strategyConsensus: String = "غير متاح",
     val volatilityRatio: Double = 1.0,
-    val modelPrediction: PairModelPrediction? = null
+    val modelPrediction: PairModelPrediction? = null,
+    val forecastDirection: String = "",
+    val forecastStrength: Int = 0,
+    val forecastGrade: String = "غير متاح",
+    val forecastReason: String = "",
+    val forecastTargetIntervalId: Long = 0L,
+    val forecastLocked: Boolean = false,
+    val forecastPerformance: String = "لا توجد نتائج توقعات محسومة بعد"
 )
 
 data class FrameDiagnostics(
