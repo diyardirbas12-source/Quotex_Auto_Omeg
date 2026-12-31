@@ -60,6 +60,55 @@ class MinuteStrategySelectionLatchTest {
     }
 
     @Test
+    fun sameRegimeEngineChangeIsStabilizedWithinOneM1Interval() {
+        val latch = MinuteStrategySelectionLatch(requiredStableReads = 3)
+        val firstEngine = state(IndependentMarketRegime.TREND, "Trend engine A")
+        val replacementEngine = state(IndependentMarketRegime.TREND, "Trend engine B")
+
+        latch.observeClassified(500L, firstEngine)
+        val initialLock = latch.observeClassified(500L, firstEngine)!!
+        assertTrue(initialLock.locked)
+        assertEquals("Trend engine A", initialLock.state.strategyName)
+
+        val firstRead = latch.observeClassified(501L, replacementEngine)!!
+        val secondRead = latch.observeClassified(501L, replacementEngine)!!
+        val thirdRead = latch.observeClassified(501L, replacementEngine)!!
+
+        assertTrue(!firstRead.locked)
+        assertTrue(!secondRead.locked)
+        assertTrue(thirdRead.locked)
+        assertEquals(IndependentMarketRegime.TREND, thirdRead.state.regime)
+        assertEquals("Trend engine B", thirdRead.state.strategyName)
+        assertEquals(3, thirdRead.stableReads)
+    }
+
+    @Test
+    fun regimeChangeConfirmationDoesNotDependOnEngineNameStayingIdentical() {
+        val latch = MinuteStrategySelectionLatch(
+            requiredStableReads = 2,
+            requiredRegimeChangeIntervals = 2
+        )
+        val trend = state(IndependentMarketRegime.TREND, "Trend engine A")
+        val rangeEngineA = state(IndependentMarketRegime.RANGE, "Range engine A")
+        val rangeEngineB = state(IndependentMarketRegime.RANGE, "Range engine B")
+
+        latch.observeClassified(600L, trend)
+        val committedTrend = latch.observeClassified(600L, trend)!!
+        assertTrue(committedTrend.locked)
+
+        val firstRangeInterval = latch.observeClassified(601L, rangeEngineA)!!
+        assertEquals(IndependentMarketRegime.TREND, firstRangeInterval.state.regime)
+        assertTrue(firstRangeInterval.locked)
+
+        // The regime remains RANGE on the next minute even though its selected
+        // specialist changes. That must still count as the second regime reading.
+        val secondRangeInterval = latch.observeClassified(602L, rangeEngineB)!!
+        assertEquals(IndependentMarketRegime.RANGE, secondRangeInterval.state.regime)
+        assertEquals("Range engine B", secondRangeInterval.state.strategyName)
+        assertTrue(secondRangeInterval.locked)
+    }
+
+    @Test
     fun incompleteHistoryCannotLockASelection() {
         val latch = MinuteStrategySelectionLatch(requiredStableReads = 2)
         val short = trendBars().take(20)
@@ -85,6 +134,17 @@ class MinuteStrategySelectionLatchTest {
         assertTrue(!firstNewChartRead.locked)
         assertEquals(IndependentMarketRegime.RANGE, firstNewChartRead.state.regime)
     }
+
+    private fun state(
+        regime: IndependentMarketRegime,
+        strategyName: String
+    ) = MarketStrategyState(
+        regime = regime,
+        strategyName = strategyName,
+        efficiencyRatio = 0.55,
+        displacementAtr = 1.10,
+        volatilityRatio = 1.0
+    )
 
     private fun trendBars(): List<VisualCandle> = (0 until 60).map { i ->
         val close = 100.0 + i * 0.10
