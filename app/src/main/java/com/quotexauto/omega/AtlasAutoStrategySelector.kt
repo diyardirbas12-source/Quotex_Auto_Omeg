@@ -55,13 +55,14 @@ object AtlasAutoStrategySelector {
         }
 
         val last = closedCandles.last()
+        val enabledIds = StrategyEnablementStore.enabledIds(context)
         val key = buildString {
             append(pair.trim().uppercase(Locale.ROOT))
             append('|').append(state.regime.name)
             append('|').append(last.trackId)
             append('|').append(last.x)
             append('|').append(String.format(Locale.US, "%.6f", last.close))
-            append('|').append(StrategyEnablementStore.enabledIds().sorted().joinToString(","))
+            append('|').append(enabledIds.sorted().joinToString(","))
         }
         if (key == cachedKey) cachedResult?.let { return it }
 
