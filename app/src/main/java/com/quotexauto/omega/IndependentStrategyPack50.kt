@@ -286,12 +286,19 @@ object IndependentStrategyPack100 {
     fun select(
         family: IndependentStrategyFamily,
         bars: List<VisualCandle>,
-        forming: VisualCandle?
-    ): StandaloneM1Strategy? = engines.firstOrNull { strategy ->
-        StrategyEnablementStore.isEnabled(strategy.id) &&
-            strategy.family == family &&
-            bars.size >= strategy.requiredCandles &&
-            IndependentStrategyMath.hasSetup(strategy, bars, null)
+        forming: VisualCandle?,
+        marketRegime: String? = null
+    ): StandaloneM1Strategy? {
+        val qualified = engines.filter { strategy ->
+            StrategyEnablementStore.isEnabled(strategy.id) &&
+                strategy.family == family &&
+                bars.size >= strategy.requiredCandles &&
+                IndependentStrategyMath.hasSetup(strategy, bars, null)
+        }
+        // Select one engine only. A performance ranking is permitted only when
+        // every qualified candidate has >=25 resolved samples for this same
+        // pair and market regime; otherwise preserve catalogue order.
+        return StrategyPerformanceRanking.select(qualified, marketRegime)
     }
 }
 
