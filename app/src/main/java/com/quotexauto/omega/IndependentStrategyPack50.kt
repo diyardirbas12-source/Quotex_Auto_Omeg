@@ -293,10 +293,11 @@ object IndependentStrategyPack100 {
         family: IndependentStrategyFamily,
         bars: List<VisualCandle>,
         forming: VisualCandle?,
-        marketRegime: String? = null
+        marketRegime: String? = null,
+        honorEnablement: Boolean = true
     ): StandaloneM1Strategy? {
         val qualified = engines.filter { strategy ->
-            StrategyEnablementStore.isEnabled(strategy.id) &&
+            (!honorEnablement || StrategyEnablementStore.isEnabled(strategy.id)) &&
                 strategy.family == family &&
                 bars.size >= strategy.requiredCandles &&
                 IndependentStrategyMath.hasSetup(strategy, bars, null)
