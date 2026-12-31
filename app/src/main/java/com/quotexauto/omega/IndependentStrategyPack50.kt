@@ -53,6 +53,12 @@ data class StandaloneM1Strategy internal constructor(
         forming: VisualCandle?,
         diagnosticBase: IndicatorDecision
     ): IndicatorDecision = IndependentStrategyMath.evaluate(this, closed, forming, diagnosticBase)
+
+    /** Closed-history-only setup estimate. Used by anti-lookahead OHLC tests, not live entry. */
+    internal fun evaluateClosedSetup(
+        closed: List<VisualCandle>,
+        diagnosticBase: IndicatorDecision
+    ): IndicatorDecision = IndependentStrategyMath.evaluateClosedSetup(this, closed, diagnosticBase)
 }
 
 object IndependentStrategyPack50 {
@@ -331,6 +337,35 @@ private object IndependentStrategyMath {
         val averageRange = atr(bars, 14).coerceAtLeast(1e-8)
         val rangeRatio = (forming.high - forming.low) / averageRange
         return confirmsDirection && body >= 0.10 && rangeRatio in 0.10..3.20
+    }
+
+    fun evaluateClosedSetup(
+        engine: StandaloneM1Strategy,
+        bars: List<VisualCandle>,
+        base: IndicatorDecision
+    ): IndicatorDecision {
+        if (bars.size < engine.requiredCandles ||
+            bars.any { !IndependentMarketRegimeClassifier.valid(it) } ||
+            bars.zipWithNext().any { it.first.x >= it.second.x }
+        ) return wait(engine, bars.size, base, "تاريخ مغلق غير كافٍ أو غير صالح لاختبار هذه القاعدة.")
+        val candidate = candidate(engine.rule, bars, null)
+            ?: return wait(engine, bars.size, base, "لم يظهر إعداد مغلق للقاعدة المستقلة.")
+        val label = when (engine.family) {
+            IndependentStrategyFamily.TREND -> "TREND"
+            IndependentStrategyFamily.RANGE -> "RANGE"
+            IndependentStrategyFamily.BREAKOUT -> "BREAKOUT"
+            IndependentStrategyFamily.REVERSAL -> "REVERSAL"
+            IndependentStrategyFamily.MOMENTUM -> "MOMENTUM"
+        }
+        return base.copy(
+            signal = candidate.direction,
+            reason = candidate.reason + " | إعداد مغلق فقط؛ لا توجد شمعة الهدف في مدخل التوقع.",
+            closedCandles = bars.size,
+            strengthScore = candidate.score,
+            strategyName = engine.name,
+            marketRegime = label,
+            strategyConsensus = "اختبار الإعداد التاريخي لهذه الاستراتيجية وحدها؛ لا تصويت ولا دمج."
+        )
     }
 
     fun evaluate(
