@@ -350,7 +350,6 @@ object SignalScoringEngine {
                 regime in setOf(IntelligentMarketRegime.BREAKOUT, IntelligentMarketRegime.REVERSAL)
         }
     }
-}
 
 data class CoreCoordinationResult(
     val decision: IndicatorDecision,
