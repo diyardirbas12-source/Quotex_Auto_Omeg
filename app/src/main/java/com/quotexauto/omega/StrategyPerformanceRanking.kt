@@ -46,7 +46,7 @@ object StrategyPerformanceRanking {
         ) return
 
         val grouped = PaperSignalJournal.readStrategyPerformance(context, pair)
-            .filter { it.decisiveSamples >= MIN_DECISIVE_SAMPLES }
+            .filter { it.decisiveSamples > 0 }
             .groupBy { canonicalMarketRegime(it.marketRegime) }
             .mapValues { (_, rows) ->
                 rows.associate { row ->
@@ -68,6 +68,77 @@ object StrategyPerformanceRanking {
      * pair/regime history is Bayesian-shrunk toward neutral until enough
      * independent resolved paper outcomes exist. No strategy signals are blended.
      */
+    data class CandidateScore(
+        val strategyName: String,
+        val setupScore: Int
+    )
+
+    data class Selection(
+        val strategyName: String,
+        val setupScore: Int,
+        val historyScore: Double,
+        val combinedScore: Double,
+        val samples: Int,
+        val wins: Int,
+        val losses: Int,
+        val explanation: String
+    )
+
+    /**
+     * Ranks already-qualified independent engines. Current setup quality stays
+     * dominant; pair/regime history is Bayesian-shrunk toward neutral until
+     * evidence matures. It selects a name, never combines directional signals.
+     */
+    fun selectBest(
+        candidates: List<CandidateScore>,
+        marketRegime: String?,
+        context: Context?,
+        pair: String
+    ): Selection? {
+        if (candidates.isEmpty()) return null
+        val usablePair = pair.isNotBlank() && !pair.equals("غير محدد", ignoreCase = true)
+        if (context != null && usablePair) {
+            refresh(context, pair)
+        }
+        val regimeKey = marketRegime?.let(::canonicalMarketRegime) ?: "UNCLASSIFIED"
+        val regimeEvidence = if (usablePair && activePair == pair) {
+            evidenceByRegime[regimeKey].orEmpty()
+        } else emptyMap()
+
+        val ranks = candidates.distinctBy { it.strategyName }.map { candidate ->
+            val evidence = regimeEvidence[candidate.strategyName]
+            val samples = evidence?.samples ?: 0
+            val wins = evidence?.wins ?: 0
+            val losses = evidence?.losses ?: 0
+            val historical = if (evidence == null) 50.0 else historyScore(wins, samples)
+            val setup = candidate.setupScore.coerceIn(0, 100)
+            val combined = setup * (1.0 - HISTORY_WEIGHT) + historical * HISTORY_WEIGHT
+            Selection(
+                strategyName = candidate.strategyName,
+                setupScore = setup,
+                historyScore = historical,
+                combinedScore = combined,
+                samples = samples,
+                wins = wins,
+                losses = losses,
+                explanation = when {
+                    samples == 0 -> "لا توجد نتائج محسومة لهذا المحرك في $pair / $regimeKey؛ الترجيح مبني على إعداد الشموع الحالي."
+                    else -> String.format(
+                        java.util.Locale.US,
+                        "الزوج=%s؛ الحالة=%s؛ النتائج=%d (فوز=%d/خسارة=%d)؛ سجل تاريخي معدل بحجم العينة=%.1f/100.",
+                        pair, regimeKey, samples, wins, losses, historical
+                    )
+                }
+            )
+        }
+        return ranks.maxWithOrNull(
+            compareBy<Selection> { it.combinedScore }
+                .thenBy { it.setupScore }
+                .thenBy { it.samples }
+                .thenByDescending { it.strategyName }
+        )
+    }
+
     fun select(
         candidates: List<StandaloneM1Strategy>,
         marketRegime: String?,
@@ -76,50 +147,22 @@ object StrategyPerformanceRanking {
         pair: String = ""
     ): StandaloneM1Strategy? {
         if (candidates.isEmpty()) return null
-        if (context != null && pair.isNotBlank()) refresh(context, pair)
-
-        val regimeEvidence = marketRegime?.let {
-            evidenceByRegime[canonicalMarketRegime(it)]
-        }.orEmpty()
-        if (closedCandles.isEmpty()) {
-            return candidates.maxByOrNull { candidate ->
-                val evidence = regimeEvidence[candidate.name]
-                evidence?.let { historyScore(it.wins, it.samples) } ?: 50.0
+        val scores = if (closedCandles.isEmpty()) {
+            candidates.map { CandidateScore(it.name, 50) }
+        } else {
+            val base = IndicatorEngine.waitDecision(
+                "تقييم جودة الإعداد قبل اختيار المحرك", closedCandles.size
+            )
+            candidates.map { engine ->
+                CandidateScore(
+                    engine.name,
+                    engine.evaluateClosedSetup(closedCandles, base).strengthScore
+                )
             }
         }
-
-        val base = IndicatorEngine.waitDecision(
-            "تقييم جودة الإعداد قبل اختيار المحرك", closedCandles.size
-        )
-        return candidates.map { engine ->
-            val setupScore = engine.evaluateClosedSetup(closedCandles, base).strengthScore
-                .coerceIn(0, 100)
-            val evidence = regimeEvidence[engine.name]
-            val historicalScore = evidence?.let { historyScore(it.wins, it.samples) } ?: 50.0
-            val combined = setupScore * (1.0 - HISTORY_WEIGHT) +
-                historicalScore * HISTORY_WEIGHT
-            EngineRank(
-                engine = engine,
-                setupScore = setupScore,
-                historicalScore = historicalScore,
-                combinedScore = combined,
-                samples = evidence?.samples ?: 0
-            )
-        }.maxWithOrNull(
-            compareBy<EngineRank> { it.combinedScore }
-                .thenBy { it.setupScore }
-                .thenBy { it.samples }
-                .thenByDescending { it.engine.id }
-        )?.engine
+        val selected = selectBest(scores, marketRegime, context, pair)?.strategyName
+        return candidates.firstOrNull { it.name == selected }
     }
-
-    private data class EngineRank(
-        val engine: StandaloneM1Strategy,
-        val setupScore: Int,
-        val historicalScore: Double,
-        val combinedScore: Double,
-        val samples: Int
-    )
 
     /** Posterior win rate with a 2W/2L prior and a sample-size reliability shrink. */
     internal fun historyScore(wins: Int, samples: Int): Double {
