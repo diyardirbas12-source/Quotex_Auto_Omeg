@@ -527,11 +527,12 @@ class ScreenAnalyzerService : Service() {
                 val nextIntervalId = intervalId + 1L
                 val historyReady = activeTimeframe == "M1" &&
                     visionResult.closedCandles.size >= AtlasStrategyRouter.REQUIRED_CANDLES
-                val visualReady =
-                    diagnostics.visualFreezeFrames < 7 &&
-                        diagnostics.acceptedCandles >= 4 &&
-                        diagnostics.detectionQuality >= 0.55 &&
-                        diagnostics.geometryQuality >= 0.55
+                val frameQuality = SignalFrameQualityGate.evaluate(
+                    diagnostics = diagnostics,
+                    closedCandleCount = visionResult.closedCandles.size,
+                    requiredClosedCandles = AtlasStrategyRouter.REQUIRED_CANDLES
+                )
+                val visualReady = frameQuality.accepted
                 val frameReady =
                     quotexClockReady &&
                         chartMinuteAligned &&
@@ -569,7 +570,7 @@ class ScreenAnalyzerService : Service() {
                             "يلزم ظهور " + AtlasStrategyRouter.REQUIRED_CANDLES +
                                 " شمعة M1 مغلقة وقراءة شمعة جارية."
                         !visualReady ->
-                            "جودة قراءة الشموع غير كافية؛ أعد ضبط الرسم."
+                            frameQuality.reason
                         !hasDirection ->
                             "لم ينتج المحرك المستقل المختار اتجاه UP/DOWN بعد."
                         !strategyConfirmationReady ->
