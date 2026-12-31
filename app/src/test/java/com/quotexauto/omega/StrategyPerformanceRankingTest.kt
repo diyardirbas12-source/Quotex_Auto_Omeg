@@ -41,6 +41,25 @@ class StrategyPerformanceRankingTest {
     }
 
     @Test
+    fun bayesianHistoryWeightGrowsWithSamplesAndStaysNearNeutralForSmallSamples() {
+        val noHistory = StrategyPerformanceRanking.historyScore(0, 0)
+        val small = StrategyPerformanceRanking.historyScore(8, 10)
+        val mature = StrategyPerformanceRanking.historyScore(40, 50)
+        assertEquals(50.0, noHistory, 0.0001)
+        assertTrue(small > 50.0)
+        assertTrue(mature > small)
+        assertTrue(mature < 80.0)
+    }
+
+    @Test
+    fun losingHistoryAlsoReceivesConservativeWeightInsteadOfBeingDiscarded() {
+        val smallLoss = StrategyPerformanceRanking.historyScore(2, 10)
+        val matureLoss = StrategyPerformanceRanking.historyScore(10, 50)
+        assertTrue(smallLoss < 50.0)
+        assertTrue(matureLoss < smallLoss)
+    }
+
+    @Test
     fun invalidOrEmptySamplesNeverCreateEvidence() {
         assertTrue(StrategyPerformanceRanking.wilsonLowerBound(0, 0) == 0.0)
         assertTrue(StrategyPerformanceRanking.wilsonLowerBound(7, 5) == 0.0)
