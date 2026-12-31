@@ -29,6 +29,29 @@ class AtlasAutoStrategySelectorTest {
     }
 
     @Test
+    fun transitionalMarketsRouteToTheirNearestFamilyInsteadOfBlockingAuto() {
+        val trendLike = MarketStrategyState(
+            IndependentMarketRegime.TRANSITIONAL, null, 0.46, 0.72, 1.0
+        )
+        val rangeLike = MarketStrategyState(
+            IndependentMarketRegime.TRANSITIONAL, null, 0.34, 0.50, 1.0
+        )
+        assertEquals(IndependentMarketRegime.TREND, AtlasAutoStrategySelector.resolveRegime(trendLike))
+        assertEquals(IndependentMarketRegime.RANGE, AtlasAutoStrategySelector.resolveRegime(rangeLike))
+        assertEquals(
+            IndependentMarketRegime.BREAKOUT,
+            AtlasAutoStrategySelector.resolveRegime(
+                MarketStrategyState(IndependentMarketRegime.BREAKOUT, null, 0.5, 0.8, 1.0)
+            )
+        )
+    }
+
+    @Test
+    fun autoUsesFortyClosedCandlesAsItsGlobalMinimum() {
+        assertEquals(40, AtlasStrategyRouter.REQUIRED_CANDLES)
+    }
+
+    @Test
     fun autoRankingUsesCurrentSetupScoreWhenPairHistoryIsUnavailable() {
         val selected = StrategyPerformanceRanking.selectBest(
             candidates = listOf(
