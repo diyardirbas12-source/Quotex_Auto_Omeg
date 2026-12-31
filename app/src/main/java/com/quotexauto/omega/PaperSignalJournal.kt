@@ -93,6 +93,7 @@ object PaperSignalJournal {
             MovingAverageOnlyStrategy.NAME,
             BollingerBandsOnlyStrategy.NAME,
             M1AlligatorStrategy.STRATEGY_NAME,
+            TrioStrategyEngine.ALLIGATOR.title,
             TrioStrategyEngine.MACD_HISTOGRAM.title,
             TrioStrategyEngine.SUPERTREND.title
         ) + IndependentStrategyPack100.names()
