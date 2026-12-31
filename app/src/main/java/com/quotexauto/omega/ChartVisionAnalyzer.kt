@@ -446,11 +446,14 @@ object ChartVisionAnalyzer {
         maxComponentWidth: Int
     ): List<VisualCandle> {
         if (candles.isEmpty() || fragments.isEmpty()) return candles
-        val maxGap = max(3, (chartHeight * 0.018f).toInt())
+        // Allow a slightly wider antialiasing gap, but attach only the nearest
+        // detached segment on each side so chart labels/indicator pixels are not
+        // accidentally absorbed into a candle's wick.
+        val maxGap = max(3, (chartHeight * 0.024f).toInt())
         return candles.map { candle ->
             val bodyTop = candle.bodyTopPixel
             val bodyBottom = candle.bodyBottomPixel
-            val candidateWicks = fragments.filter { fragment ->
+            val candidates = fragments.filter { fragment ->
                 val centerX = scanLeft + (fragment.minX + fragment.maxX) / 2
                 val width = fragment.maxX - fragment.minX + 1
                 val sameAxis = kotlin.math.abs(centerX - candle.x) <= max(3, candle.pixelWidth / 2 + 2)
@@ -460,9 +463,15 @@ object ChartVisionAnalyzer {
                 sameAxis && thin && fragment.kind == (if (candle.bullish) 1 else -1) &&
                     (above || below) && fragment.purity >= 0.60
             }
-            if (candidateWicks.isEmpty()) return@map candle
-            val minY = minOf(bodyTop, candidateWicks.minOf { it.minY })
-            val maxY = maxOf(bodyBottom, candidateWicks.maxOf { it.maxY })
+            if (candidates.isEmpty()) return@map candle
+            val upper = candidates.filter { it.maxY < bodyTop }
+                .maxByOrNull { it.maxY }
+            val lower = candidates.filter { it.minY > bodyBottom }
+                .minByOrNull { it.minY }
+            val selected = listOfNotNull(upper, lower)
+            if (selected.isEmpty()) return@map candle
+            val minY = minOf(bodyTop, selected.minOf { it.minY })
+            val maxY = maxOf(bodyBottom, selected.maxOf { it.maxY })
             val high = 100.0 - ((minY - chartTop).coerceIn(0, chartHeight) / chartHeight.toDouble() * 100.0)
             val low = 100.0 - ((maxY - chartTop).coerceIn(0, chartHeight) / chartHeight.toDouble() * 100.0)
             candle.copy(
