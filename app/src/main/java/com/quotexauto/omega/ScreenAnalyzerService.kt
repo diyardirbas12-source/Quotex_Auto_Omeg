@@ -96,7 +96,6 @@ class ScreenAnalyzerService : Service() {
     private val overlayRegionRefresh = Runnable { refreshOverlayExclusionRegion() }
 
     private val signalTimingGate = CandleCloseSignalGate()
-    private val priceActionGate = PriceActionConfirmationGate()
     private val minuteClock = MonotonicMinuteClock()
     private val quotexClock = QuotexClockSynchronizer()
     private val chartMinuteAlignmentGuard = ChartMinuteAlignmentGuard()
@@ -587,7 +586,7 @@ class ScreenAnalyzerService : Service() {
                 if (inSignalWindow && !minuteLatch.isLockedFor(nextIntervalId)) {
                     lastQualificationReason = when {
                         activeTimeframe != "M1" ->
-                            "اختر إطار M1؛ تأكيد حركة السعر يعمل على شموع الدقيقة."
+                            "اختر إطار M1؛ مرشح الدخول المشترك يعمل على شموع الدقيقة."
                         !quotexClockReady ->
                             "بانتظار قراءتين ثابتتين لساعة الشاشة."
                         !chartMinuteAligned ->
@@ -625,7 +624,7 @@ class ScreenAnalyzerService : Service() {
                             finalCandidate.strengthScore >= IndependentMarketStrategyRouter.MIN_FINAL_SCORE) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
-                                    " ثُبتت الإشارة في نافذة 5.0–4.5 ثانية قبل بداية الدقيقة بعد تحقق ضغط آخر ثلاث شموع M1 مغلقة."
+                                    " ثُبتت الإشارة في نافذة 5.0–4.5 ثانية قبل بداية الدقيقة بعد اجتياز مرشح الدخول العام وفحص حداثة الحركة والامتداد السعري."
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
@@ -639,7 +638,7 @@ class ScreenAnalyzerService : Service() {
                 }
 
                 val stableDecision = latchedDecision ?: IndependentMarketStrategyRouter.waitDecision(
-                    "بانتظار محاذاة الشموع واجتياز تأكيد ضغط آخر ثلاث شموع مغلقة للمحرك المختار.",
+                    "بانتظار محاذاة الشموع واجتياز مرشح صلاحية الدخول العام للمحرك المختار.",
                     0
                 )
                 val hasLockedSignal =
@@ -759,7 +758,7 @@ class ScreenAnalyzerService : Service() {
                         "إشارة " + (if (stableDecision.signal == "UP") "صعود" else "هبوط") +
                             "؛ دخول " + entryClockText + " UTC، انتهاء " + expiryClockText + "."
                     inSignalWindow ->
-                        "ينفذ الاستراتيجية المختارة بعد تصنيف السوق؛ نافذة تثبيت الإشارة 5.0–4.5 ثانية قبل الدقيقة التالية."
+                        "يجري تقييم الاستراتيجية المختارة عبر مرشح الدخول العام؛ نافذة تثبيت الإشارة 5.0–4.5 ثانية قبل الدقيقة التالية."
                     hasLiveCandidate && !hasLockedSignal ->
                         "مرشح فني قوي مكتمل الشروط؛ بانتظار نافذة تثبيت الدخول. لا تدخل قبل ظهور الإشارة المقفلة."
                     signalTimingGate.isDeadlineMissed(now) &&
