@@ -99,7 +99,6 @@ class ScreenAnalyzerService : Service() {
     private val minuteClock = MonotonicMinuteClock()
     private val quotexClock = QuotexClockSynchronizer()
     private val chartMinuteAlignmentGuard = ChartMinuteAlignmentGuard()
-    private val intelligentStrategyCoordinator = IntelligentStrategyCoordinator()
     private var activeIntervalId = Long.MIN_VALUE
     private var activeTrioStrategy: TrioStrategyEngine? = null
     private val minuteLatch = MinuteSignalLatch()
@@ -299,7 +298,6 @@ class ScreenAnalyzerService : Service() {
         lastQualificationReason = "تم تعيين محرك مستقل واحد؛ لا يوجد دمج بين الاستراتيجيات."
         quotexClock.reset()
         chartMinuteAlignmentGuard.reset()
-        intelligentStrategyCoordinator.reset()
         activeTrioStrategy = TrioStrategySelectionStore.selected(this@ScreenAnalyzerService)
         latchedDecision = TrioStrategyRouter.waitDecision(
             "اختر إطار M1؛ المحرك النشط: " + activeTrioStrategy!!.title,
