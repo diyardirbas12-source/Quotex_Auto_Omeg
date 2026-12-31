@@ -365,26 +365,32 @@ object PaperSignalJournal {
         val app = context.applicationContext
         val helper = JournalDb(app)
         try {
-            val result = mutableListOf<PaperStrategyPerformance>()
+            // Keep the latest 100 decisive outcomes for each engine/regime.
+            // This rolling window allows a strategy to recover after manual re-testing.
+            val grouped = linkedMapOf<Pair<String, String>, MutableList<String>>()
             helper.readableDatabase.rawQuery(
-                "SELECT strategy_name, market_regime, " +
-                    "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
-                    "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END) " +
-                    "FROM $TABLE WHERE status='RESOLVED' AND pair=? " +
-                    "AND outcome IN ('WIN','LOSS') AND $TRACKED_STRATEGY_FILTER " +
-                    "GROUP BY strategy_name, market_regime",
+                "SELECT strategy_name, market_regime, outcome FROM $TABLE " +
+                    "WHERE status='RESOLVED' AND pair=? AND outcome IN ('WIN','LOSS') " +
+                    "AND $TRACKED_STRATEGY_FILTER ORDER BY id DESC LIMIT 10000",
                 arrayOf(pair, *trackedStrategyArgs())
             ).use { cursor ->
                 while (cursor.moveToNext()) {
-                    result += PaperStrategyPerformance(
-                        strategyName = cursor.getString(0) ?: continue,
-                        marketRegime = cursor.getString(1) ?: "UNCLASSIFIED",
-                        wins = cursor.getInt(2),
-                        losses = cursor.getInt(3)
-                    )
+                    val name = cursor.getString(0) ?: continue
+                    val regime = cursor.getString(1) ?: "UNCLASSIFIED"
+                    val outcome = cursor.getString(2) ?: continue
+                    val key = name to regime
+                    val values = grouped.getOrPut(key) { mutableListOf() }
+                    if (values.size < 100) values.add(outcome)
                 }
             }
-            return result
+            return grouped.map { (key, outcomes) ->
+                PaperStrategyPerformance(
+                    strategyName = key.first,
+                    marketRegime = key.second,
+                    wins = outcomes.count { it == "WIN" },
+                    losses = outcomes.count { it == "LOSS" }
+                )
+            }
         } finally {
             helper.close()
         }
@@ -541,6 +547,62 @@ object PaperSignalJournal {
         } finally {
             helper.close()
         }
+    }
+
+    /** Store the net payout ratio actually observed on Quotex for this pair (e.g. 0.80). */
+    fun setPairNetPayoutRatio(context: Context, pair: String, ratio: Double) {
+        val clean = pair.trim().uppercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+        require(clean.length in 3..24 && clean.matches(Regex("[A-Z0-9 ./_()\\-]+"))) {
+            "A valid pair must be selected before saving the payout ratio."
+        }
+        require(ratio.isFinite() && ratio in 0.0..5.0) {
+            "Net payout ratio must be a finite value between 0 and 5."
+        }
+        context.applicationContext.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
+            .edit().putString("net_payout_ratio_$clean", ratio.toString()).apply()
+    }
+
+    fun pairNetPayoutRatio(context: Context, pair: String): Double? {
+        if (pair.isBlank() || pair == "غير محدد") return null
+        val clean = pair.trim().uppercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+        val value = context.applicationContext.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE)
+            .getString("net_payout_ratio_$clean", null)
+            ?.toDoubleOrNull()
+        return value?.takeIf { it.isFinite() && it in 0.0..5.0 }
+    }
+
+    /** Pair + selected-engine statistics; draws are not wins or losses. */
+    @Synchronized
+    fun readStrategyOutcomeMetrics(
+        context: Context,
+        pair: String,
+        strategyName: String
+    ): PaperStrategyOutcomeMetrics {
+        if (pair.isBlank() || pair == "غير محدد" || strategyName.isBlank()) {
+            return PaperPerformanceCalculator.calculate(emptyList(), null)
+        }
+        val app = context.applicationContext
+        val outcomes = mutableListOf<String>()
+        val helper = JournalDb(app)
+        try {
+            helper.readableDatabase.rawQuery(
+                "SELECT outcome FROM (SELECT id, outcome FROM $TABLE " +
+                    "WHERE status='RESOLVED' AND pair=? AND strategy_name=? " +
+                    "AND outcome IN ('WIN','LOSS','DRAW') ORDER BY id DESC LIMIT 5000) " +
+                    "ORDER BY id ASC",
+                arrayOf(pair, strategyName)
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    cursor.getString(0)?.let(outcomes::add)
+                }
+            }
+        } finally {
+            helper.close()
+        }
+        return PaperPerformanceCalculator.calculate(
+            outcomes,
+            pairNetPayoutRatio(app, pair)
+        )
     }
 
     internal fun candleKey(
