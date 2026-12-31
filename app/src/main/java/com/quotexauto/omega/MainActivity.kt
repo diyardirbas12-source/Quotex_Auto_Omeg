@@ -269,7 +269,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 Text("SCREEN / M1 DIAGNOSTICS", color = accent, fontSize = 12.sp)
                                 Text("آخر إطار: $frameTime", color = Color.White, fontSize = 12.sp)
-                                Text("الشموع المرئية: ${snapshot.detectedCandles} | المغلقة: ${snapshot.closedCandles}/${TrioStrategyRouter.REQUIRED_CANDLES}", color = Color.White, fontSize = 11.sp)
+                                Text("الشموع المرئية: ${snapshot.detectedCandles} | المغلقة: ${snapshot.closedCandles}/${AtlasStrategyRouter.REQUIRED_CANDLES}", color = Color.White, fontSize = 11.sp)
                                 Text("الإطارات المستلمة: ${snapshot.frameNumber} | المحللة: ${snapshot.analyzedFrameNumber}", color = Color.LightGray, fontSize = 11.sp)
                                 Text("الدقة: ${snapshot.frameWidth}×${snapshot.frameHeight} | دقة كشف الشموع: ${snapshot.detectionQuality}", color = Color.LightGray, fontSize = 11.sp)
                                 Text("مزامنة الساعة: ${snapshot.clockStatus}", color = Color.LightGray, fontSize = 10.sp)
