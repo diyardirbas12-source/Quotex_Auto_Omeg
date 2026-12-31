@@ -25,19 +25,24 @@ class IndependentMarketStrategyRouterTest {
     }
 
     @Test
-    fun matureTrendWithFiftyCandlesSelectsOnlyAlligator() {
+    fun matureTrendDoesNotLockAlligatorWhenItsClosedSetupIsMissing() {
         val bars = (0 until 60).map { i ->
             val close = 100.0 + i * 0.10
             val open = close - 0.04
             VisualCandle(i * 20, open, close + 0.08, open - 0.08, close, true)
         }
+        val alligatorCandidate = M1AlligatorStrategy.evaluate(bars).signal
+        assertTrue(alligatorCandidate != "UP" && alligatorCandidate != "DOWN")
+
         val state = IndependentMarketRegimeClassifier.classify(bars)
         assertEquals(IndependentMarketRegime.TREND, state.regime)
-        assertEquals(M1AlligatorStrategy.STRATEGY_NAME, state.strategyName)
+        assertTrue(state.strategyName != M1AlligatorStrategy.STRATEGY_NAME)
+        assertTrue(
+            state.strategyName == MovingAverageOnlyStrategy.NAME ||
+                IndependentStrategyPack50.isKnownStrategy(state.strategyName.orEmpty())
+        )
         val decision = route(bars)
-        assertEquals(M1AlligatorStrategy.STRATEGY_NAME, decision.strategyName)
-        assertTrue(decision.strategyConsensus.contains("Alligator"))
-        assertTrue(decision.strategyConsensus.contains("وحدها"))
+        assertEquals(state.strategyName, decision.strategyName)
     }
 
     @Test
