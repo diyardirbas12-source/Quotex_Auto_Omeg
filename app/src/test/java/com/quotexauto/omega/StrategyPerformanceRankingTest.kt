@@ -17,10 +17,18 @@ class StrategyPerformanceRankingTest {
     }
 
     @Test
-    fun eightyPercentTargetRequiresEnoughEvidenceAndConservativeLowerBound() {
-        assertTrue(StrategyPerformanceRanking.hasConservativeEightyPercentEvidence(25, 25))
-        assertTrue(!StrategyPerformanceRanking.hasConservativeEightyPercentEvidence(20, 25))
-        assertTrue(!StrategyPerformanceRanking.hasConservativeEightyPercentEvidence(10, 10))
+    fun sixtyPercentTargetRequiresEnoughEvidenceAndConservativeLowerBound() {
+        assertTrue(StrategyPerformanceRanking.hasConservativeTargetEvidence(25, 25))
+        assertTrue(StrategyPerformanceRanking.hasConservativeTargetEvidence(20, 25))
+        assertTrue(!StrategyPerformanceRanking.hasConservativeTargetEvidence(19, 25))
+        assertTrue(!StrategyPerformanceRanking.hasConservativeTargetEvidence(10, 10))
+    }
+
+    @Test
+    fun autoPauseRequiresFiftySamplesAndEvidenceBelowPayoutBreakEven() {
+        assertTrue(!StrategyPerformanceRanking.isStatisticallyUnprofitable(0, 25, 0.80))
+        assertTrue(StrategyPerformanceRanking.isStatisticallyUnprofitable(0, 50, 0.80))
+        assertTrue(!StrategyPerformanceRanking.isStatisticallyUnprofitable(25, 50, 0.80))
     }
 
     @Test
