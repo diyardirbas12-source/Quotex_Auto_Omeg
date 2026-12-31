@@ -26,6 +26,11 @@ class AtlasStrategyCatalogueTest {
     }
 
     @Test
+    fun globalReadinessRequiresFortyClosedCandlesNotFifty() {
+        assertEquals(40, AtlasStrategyRouter.REQUIRED_CANDLES)
+    }
+
+    @Test
     fun allHundredCatalogueEnginesCanBeCalledIndependently() {
         val bars = risingBars(90)
         val forming = triggerAfter(bars.last())
