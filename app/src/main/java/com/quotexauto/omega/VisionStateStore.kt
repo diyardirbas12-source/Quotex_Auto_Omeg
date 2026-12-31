@@ -60,6 +60,8 @@ data class VisionSnapshot(
     val paletteLabel: String,
     val trackedCandles: Int,
     val matchedCandles: Int,
+    val formingCandles: Int,
+    val duplicateCandles: Int,
     val marketRegime: String,
     val supportLevel: String,
     val resistanceLevel: String,
@@ -160,6 +162,8 @@ object VisionStateStore {
                 .putString("paletteLabel", diagnostics.paletteLabel)
                 .putInt("trackedCandles", diagnostics.trackedCandles)
                 .putInt("matchedCandles", diagnostics.matchedCandles)
+                .putInt("formingCandles", diagnostics.formingCandlesCount)
+                .putInt("duplicateCandles", diagnostics.duplicateCandles)
         }
         editor.apply()
     }
@@ -224,6 +228,8 @@ object VisionStateStore {
             paletteLabel = prefs.getString("paletteLabel", "غير معروف") ?: "غير معروف",
             trackedCandles = prefs.getInt("trackedCandles", 0),
             matchedCandles = prefs.getInt("matchedCandles", 0),
+            formingCandles = prefs.getInt("formingCandles", 0),
+            duplicateCandles = prefs.getInt("duplicateCandles", 0),
             marketRegime = prefs.getString("marketRegime", "غير محدد") ?: "غير محدد",
             supportLevel = prefs.getString("supportLevel", "—") ?: "—",
             resistanceLevel = prefs.getString("resistanceLevel", "—") ?: "—",
