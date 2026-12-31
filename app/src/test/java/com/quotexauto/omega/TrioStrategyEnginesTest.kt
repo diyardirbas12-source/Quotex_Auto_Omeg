@@ -51,8 +51,8 @@ class TrioStrategyEnginesTest {
         assertTrue(result.macdLine == null || result.macdLine!!.isFinite())
         assertTrue(result.macdSignal == null || result.macdSignal!!.isFinite())
         assertTrue(result.macdHistogram == null || result.macdHistogram!!.isFinite())
-        assertFalse(result.strategyConsensus.contains("Alligator"))
-        assertFalse(result.strategyConsensus.contains("Supertrend"))
+        assertTrue(result.strategyConsensus.contains("لا يدخل Alligator"))
+        assertTrue(result.strategyConsensus.contains("لا يدخل Supertrend"))
     }
 
     @Test
@@ -79,7 +79,7 @@ class TrioStrategyEnginesTest {
         val result = SupertrendIndependentStrategy.evaluate(bars, forming, base)
         assertEquals("SCAN", result.signal)
         assertEquals(SupertrendIndependentStrategy.NAME, result.strategyName)
-        assertTrue(result.reason.contains("إعادة اختبار"))
+        assertTrue(result.reason.contains("ملامسة فعلية"))
     }
 
     @Test
