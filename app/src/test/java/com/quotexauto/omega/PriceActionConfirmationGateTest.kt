@@ -59,6 +59,21 @@ class PriceActionConfirmationGateTest {
     }
 
     @Test
+    fun acceptsDirectionalPressureAtTheNewEighteenPercentFloor() {
+        val result = gate.evaluate(
+            decision("UP"),
+            listOf(
+                candle(50.0, 55.9),
+                candle(55.9, 51.8),
+                candle(51.8, 51.8)
+            )
+        )
+
+        assertNotNull(result.decision)
+        assertEquals(0.18, result.directionalPressure!!, 1e-8)
+    }
+
+    @Test
     fun rejectsWeakPressureBelowThreshold() {
         val result = gate.evaluate(
             decision("UP"),
