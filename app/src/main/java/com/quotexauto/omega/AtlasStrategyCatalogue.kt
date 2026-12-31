@@ -103,7 +103,7 @@ object AtlasStrategySelectionStore {
 object AtlasStrategyRouter {
     const val REQUIRED_CANDLES = 50
     const val MAX_HISTORY_CANDLES = 120
-    const val MIN_FINAL_SCORE = 75
+    // Each strategy owns its own technical checks and minimum score; no global score floor exists here.
 
     fun waitDecision(
         reason: String,
