@@ -461,6 +461,7 @@ class ScreenAnalyzerService : Service() {
                         visionResult.closedCandles.size
                     )
                     else -> {
+                        StrategyEnablementStore.refresh(this@ScreenAnalyzerService)
                         val selection = minuteStrategySelectionLatch.observe(
                             intervalId = intervalId,
                             closedCandles = visionResult.closedCandles
