@@ -95,8 +95,8 @@ object StrategyPerformanceRanking {
         return when {
             key.contains("TREND") || key.contains("اتجاه") -> "TREND"
             key.contains("RANGE") || key.contains("عرضي") -> "RANGE"
-            key.contains("BREAKOUT") || key.contains("اختراق") -> "BREAKOUT"
             key.contains("REVERSAL") || key.contains("انعكاس") -> "REVERSAL"
+            key.contains("BREAKOUT") || key.contains("اختراق") -> "BREAKOUT"
             key.contains("MOMENTUM") || key.contains("زخم") -> "MOMENTUM"
             key.contains("HIGH_VOLATILITY") || key.contains("تذبذب مرتفع") -> "HIGH_VOLATILITY"
             key.contains("TRANSITIONAL") || key.contains("انتقالي") -> "TRANSITIONAL"
