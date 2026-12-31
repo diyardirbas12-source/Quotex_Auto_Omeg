@@ -1,4 +1,4 @@
-name: Q-ATLAS PRO 1.2.0 · Adaptive AUTO · 105 Engines · Lab and Vision
+name: Q-ATLAS PRO 1.2.1 · Less Restrictive AUTO · 105 Engines
 concurrency:
   group: q-atlas-android-${{ github.ref }}
   cancel-in-progress: true
@@ -55,6 +55,6 @@ jobs:
         run: gradle --no-daemon :app:lintDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: Q-ATLAS-PRO-1.2.0-ADAPTIVE-AUTO-105-ENGINES-debug-apk
+          name: Q-ATLAS-PRO-1.2.1-LESS-RESTRICTIVE-AUTO-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
