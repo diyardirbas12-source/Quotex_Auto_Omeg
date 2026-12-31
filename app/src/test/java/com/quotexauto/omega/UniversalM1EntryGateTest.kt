@@ -127,7 +127,7 @@ class UniversalM1EntryGateTest {
         val close = 150.0 - index * 0.34
         val open = close + 0.20
         VisualCandle(
-            x = index.toLong(),
+            x = index,
             open = open,
             high = open + 0.12,
             low = close - 0.12,
@@ -140,7 +140,7 @@ class UniversalM1EntryGateTest {
         val close = 100.0 + if (index % 2 == 0) 0.04 else -0.04
         val open = if (index % 2 == 0) close - 0.08 else close + 0.08
         VisualCandle(
-            x = index.toLong(),
+            x = index,
             open = open,
             high = 100.50,
             low = 99.50,
