@@ -1261,8 +1261,8 @@ class ScreenAnalyzerService : Service() {
         val decision = analysis.decision
         val hasSignal = decision.signal == "UP" || decision.signal == "DOWN"
         val direction = when {
-            decision.signal == "UP" -> "UP ↑"
-            decision.signal == "DOWN" -> "DOWN ↓"
+            decision.signal == "UP" -> "CALL ↑"
+            decision.signal == "DOWN" -> "PUT ↓"
             decision.closedCandles < AtlasStrategyRouter.REQUIRED_CANDLES ||
                 analysis.diagnostics.visualFreezeFrames >= 7 -> "NO DATA"
             else -> "WAIT"
@@ -1286,8 +1286,9 @@ class ScreenAnalyzerService : Service() {
         detailsText?.text =
             "نظام السوق: " + decision.marketRegime + " • الاستراتيجية: " + decision.strategyName +
                 " • شموع M1: " + decision.closedCandles +
+                "\nجودة الإعداد الفني: " + decision.strengthScore + "/100 (ليست نسبة نجاح)" +
                 "\nالأصل: " + pair + " • " + entryLabel +
-                "\nحالة الاستراتيجية المختارة:\n" + decision.strategyConsensus.take(520)
+                "\nحالة الاستراتيجية المختارة:\n" + decision.strategyConsensus.take(440)
 
         reasonText?.text = when {
             !clockSynced ->
