@@ -8,8 +8,10 @@ import kotlin.math.sqrt
  * Selects among already-qualified independent setups using conservative,
  * pair- and regime-specific paper evidence. It does not blend signals.
  *
- * The Wilson lower confidence bound is used instead of raw win rate. Engines
- * without at least MIN_DECISIVE_SAMPLES are deliberately not ranked as winners.
+ * Bayesian shrinkage weights pair/regime history by sample size during ranking.
+ * The Wilson lower confidence bound is used separately to test whether an
+ * 80% target is statistically supported; small samples are still ranked near
+ * neutral rather than discarded or treated as conclusive evidence.
  */
 object StrategyPerformanceRanking {
     const val MIN_DECISIVE_SAMPLES = 25
