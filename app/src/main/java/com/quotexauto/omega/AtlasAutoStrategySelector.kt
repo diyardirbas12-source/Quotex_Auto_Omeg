@@ -40,12 +40,24 @@ object AtlasAutoStrategySelector {
             else -> state.regime
         }
 
+    private val minuteSelectionLatch = MinuteAutoSelectionLatch()
+
     @Synchronized
     fun select(
         context: Context,
         pair: String,
-        closedCandles: List<VisualCandle>
+        closedCandles: List<VisualCandle>,
+        minuteIntervalId: Long? = null
     ): AtlasAutoSelectionResult {
+        // Once a valid engine is selected during an M1 source candle, hold it
+        // until that candle ends. Image/OCR jitter must not rotate AUTO engines.
+        if (minuteIntervalId != null) {
+            minuteSelectionLatch.current(pair, minuteIntervalId)?.let { return it }
+        }
+        fun retainForMinute(result: AtlasAutoSelectionResult): AtlasAutoSelectionResult =
+            if (minuteIntervalId == null) result
+            else minuteSelectionLatch.lock(pair, minuteIntervalId, result)
+
         if (closedCandles.size < AtlasStrategyRouter.REQUIRED_CANDLES) {
             return AtlasAutoSelectionResult(
                 null, "بيانات غير كافية", 0, 0,
@@ -61,13 +73,14 @@ object AtlasAutoStrategySelector {
         val enabledIds = StrategyEnablementStore.enabledIds(context)
         val key = buildString {
             append(pair.trim().uppercase(Locale.ROOT))
+            append('|').append(minuteIntervalId ?: "NO_MINUTE")
             append('|').append(closedCandles.size)
             append('|').append(closedCandles.hashCode())
             append('|').append(lastClosed.trackId)
             append('|').append(lastClosed.x)
             append('|').append(enabledIds.sorted().joinToString(","))
         }
-        if (key == cachedKey) cachedResult?.let { return it }
+        if (key == cachedKey) cachedResult?.let { return retainForMinute(it) }
 
         // Refresh enablement before classification so disabled engines cannot
         // make an otherwise unavailable special regime appear eligible.
@@ -226,7 +239,7 @@ object AtlasAutoStrategySelector {
             )
             cachedKey = key
             cachedResult = result
-            return result
+            return retainForMinute(result)
         }
 
         val ranked = StrategyPerformanceRanking.selectBest(
@@ -268,12 +281,13 @@ object AtlasAutoStrategySelector {
         }
         cachedKey = key
         cachedResult = result
-        return result
+        return retainForMinute(result)
     }
 
     @Synchronized
     fun reset() {
         cachedKey = ""
         cachedResult = null
+        minuteSelectionLatch.reset()
     }
 }

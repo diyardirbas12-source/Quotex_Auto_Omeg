@@ -1,14 +1,14 @@
 package com.quotexauto.omega
 
 /**
- * Opens an 11-second candidate window and locks only in the 5.0-to-4.5-second
- * pre-boundary interval. Candidates that miss the finalization window are skipped.
+ * Opens an 11-second candidate window and locks in the 5.0-to-3.5-second
+ * pre-boundary interval. The wider window tolerates variable capture-frame timing.
  */
 class CandleCloseSignalGate(
     private val intervalMillis: Long = 60_000L,
     private val leadMillis: Long = 11_000L,
     private val finalizationMillis: Long = 5_000L,
-    private val finalizationGraceMillis: Long = 500L
+    private val finalizationGraceMillis: Long = 1_500L
 ) {
     init {
         require(intervalMillis > 0L)

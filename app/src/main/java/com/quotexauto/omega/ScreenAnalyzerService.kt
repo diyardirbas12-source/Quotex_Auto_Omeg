@@ -291,6 +291,7 @@ class ScreenAnalyzerService : Service() {
         ChartVisionAnalyzer.resetTracking()
         activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
         minuteLatch.reset()
+        AtlasAutoStrategySelector.reset()
         captureLatencySamples.clear()
         lastCaptureLatencyMs = 0L
         maxCaptureLatencyMs = 0L
@@ -452,6 +453,7 @@ class ScreenAnalyzerService : Service() {
                     // A previously locked call/put must not survive expiry of the
                     // visible Quotex clock sync and reappear as a late entry.
                     minuteLatch.reset()
+                    AtlasAutoStrategySelector.reset()
                     latchedDecision = AtlasStrategyRouter.waitDecision(
                         "انتهت صلاحية مزامنة ساعة Quotex؛ أُلغيت الإشارة السابقة حتى تعود قراءتا UTC متوافقتين.",
                         visionResult.closedCandles.size,
@@ -503,7 +505,8 @@ class ScreenAnalyzerService : Service() {
                         diagnosticBase = baseDecision.copy(
                             closedCandles = visionResult.closedCandles.size
                         ),
-                        context = this@ScreenAnalyzerService
+                        context = this@ScreenAnalyzerService,
+                        minuteIntervalId = intervalId
                     )
                 }
                 val rawAnalysis = visionResult.copy(
@@ -580,7 +583,7 @@ class ScreenAnalyzerService : Service() {
                         if (finalCandidate != null) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
-                                    " ثُبتت الإشارة في نافذة 5.0–4.5 ثانية قبل بداية الدقيقة بعد اجتياز شروط الاستراتيجية المختارة وفحص جودة بيانات الشاشة ومحاذاة الدقيقة."
+                                    " ثُبتت الإشارة في نافذة 5.0–3.5 ثانية قبل بداية الدقيقة بعد اجتياز شروط الاستراتيجية المختارة وفحص جودة بيانات الشاشة ومحاذاة الدقيقة."
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
@@ -716,7 +719,7 @@ class ScreenAnalyzerService : Service() {
                         "إشارة " + (if (stableDecision.signal == "UP") "صعود" else "هبوط") +
                             "؛ دخول " + entryClockText + " UTC، انتهاء " + expiryClockText + "."
                     inSignalWindow ->
-                        "يجري تقييم المحرك المختار؛ نافذة تثبيت الإشارة 5.0–4.5 ثانية قبل الدقيقة التالية بعد فحص جودة البيانات."
+                        "يجري تقييم المحرك المختار؛ نافذة تثبيت الإشارة 5.0–3.5 ثانية قبل الدقيقة التالية بعد فحص جودة البيانات."
                     hasLiveCandidate && !hasLockedSignal ->
                         "المحرك أصدر مرشحاً فنياً؛ بانتظار نافذة تثبيت الدخول واجتياز فحص جودة البيانات."
                     signalTimingGate.isDeadlineMissed(now) &&
@@ -989,6 +992,7 @@ class ScreenAnalyzerService : Service() {
         captureFrameHistory.clear()
         unchangedVisualFrames = 0
         minuteLatch.reset()
+        AtlasAutoStrategySelector.reset()
         missedOpportunityMinutes = 0
         lastQualificationReason = "أُعيد بدء الانتقاء بسبب تغيير الزوج أو إطار الرسم."
         activeStrategyId = AtlasStrategySelectionStore.selectedId(this@ScreenAnalyzerService)

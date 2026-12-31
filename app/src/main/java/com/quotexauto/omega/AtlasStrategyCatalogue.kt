@@ -136,7 +136,8 @@ object AtlasStrategyRouter {
         closedCandles: List<VisualCandle>,
         formingCandle: VisualCandle?,
         diagnosticBase: IndicatorDecision,
-        context: Context
+        context: Context,
+        minuteIntervalId: Long? = null
     ): IndicatorDecision {
         val closed = closedCandles.takeLast(MAX_HISTORY_CANDLES)
         if (closed.size < REQUIRED_CANDLES) {
@@ -159,7 +160,9 @@ object AtlasStrategyRouter {
         var autoSelection: AtlasAutoSelectionResult? = null
         val choice = if (selectedId == AtlasStrategyCatalogue.AUTO_ID) {
             val activePair = PaperSignalJournal.activePair(context)
-            autoSelection = AtlasAutoStrategySelector.select(context, activePair, closed)
+            autoSelection = AtlasAutoStrategySelector.select(
+                context, activePair, closed, minuteIntervalId
+            )
             autoSelection?.option ?: return waitDecision(
                 autoSelection?.explanation ?: "AUTO لم يجد محركاً صالحاً.",
                 closed.size,
