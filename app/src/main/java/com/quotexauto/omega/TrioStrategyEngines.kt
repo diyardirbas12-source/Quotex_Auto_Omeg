@@ -328,6 +328,19 @@ object MacdHistogramIndependentStrategy {
         }.average()
     }
 
+    private fun ema(values: List<Double>, period: Int): List<Double> {
+        if (values.isEmpty()) return emptyList()
+        val alpha = 2.0 / (period + 1.0)
+        val result = ArrayList<Double>(values.size)
+        var current = values.first()
+        result.add(current)
+        for (i in 1 until values.size) {
+            current = values[i] * alpha + current * (1.0 - alpha)
+            result.add(current)
+        }
+        return result
+    }
+
     private fun valid(c: VisualCandle): Boolean =
         c.open.isFinite() && c.high.isFinite() && c.low.isFinite() && c.close.isFinite() &&
             c.high > c.low && c.high >= max(c.open, c.close) && c.low <= min(c.open, c.close)
