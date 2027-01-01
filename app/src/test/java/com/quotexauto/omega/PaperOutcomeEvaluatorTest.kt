@@ -37,6 +37,28 @@ class PaperOutcomeEvaluatorTest {
     }
 
     @Test
+    fun entryRecordedInsideTargetMinuteKeepsTheKnownTargetTrack() {
+        assertEquals(
+            52L,
+            PaperOutcomeEvaluator.targetTrackMarkerForSignal(100L, 100L, 52L)
+        )
+    }
+
+    @Test
+    fun preOpenPreparationKeepsASourceMarkerForRolloverBinding() {
+        assertEquals(
+            -52L,
+            PaperOutcomeEvaluator.targetTrackMarkerForSignal(101L, 100L, 52L)
+        )
+    }
+
+    @Test
+    fun invalidTrackMarkerInputsAreRejected() {
+        assertEquals(null, PaperOutcomeEvaluator.targetTrackMarkerForSignal(0L, 100L, 52L))
+        assertEquals(null, PaperOutcomeEvaluator.targetTrackMarkerForSignal(101L, 100L, 0L))
+    }
+
+    @Test
     fun invalidDirectionsAndNonFinitePricesCannotBecomeLosses() {
         assertEquals("INVALID", PaperOutcomeEvaluator.evaluate("SIDEWAYS", 50.0, 51.0))
         assertEquals("INVALID", PaperOutcomeEvaluator.evaluate("UP", Double.NaN, 51.0))
