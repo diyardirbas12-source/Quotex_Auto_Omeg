@@ -87,9 +87,9 @@ class ProfessionalTradeFilterTest {
     )
 
     private fun risingBars(count: Int): List<VisualCandle> = (0 until count).map { i ->
-        val close = 100.0 + i * 0.015 + sin(i * 0.55) * 0.035
-        val open = if (i == 0) close - 0.015
-            else 100.0 + (i - 1) * 0.015 + sin((i - 1) * 0.55) * 0.035
+        // Monotonic trend with no nearby opposing swing high: a clean continuation case.
+        val close = 100.0 + i * 0.02
+        val open = close - 0.02
         candle(i, open, close, max(open, close) + 0.055, min(open, close) - 0.055)
     }
 
