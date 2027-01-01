@@ -630,13 +630,39 @@ class ScreenAnalyzerService : Service() {
                 // The selected engine remains independent. These are final data/market-risk
                 // gates only; they can reject a candidate but never vote or reverse its direction.
                 val formingForGuards = visionResult.allCandles.lastOrNull()
+                val hasDirectionalCandidate = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
+                // Re-evaluate the exact same risk envelope at the actual entry boundary.
+                // A setup that becomes noisy, invalid, or uneconomic after candle open
+                // must be cancelled rather than confirmed from direction/score alone.
+                val noiseAssessment = if (hasDirectionalCandidate && historyReady) {
+                    MarketNoiseFilter.evaluate(
+                        visionResult.closedCandles, formingForGuards, liveCandidate.marketRegime
+                    )
+                } else null
+                val falseSignalAssessment = if (hasDirectionalCandidate && historyReady) {
+                    FalseSignalDetector.evaluate(
+                        visionResult.closedCandles, formingForGuards, liveCandidate.signal
+                    )
+                } else null
+                val payoutAssessment = if (hasDirectionalCandidate && pairConfirmedForSession) {
+                    PayoutAwareSignalGate.evaluate(
+                        applicationContext, activePair, liveCandidate.strategyName,
+                        liveCandidate.marketRegime
+                    )
+                } else null
+                val candidateQualified = StrategySignalAdmission.canConfirmEntry(
+                    frameReady = frameReady,
+                    decision = liveCandidate,
+                    noiseBlocked = noiseAssessment?.blocked == true,
+                    falseSignalBlocked = falseSignalAssessment?.blocked == true,
+                    payoutAllowed = payoutAssessment?.allowed != false
+                )
                 var entryConfirmedNow = false
                 val pendingDecision = pendingEntryDecision
                 if (pendingDecision != null && pendingEntryTargetIntervalId == intervalId) {
-                    val sameEngineStillQualified = frameReady &&
+                    val sameEngineStillQualified = candidateQualified &&
                         liveCandidate.signal == pendingDecision.signal &&
-                        liveCandidate.strategyName == pendingDecision.strategyName &&
-                        liveCandidate.strengthScore >= StrategySignalAdmission.MINIMUM_ENTRY_SCORE
+                        liveCandidate.strategyName == pendingDecision.strategyName
                     val entryAssessment = entryConfirmationGate.observe(
                         scopeKey = activePair + "|" + activeTimeframe + "|" + selectedEngine + "|" + pendingDecision.strategyName,
                         targetIntervalId = intervalId,
@@ -648,7 +674,7 @@ class ScreenAnalyzerService : Service() {
                     lastQualificationReason = if (sameEngineStillQualified) {
                         entryAssessment.reason
                     } else {
-                        "لم يعد المحرك نفسه مؤهلاً بالاتجاه والدرجة نفسيهما عند افتتاح شمعة الهدف؛ لا يسمح بالدخول قبل عودة التطابق. " +
+                        "لم تعد شروط الاستراتيجية وجودة البيانات ومخاطر السوق والعائد كلها مستوفاة عند افتتاح شمعة الهدف؛ لا يُسمح بالدخول. " +
                             entryAssessment.reason
                     }
                     when (entryAssessment.status) {
@@ -681,35 +707,20 @@ class ScreenAnalyzerService : Service() {
                         }
                     }
                 }
-                val hasDirectionalCandidate = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
                 val patternReport = if (historyReady && formingForGuards != null) {
                     SmartCandlePatternRecognizer.recognize(visionResult.closedCandles, formingForGuards)
-                } else null
-                val noiseAssessment = if (hasDirectionalCandidate && historyReady) {
-                    MarketNoiseFilter.evaluate(
-                        visionResult.closedCandles, formingForGuards, liveCandidate.marketRegime
-                    )
-                } else null
-                val falseSignalAssessment = if (hasDirectionalCandidate && historyReady) {
-                    FalseSignalDetector.evaluate(
-                        visionResult.closedCandles, formingForGuards, liveCandidate.signal
-                    )
-                } else null
-                val payoutAssessment = if (hasDirectionalCandidate && pairConfirmedForSession) {
-                    PayoutAwareSignalGate.evaluate(
-                        applicationContext, activePair, liveCandidate.strategyName,
-                        liveCandidate.marketRegime
-                    )
                 } else null
                 val selectedOption = AtlasStrategyCatalogue.byName(liveCandidate.strategyName)
                 val expiryRecommendation = if (hasDirectionalCandidate && historyReady && selectedOption != null) {
                     SignalExpiryOptimizer.optimize(selectedOption.id, visionResult.closedCandles)
                 } else null
-                val strategyAdmission = StrategySignalAdmission.canPublish(frameReady, liveCandidate)
-                val candidateQualified = strategyAdmission &&
-                    noiseAssessment?.blocked != true &&
-                    falseSignalAssessment?.blocked != true &&
-                    payoutAssessment?.allowed != false
+                val preflightDiagnostic = listOfNotNull(
+                    noiseAssessment?.reason,
+                    falseSignalAssessment?.reason,
+                    payoutAssessment?.reason,
+                    expiryRecommendation?.reason
+                ).joinToString(" ")
+
                 val stablePreCloseCandidate = if (
                     inSignalWindow && candidateQualified && hasDirection && frameReady &&
                     pairConfirmedForSession && timeframeConfirmedForSession && activeTimeframe == "M1"
@@ -1109,6 +1120,11 @@ class ScreenAnalyzerService : Service() {
                     val storedTimeframe = MarketScreenMetadataStore.timeframe(this@ScreenAnalyzerService)
                     val pairWasConfirmed = pairConfirmedForSession
                     val timeframeWasConfirmed = timeframeConfirmedForSession
+                    val trustedMetadata = MarketScreenMetadataDetector.confirmationAfterParse(
+                        parsed, pairWasConfirmed, timeframeWasConfirmed
+                    )
+                    pairConfirmedForSession = trustedMetadata.first
+                    timeframeConfirmedForSession = trustedMetadata.second
 
                     val pairToApply: String?
                     if (parsed.uniquePair != null) {
