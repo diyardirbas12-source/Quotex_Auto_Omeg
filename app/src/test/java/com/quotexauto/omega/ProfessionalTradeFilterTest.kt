@@ -90,7 +90,9 @@ class ProfessionalTradeFilterTest {
         // Monotonic trend with no nearby opposing swing high: a clean continuation case.
         val close = 100.0 + i * 0.02
         val open = close - 0.02
-        candle(i, open, close, max(open, close) + 0.055, min(open, close) - 0.055)
+        // Narrow upper wick ensures each rising close clears the prior high;
+        // the lower range keeps ATR realistic without manufacturing false breakouts.
+        candle(i, open, close, max(open, close) + 0.005, min(open, close) - 0.10)
     }
 
     private fun flatBars(count: Int): List<VisualCandle> = (0 until count).map { i ->
