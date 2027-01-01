@@ -122,29 +122,41 @@ object AtlasAutoStrategySelector {
                 .also { AtlasStrategyOwnerPersistence.write(context, pair, it) }
         } else null
 
+        var ownerStopReason: String? = null
         ownerState?.strategyId?.let { ownerId ->
             val ownerOption = AtlasStrategyCatalogue.find(ownerId)
             if (ownerOption != null) {
                 val committedLabel = AutoAdaptiveTenRegime.values()
                     .firstOrNull { it.name == ownerState.committedRegime }?.label
                     ?: regime.label
-                val pendingLabel = ownerState.pendingRegime?.let { pending ->
-                    AutoAdaptiveTenRegime.values().firstOrNull { it.name == pending }?.label ?: pending
-                }
-                val explanation = if (pendingLabel == null) {
-                    "لن يتغير المحرك لمجرد ظهور مرشح آخر؛ ستُقيّم هذه الاستراتيجية وحدها."
-                } else {
-                    "رُصد تغير محتمل إلى " + pendingLabel +
-                        "؛ يبقى المحرك الحالي مسؤولاً حتى تأكيد الحالة الجديدة عبر فترتي M1 متتاليتين."
-                }
-                val result = AtlasAutoSelectionResult(
-                    ownerOption, committedLabel, 0, 0,
-                    "AUTO ADAPTIVE 100: المحرك المسؤول المقفل هو " + ownerOption.name +
-                        " للزوج " + pair + " وحالة السوق " + committedLabel + ". " + explanation
+                val payoutAdmission = PayoutAwareSignalGate.evaluate(
+                    context, pair, ownerOption.name, committedLabel
                 )
-                cachedKey = key
-                cachedResult = result
-                return retainForMinute(result)
+                if (payoutAdmission.allowed) {
+                    val pendingLabel = ownerState.pendingRegime?.let { pending ->
+                        AutoAdaptiveTenRegime.values().firstOrNull { it.name == pending }?.label ?: pending
+                    }
+                    val explanation = if (pendingLabel == null) {
+                        "لن يتغير المحرك لمجرد ظهور مرشح آخر؛ ستُقيّم هذه الاستراتيجية وحدها."
+                    } else {
+                        "رُصد تغير محتمل إلى " + pendingLabel +
+                            "؛ يبقى المحرك الحالي مسؤولاً حتى تأكيد الحالة الجديدة عبر فترتي M1 متتاليتين."
+                    }
+                    val result = AtlasAutoSelectionResult(
+                        ownerOption, committedLabel, 0, 0,
+                        "AUTO ADAPTIVE 100: المحرك المسؤول المقفل هو " + ownerOption.name +
+                            " للزوج " + pair + " وحالة السوق " + committedLabel + ". " + explanation
+                    )
+                    cachedKey = key
+                    cachedResult = result
+                    return retainForMinute(result)
+                } else {
+                    // A statistically paused owner must not bypass admission merely
+                    // because it was durably selected in an earlier M1 interval.
+                    ownerStopReason = ownerOption.name + ": " + payoutAdmission.reason
+                    strategyOwnerLatch.reset()
+                    AtlasStrategyOwnerPersistence.clear(context, pair)
+                }
             }
         }
 
@@ -166,6 +178,7 @@ object AtlasAutoStrategySelector {
         )
         val candidates = ArrayList<Candidate>(candidateIds.size)
         val attemptDiagnostics = ArrayList<String>(candidateIds.size)
+        ownerStopReason?.let(attemptDiagnostics::add)
 
         fun baseMinimum(optionId: String): Int = 56
 
