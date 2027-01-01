@@ -23,11 +23,13 @@ object PayoutAwareSignalGate {
         marketRegime: String? = null
     ): PayoutAdmissionAssessment {
         val regimeKey = marketRegime?.let(StrategyPerformanceRanking::canonicalMarketRegime)
-        val key = pair.trim().uppercase(Locale.ROOT) + "|" + strategyName + "|" + regimeKey.orEmpty()
+        val payout = PaperSignalJournal.pairNetPayoutRatio(context, pair)
+        // Payout is part of the cache identity: changing the user's observed payout
+        // must immediately invalidate the prior admission assessment.
+        val key = pair.trim().uppercase(Locale.ROOT) + "|" + strategyName + "|" +
+            regimeKey.orEmpty() + "|" + (payout?.toString() ?: "UNKNOWN")
         val now = System.currentTimeMillis()
         cache[key]?.takeIf { now - it.first < CACHE_TTL_MS }?.let { return it.second }
-
-        val payout = PaperSignalJournal.pairNetPayoutRatio(context, pair)
         if (payout == null) {
             val unknown = PayoutAdmissionAssessment(
                 true, null, 0, "نسبة العائد الصافي غير محددة؛ لم يُطبّق حجب إحصائي للعائد."
@@ -42,7 +44,7 @@ object PayoutAwareSignalGate {
         }
         val wins = rows.sumOf { it.wins }
         val samples = rows.sumOf { it.decisiveSamples }
-        val breakEven = (100.0 / (1.0 + payout)).toInt()
+        val breakEven = breakEvenPercent(payout)
         val blocked = samples >= StrategyPerformanceRanking.MIN_PAUSE_SAMPLES &&
             StrategyPerformanceRanking.isStatisticallyUnprofitable(wins, samples, payout)
         val assessment = PayoutAdmissionAssessment(
@@ -60,6 +62,12 @@ object PayoutAwareSignalGate {
         cache[key] = now to assessment
         while (cache.size > 64) cache.remove(cache.keys.first())
         return assessment
+    }
+
+    internal fun breakEvenPercent(netPayoutRatio: Double): Int {
+        require(netPayoutRatio.isFinite() && netPayoutRatio >= 0.0)
+        // Round up: the displayed integer must never understate the exact break-even rate.
+        return kotlin.math.ceil(100.0 / (1.0 + netPayoutRatio)).toInt().coerceIn(0, 100)
     }
 
     internal fun evaluateEvidence(wins: Int, samples: Int, payout: Double): Boolean {
