@@ -1,5 +1,6 @@
 package com.quotexauto.omega
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,41 +27,55 @@ class SignalFrameQualityGateTest {
         val noForming = diagnostics().copy(acceptedCandles = 40)
         assertFalse(SignalFrameQualityGate.evaluate(noForming, 40, 40).accepted)
         assertFalse(SignalFrameQualityGate.evaluate(diagnostics(), 39, 40).accepted)
+        assertFalse(SignalFrameQualityGate.evaluate(diagnostics(), 40, 0).accepted)
     }
 
     @Test
-    fun acceptsOnlyFramesAtOrAboveTheConservativeVisualThresholds() {
+    fun acceptsFramesAtTheAdaptiveVisualThresholds() {
+        val base = diagnostics()
         assertTrue(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(detectionQuality = 0.80), 40, 40
-        ).accepted)
-        assertTrue(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(geometryQuality = 0.75), 40, 40
+            base.copy(detectionQuality = SignalFrameQualityGate.MIN_DETECTION_QUALITY), 40, 40
         ).accepted)
         assertTrue(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(trackingContinuity = 0.55), 40, 40
+            base.copy(geometryQuality = SignalFrameQualityGate.MIN_GEOMETRY_QUALITY), 40, 40
         ).accepted)
-    }
-
-    @Test
-    fun rejectsFramesBelowAnyConservativeVisualThreshold() {
-        assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(detectionQuality = 0.79), 40, 40
-        ).accepted)
-        assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(geometryQuality = 0.74), 40, 40
-        ).accepted)
-        assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(trackingContinuity = 0.54), 40, 40
+        assertTrue(SignalFrameQualityGate.evaluate(
+            base.copy(trackingContinuity = SignalFrameQualityGate.MIN_TRACKING_CONTINUITY), 40, 40
         ).accepted)
     }
 
     @Test
-    fun rejectsNegativeDiagnosticCountersAndTooManyFreezeFrames() {
+    fun rejectsFramesJustBelowEveryAdaptiveVisualThreshold() {
+        val base = diagnostics()
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(acceptedCandles = -1), 40, 40
+            base.copy(detectionQuality = SignalFrameQualityGate.MIN_DETECTION_QUALITY - 0.01), 40, 40
         ).accepted)
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(rejectedCandles = -1), 40, 40
+            base.copy(geometryQuality = SignalFrameQualityGate.MIN_GEOMETRY_QUALITY - 0.01), 40, 40
+        ).accepted)
+        assertFalse(SignalFrameQualityGate.evaluate(
+            base.copy(trackingContinuity = SignalFrameQualityGate.MIN_TRACKING_CONTINUITY - 0.01), 40, 40
+        ).accepted)
+    }
+
+    @Test
+    fun acceptsRejectedComponentRatioAt35PercentAndRejectsAboveIt() {
+        val atLimit = diagnostics().copy(acceptedCandles = 52, rejectedCandles = 28)
+        val accepted = SignalFrameQualityGate.evaluate(atLimit, 40, 40)
+        assertTrue(accepted.accepted)
+        assertEquals(35, accepted.rejectedRatioPercent)
+
+        val aboveLimit = atLimit.copy(rejectedCandles = 29)
+        val rejected = SignalFrameQualityGate.evaluate(aboveLimit, 40, 40)
+        assertFalse(rejected.accepted)
+        assertTrue(rejected.reason.contains("35%"))
+    }
+
+    @Test
+    fun allowsFiveFreezeFramesButRejectsSix() {
+        assertTrue(SignalFrameQualityGate.evaluate(
+            diagnostics().copy(visualFreezeFrames = SignalFrameQualityGate.MAX_FREEZE_FRAMES),
+            40, 40
         ).accepted)
         assertFalse(SignalFrameQualityGate.evaluate(
             diagnostics().copy(visualFreezeFrames = SignalFrameQualityGate.MAX_FREEZE_FRAMES + 1),
@@ -69,12 +84,22 @@ class SignalFrameQualityGateTest {
     }
 
     @Test
-    fun rejectsExcessiveRejectedComponentsAndFrozenFrames() {
+    fun rejectsNegativeDiagnosticCounters() {
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(rejectedCandles = 52), 40, 40
+            diagnostics().copy(acceptedCandles = -1), 40, 40
         ).accepted)
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(visualFreezeFrames = 7), 50, 50
+            diagnostics().copy(rejectedCandles = -1), 40, 40
+        ).accepted)
+        assertFalse(SignalFrameQualityGate.evaluate(
+            diagnostics().copy(visualFreezeFrames = -1), 40, 40
+        ).accepted)
+    }
+
+    @Test
+    fun rejectsExcessiveRejectedComponents() {
+        assertFalse(SignalFrameQualityGate.evaluate(
+            diagnostics().copy(rejectedCandles = 52), 40, 40
         ).accepted)
     }
 
@@ -82,6 +107,12 @@ class SignalFrameQualityGateTest {
     fun rejectsNonFiniteDiagnosticValues() {
         assertFalse(SignalFrameQualityGate.evaluate(
             diagnostics().copy(geometryQuality = Double.NaN), 50, 50
+        ).accepted)
+        assertFalse(SignalFrameQualityGate.evaluate(
+            diagnostics().copy(detectionQuality = Double.POSITIVE_INFINITY), 50, 50
+        ).accepted)
+        assertFalse(SignalFrameQualityGate.evaluate(
+            diagnostics().copy(trackingContinuity = Double.NaN), 50, 50
         ).accepted)
     }
 }
