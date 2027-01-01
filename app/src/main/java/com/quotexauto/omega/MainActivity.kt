@@ -457,7 +457,7 @@ class MainActivity : ComponentActivity() {
                                     Text(report.limitation, color = Color(0xFFFFC56B), fontSize = 10.sp)
                                     report.rows.sortedWith(
                                         compareByDescending<IndependentStrategyBacktestRow> {
-                                            it.outOfSampleReport?.outOfSampleMetrics?.expectedValuePerStake
+                                            it.outOfSampleReport?.rollingOutOfSampleMetrics?.expectedValuePerStake
                                                 ?: Double.NEGATIVE_INFINITY
                                         }.thenByDescending { it.setupSamples }
                                     ).forEach { row ->
@@ -481,7 +481,7 @@ class MainActivity : ComponentActivity() {
                                             Text(
                                                 String.format(
                                                     Locale.US,
-                                                    "Train %.1f%% · Calibration %.1f%% · Rolling OOS %.1f%% · EV %.3f · loss streak %d · folds %d",
+                                                    "Terminal Train %.1f%% · Terminal Calibration %.1f%% · Rolling OOS %.1f%% · Rolling EV %.3f · Loss streak %d · Folds %d",
                                                     train?.winRatePercent ?: 0.0,
                                                     calibration?.winRatePercent ?: 0.0,
                                                     oos.winRatePercent ?: 0.0,
