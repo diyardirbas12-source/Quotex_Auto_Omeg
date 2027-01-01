@@ -32,4 +32,24 @@ class StrategySignalAdmissionTest {
         assertFalse(StrategySignalAdmission.canPublish(true, decision("SCAN", 95)))
         assertFalse(StrategySignalAdmission.canPublish(false, decision("UP", 95)))
     }
+
+    @Test
+    fun postOpenConfirmationMustStillPassEveryLiveRiskGate() {
+        val candidate = decision("DOWN", 92)
+        assertTrue(
+            StrategySignalAdmission.canConfirmEntry(true, candidate, false, false, true)
+        )
+        assertFalse(
+            StrategySignalAdmission.canConfirmEntry(true, candidate, true, false, true)
+        )
+        assertFalse(
+            StrategySignalAdmission.canConfirmEntry(true, candidate, false, true, true)
+        )
+        assertFalse(
+            StrategySignalAdmission.canConfirmEntry(true, candidate, false, false, false)
+        )
+        assertFalse(
+            StrategySignalAdmission.canConfirmEntry(false, candidate, false, false, true)
+        )
+    }
 }
