@@ -45,7 +45,10 @@ object AtlasAutoStrategySelector {
     private var closedSetupCacheKey: String = ""
     private var closedSetupCacheIds: Set<String> = emptySet()
     private const val DIVERSITY_LOOKBACK = 16
-    private const val MAX_DIVERSITY_CANDIDATES = 16
+    private const val MAX_DIVERSITY_CANDIDATES = 100
+    private var restoredOwnerPair: String = ""
+    private var fingerprintCacheKey: String = ""
+    private var fingerprintCache: Map<String, List<String?>> = emptyMap()
 
     @Synchronized
     fun select(
@@ -104,10 +107,19 @@ object AtlasAutoStrategySelector {
             return retainForMinute(result)
         }
 
+        val pairKey = pair.trim().uppercase(Locale.ROOT)
+        if (pairKey.isNotBlank() && pairKey != "غير محدد" && pairKey != restoredOwnerPair) {
+            strategyOwnerLatch.reset()
+            AtlasStrategyOwnerPersistence.read(context, pair)?.let { persisted ->
+                strategyOwnerLatch.restore(pair, persisted)
+            }
+            restoredOwnerPair = pairKey
+        }
         val ownerState = if (minuteIntervalId != null &&
             !pair.equals("غير محدد", ignoreCase = true)
         ) {
             strategyOwnerLatch.observe(pair, minuteIntervalId, regime.name, enabledIds)
+                .also { AtlasStrategyOwnerPersistence.write(context, pair, it) }
         } else null
 
         ownerState?.strategyId?.let { ownerId ->
@@ -226,13 +238,11 @@ object AtlasAutoStrategySelector {
         )
         val idByName = candidates.associate { it.option.name to it.option.id }
         val rankedIds = rankingOrder.mapNotNull { idByName[it.strategyName] }
-        val fingerprints = rankedIds.take(MAX_DIVERSITY_CANDIDATES).associateWith { id ->
-            val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
-                context, id, pair, regime.name, 56
-            )
-            historicalSignalFingerprint(id, closedCandles, minimum)
-        }
+        val fingerprints = allHistoricalFingerprints(context, pair, closedCandles, regime)
         val diversity = StrategyDiversityGuard.distinctOrderedIds(rankedIds, fingerprints)
+        val universeSimilarityPairs = StrategyDiversityGuard.countSimilarPairs(
+            AtlasAutoStrategyPool.allIds().take(MAX_DIVERSITY_CANDIDATES), fingerprints
+        )
         val selectedId = diversity.retainedIds.firstOrNull()
         val selected = selectedId?.let { id ->
             candidates.firstOrNull { it.option.id == id }
@@ -249,6 +259,7 @@ object AtlasAutoStrategySelector {
         } else {
             if (minuteIntervalId != null && !pair.equals("غير محدد", ignoreCase = true)) {
                 strategyOwnerLatch.commit(pair, minuteIntervalId, regime.name, selected.option.id)
+                AtlasStrategyOwnerPersistence.write(context, pair, strategyOwnerLatch.currentState())
             }
             val targetNote = if (
                 ranked.samples >= StrategyPerformanceRanking.MIN_DECISIVE_SAMPLES &&
@@ -271,7 +282,8 @@ object AtlasAutoStrategySelector {
                     "/100؛ نتائج الزوج/السوق=" + ranked.samples +
                     " (فوز=" + ranked.wins + "/خسارة=" + ranked.losses + "). أُزيلت " +
                     diversity.suppressedBy.size +
-                    " محركات متشابهة من قائمة المرشحين باستخدام تشابه توقيت واتجاه الإشارات التاريخية. " +
+                    " مرشحين متشابهين حُجبوا؛ أُجريت مقارنة زوجية على كتالوج المئة، ورُصدت " +
+                    universeSimilarityPairs + " أزواج متشابهة داخل العائلات. " +
                     targetNote + " " + ranked.explanation + " " + state.liveDiagnostic +
                     " لا تدخل نتائج أي استراتيجية أخرى في اتجاه الإشارة."
             )
@@ -280,6 +292,28 @@ object AtlasAutoStrategySelector {
         cachedResult = result
         return retainForMinute(result)
     }
+    private fun allHistoricalFingerprints(
+        context: Context,
+        pair: String,
+        closedCandles: List<VisualCandle>,
+        regime: AutoAdaptiveTenRegime
+    ): Map<String, List<String?>> {
+        val key = pair.trim().uppercase(Locale.ROOT) + "|" + regime.name + "|" +
+            closedCandles.size + "|" + closedCandles.hashCode()
+        if (key == fingerprintCacheKey) return fingerprintCache
+        val ids = AtlasAutoStrategyPool.allIds().take(MAX_DIVERSITY_CANDIDATES)
+        val built = linkedMapOf<String, List<String?>>()
+        ids.forEach { id ->
+            val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
+                context, id, pair, regime.name, 56
+            )
+            built[id] = historicalSignalFingerprint(id, closedCandles, minimum)
+        }
+        fingerprintCacheKey = key
+        fingerprintCache = built
+        return built
+    }
+
     private fun closedSetupEligibleIds(
         context: Context,
         pair: String,

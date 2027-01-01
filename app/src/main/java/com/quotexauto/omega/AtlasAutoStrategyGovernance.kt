@@ -39,7 +39,8 @@ internal data class StrategyOwnerState(
     val committedRegime: String,
     val pendingRegime: String?,
     val pendingIntervals: Int,
-    val mayChooseNewOwner: Boolean
+    val mayChooseNewOwner: Boolean,
+    val lastObservedInterval: Long = Long.MIN_VALUE
 )
 
 internal class StrategyOwnerLatch(
@@ -133,6 +134,22 @@ internal class StrategyOwnerLatch(
     }
 
     @Synchronized
+    fun restore(pair: String, state: StrategyOwnerState) {
+        val pairKey = pair.trim().uppercase(Locale.ROOT)
+        if (pairKey.isBlank() || pairKey == "غير محدد") return
+        clearState()
+        activePair = pairKey
+        committedRegime = state.committedRegime.trim().uppercase(Locale.ROOT)
+        ownerId = state.strategyId
+        pendingRegime = state.pendingRegime
+        pendingIntervals = state.pendingIntervals.coerceAtLeast(0)
+        lastObservedInterval = state.lastObservedInterval
+    }
+
+    @Synchronized
+    fun currentState(): StrategyOwnerState = snapshot(ownerId == null)
+
+    @Synchronized
     fun currentOwner(pair: String): String? =
         if (pair.trim().uppercase(Locale.ROOT) == activePair) ownerId else null
 
@@ -144,7 +161,8 @@ internal class StrategyOwnerLatch(
         committedRegime = committedRegime,
         pendingRegime = pendingRegime,
         pendingIntervals = pendingIntervals,
-        mayChooseNewOwner = mayChoose
+        mayChooseNewOwner = mayChoose,
+        lastObservedInterval = lastObservedInterval
     )
 
     private fun clearPending() {
@@ -191,6 +209,25 @@ internal object StrategyDiversityGuard {
             else suppressed[candidate] = duplicateOf
         }
         return StrategyDiversityResult(retained, suppressed)
+    }
+
+    fun countSimilarPairs(
+        universeIds: List<String>,
+        fingerprints: Map<String, List<String?>>
+    ): Int {
+        var matches = 0
+        for (i in universeIds.indices) {
+            val leftId = universeIds[i]
+            val left = fingerprints[leftId] ?: continue
+            val leftFamily = IndependentStrategyCatalogue.byId(leftId)?.family ?: continue
+            for (j in i + 1 until universeIds.size) {
+                val rightId = universeIds[j]
+                if (IndependentStrategyCatalogue.byId(rightId)?.family != leftFamily) continue
+                val right = fingerprints[rightId] ?: continue
+                if (areBehaviorallySimilar(left, right)) matches++
+            }
+        }
+        return matches
     }
 
     internal fun areBehaviorallySimilar(

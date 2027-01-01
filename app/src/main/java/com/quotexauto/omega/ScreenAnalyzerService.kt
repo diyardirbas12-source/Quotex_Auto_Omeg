@@ -67,6 +67,11 @@ class ScreenAnalyzerService : Service() {
     private var frameNumber = 0L
     private var analyzedFrameNumber = 0L
     private var lastVisualFingerprint: Long? = null
+    private var captureRecoveryAttempts = 0
+    private var lastCaptureRecoveryAt = 0L
+    private var lastHealthSampleAt = 0L
+    @Volatile private var lastDeviceHealthText = "لم تُقَس موارد الجهاز بعد."
+    @Volatile private var recommendedFrameIntervalMs = FRAME_INTERVAL_MS
     private val captureFrameHistory = CaptureFrameHistory(capacity = 3)
     private var unchangedVisualFrames = 0
     private val captureLatencySamples = mutableListOf<Long>()
@@ -123,8 +128,22 @@ class ScreenAnalyzerService : Service() {
                 else -> null
             }
             if (message != null) {
-                VisionStateStore.setStatus(this@ScreenAnalyzerService, true, message)
-                mainHandler.post { reasonText?.text = message }
+                val mayRecover = captureRecoveryAttempts < 3 &&
+                    elapsed - lastCaptureRecoveryAt >= 8_000L &&
+                    virtualDisplay != null && imageReader != null && workerHandler != null
+                if (mayRecover) {
+                    captureRecoveryAttempts++
+                    lastCaptureRecoveryAt = elapsed
+                    val displayMetrics = resources.displayMetrics
+                    VisionStateStore.setStatus(
+                        this@ScreenAnalyzerService, true,
+                        message + "؛ محاولة استعادة الالتقاط " + captureRecoveryAttempts + "/3."
+                    )
+                    recreateVirtualDisplay(displayMetrics.widthPixels, displayMetrics.heightPixels)
+                } else {
+                    VisionStateStore.setStatus(this@ScreenAnalyzerService, true, message)
+                    mainHandler.post { reasonText?.text = message }
+                }
             } else if (wallClockChanged) {
                 val warning = "تغيّرت ساعة الهاتف أثناء الجلسة؛ استمر عدّ الدقائق بالساعة الرتيبة المثبتة عند بدء الالتقاط. توقيت خادم Quotex غير متاح للتحقق."
                 VisionStateStore.setStatus(this@ScreenAnalyzerService, true, warning)
@@ -288,6 +307,10 @@ class ScreenAnalyzerService : Service() {
             workerHandler
         ) ?: throw IllegalStateException("تعذر إنشاء شاشة الالتقاط الافتراضية")
 
+        captureRecoveryAttempts = 0
+        lastCaptureRecoveryAt = 0L
+        lastHealthSampleAt = 0L
+        recommendedFrameIntervalMs = FRAME_INTERVAL_MS
         signalTimingGate.reset()
         ChartVisionAnalyzer.resetTracking()
         activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
@@ -395,8 +418,16 @@ class ScreenAnalyzerService : Service() {
             val wallNow = System.currentTimeMillis()
             val clockOffsetMillis = minuteClock.wallClockOffsetMillis(wallNow, elapsedNow)
             lastFrameAt = deviceNow
+            captureRecoveryAttempts = 0
+            lastCaptureRecoveryAt = 0L
+            if (deviceNow - lastHealthSampleAt >= 5_000L) {
+                val health = DeviceHealthMonitor.sample(applicationContext)
+                lastDeviceHealthText = health.displayText
+                recommendedFrameIntervalMs = health.recommendedFrameIntervalMs
+                lastHealthSampleAt = deviceNow
+            }
             frameNumber += 1
-            if (deviceNow - lastAnalyzedAt < FRAME_INTERVAL_MS) return
+            if (deviceNow - lastAnalyzedAt < recommendedFrameIntervalMs) return
             lastAnalyzedAt = deviceNow
             analyzedFrameNumber += 1
 
@@ -570,9 +601,44 @@ class ScreenAnalyzerService : Service() {
                         chartMinuteAligned &&
                         historyReady &&
                         visualReady
-                // The selected strategy enforces its own technical setup and score threshold.
-                // This boundary only checks frame quality, clock alignment and direction validity.
-                val candidateQualified = StrategySignalAdmission.canPublish(frameReady, liveCandidate)
+                // The selected engine remains independent. These are final data/market-risk
+                // gates only; they can reject a candidate but never vote or reverse its direction.
+                val formingForGuards = visionResult.allCandles.lastOrNull()
+                val hasDirectionalCandidate = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
+                val patternReport = if (historyReady && formingForGuards != null) {
+                    SmartCandlePatternRecognizer.recognize(visionResult.closedCandles, formingForGuards)
+                } else null
+                val noiseAssessment = if (hasDirectionalCandidate && historyReady) {
+                    MarketNoiseFilter.evaluate(
+                        visionResult.closedCandles, formingForGuards, liveCandidate.marketRegime
+                    )
+                } else null
+                val falseSignalAssessment = if (hasDirectionalCandidate && historyReady) {
+                    FalseSignalDetector.evaluate(
+                        visionResult.closedCandles, formingForGuards, liveCandidate.signal
+                    )
+                } else null
+                val payoutAssessment = if (hasDirectionalCandidate && pairConfirmedForSession) {
+                    PayoutAwareSignalGate.evaluate(
+                        applicationContext, activePair, liveCandidate.strategyName,
+                        liveCandidate.marketRegime
+                    )
+                } else null
+                val selectedOption = AtlasStrategyCatalogue.byName(liveCandidate.strategyName)
+                val expiryRecommendation = if (hasDirectionalCandidate && historyReady && selectedOption != null) {
+                    SignalExpiryOptimizer.optimize(selectedOption.id, visionResult.closedCandles)
+                } else null
+                val strategyAdmission = StrategySignalAdmission.canPublish(frameReady, liveCandidate)
+                val candidateQualified = strategyAdmission &&
+                    noiseAssessment?.blocked != true &&
+                    falseSignalAssessment?.blocked != true &&
+                    payoutAssessment?.allowed != false
+                val preflightDiagnostic = listOfNotNull(
+                    noiseAssessment?.reason,
+                    falseSignalAssessment?.reason,
+                    payoutAssessment?.reason,
+                    expiryRecommendation?.reason
+                ).joinToString(" ")
 
                 // Forecast is independent from entry admission. It is refreshed from each
                 // valid frame, then one direction is frozen for the target M1 candle.
@@ -610,8 +676,12 @@ class ScreenAnalyzerService : Service() {
                             frameQuality.reason
                         !hasDirection ->
                             "لم ينتج المحرك المستقل المختار اتجاه UP/DOWN بعد."
+                        noiseAssessment?.blocked == true -> noiseAssessment.reason
+                        falseSignalAssessment?.blocked == true -> falseSignalAssessment.reason
+                        payoutAssessment?.allowed == false -> payoutAssessment.reason
                         else ->
-                            "اجتاز المحرك المختار شروطه الفنية؛ جودة بيانات الشاشة ومحاذاة الدقيقة مقبولتان."
+                            "اجتاز المحرك المختار شروطه الفنية وفحوص الصورة والسوق والعائد. " +
+                                preflightDiagnostic.take(360)
                     }
 
                     if (signalTimingGate.isFinalizationTime(now)) {
@@ -619,12 +689,17 @@ class ScreenAnalyzerService : Service() {
                         if (finalCandidate != null) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
-                                    " ثُبتت الإشارة في نافذة 5.0–3.5 ثانية قبل بداية الدقيقة بعد اجتياز شروط الاستراتيجية المختارة وفحص جودة بيانات الشاشة ومحاذاة الدقيقة."
+                                    " ثُبتت الإشارة في نافذة 5.0–3.5 ثانية قبل بداية الدقيقة بعد اجتياز شروط الاستراتيجية وفحوص البيانات والمخاطر. " +
+                                    preflightDiagnostic.take(420)
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
                                 publishSignalNow = true
                                 missedOpportunityMinutes = 0
+                                SignalReplayJournal.recordPending(
+                                    applicationContext, activePair, nextIntervalId, locked,
+                                    visionResult.closedCandles, formingForGuards
+                                )
                             }
                         } else {
                             lastQualificationReason += "؛ لم تُنشر إشارة لأن شروط التأكيد لم تكتمل في نافذة الإغلاق."
@@ -704,7 +779,22 @@ class ScreenAnalyzerService : Service() {
                 val forecastPerformance = EveryCandleForecastJournal.stats(
                     applicationContext, activePair
                 ).displayText()
+                val replaySummary = SignalReplayJournal.summary(applicationContext, activePair)
+                val replayRecent = SignalReplayJournal.recentReplayText(applicationContext, activePair, 3)
+                val guardDisplay = buildString {
+                    patternReport?.let { append("أنماط الشموع: ").append(it.summary()).append("؛ ") }
+                    expiryRecommendation?.let {
+                        append("انتهاء مقترح: ").append(it.minutes).append(" دقيقة؛ ")
+                            .append(it.reason).append("؛ ")
+                    }
+                    payoutAssessment?.let { append(it.reason).append("؛ ") }
+                    noiseAssessment?.takeIf { it.blocked }?.let { append(it.reason).append("؛ ") }
+                    falseSignalAssessment?.takeIf { it.blocked }?.let { append(it.reason).append("؛ ") }
+                    append("سجل إعادة العرض: ").append(replaySummary.display()).append("؛ ")
+                    append("آخر السجلات: ").append(replayRecent)
+                }
                 val decisionWithForecast = displayDecision.copy(
+                    reason = displayDecision.reason + if (guardDisplay.isBlank()) "" else "\\n" + guardDisplay.take(560),
                     forecastDirection = selectedForecast?.direction ?: "",
                     forecastStrength = selectedForecast?.strength ?: 0,
                     forecastGrade = selectedForecast?.grade ?: "بيانات غير كافية",
@@ -738,6 +828,10 @@ class ScreenAnalyzerService : Service() {
                 // Journal a new paper signal only once at the lock event, never on
                 // every changing internal frame.
                 if (journalInputValid) {
+                    SignalReplayJournal.resolveMatured(
+                        applicationContext, activePair, intervalId,
+                        rawAnalysis.closedCandles.lastOrNull()
+                    )
                     PaperSignalJournal.onAnalysis(
                         applicationContext,
                         stableDecision,
@@ -1381,6 +1475,8 @@ class ScreenAnalyzerService : Service() {
                 "\nتفاصيل التوقع: " + decision.forecastReason.take(220) +
                 "\nجودة إعداد الدخول: " + decision.strengthScore + "/100 (ليست نسبة نجاح)" +
                 "\nالأصل: " + pair + " • " + entryLabel +
+                "\nصحة الجهاز: " + lastDeviceHealthText +
+                "\nمراجعة الحماية والإعادة: " + decision.reason.take(260) +
                 "\nحالة الاستراتيجية المختارة:\n" + decision.strategyConsensus.take(280)
 
         reasonText?.text = when {
