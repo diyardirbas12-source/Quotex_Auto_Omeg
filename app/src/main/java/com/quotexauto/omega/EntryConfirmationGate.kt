@@ -107,7 +107,7 @@ internal class EntryConfirmationGate(
             terminalStatus = EntryConfirmationStatus.CANCELLED
             return assessment(
                 EntryConfirmationStatus.CANCELLED, elapsed,
-                "لم يتأكد اتجاه الشمعة خلال أول \${confirmationDeadlineMillis / 1_000L} ثوانٍ؛ أُلغيت الإشارة وأُعيدت الحالة إلى WAIT."
+                "لم يتأكد اتجاه الشمعة خلال أول ${confirmationDeadlineMillis / 1_000L} ثوانٍ؛ أُلغيت الإشارة وأُعيدت الحالة إلى WAIT."
             )
         }
 
@@ -145,7 +145,7 @@ internal class EntryConfirmationGate(
             opposingObservations = 0
             return assessment(
                 EntryConfirmationStatus.WAITING, elapsed,
-                "بدأت شمعة الهدف؛ ننتظر \${minimumDelayMillis / 1_000.0} ثانية قبل تقييم اتجاهها."
+                "بدأت شمعة الهدف؛ ننتظر ${minimumDelayMillis / 1_000.0} ثانية قبل تقييم اتجاهها."
             )
         }
 
@@ -207,7 +207,7 @@ internal class EntryConfirmationGate(
             terminalStatus = EntryConfirmationStatus.CONFIRMED
             return assessment(
                 EntryConfirmationStatus.CONFIRMED, elapsed,
-                "تأكد اتجاه \${if (direction == "UP") "CALL" else "PUT"} بعد بداية شمعة الهدف عبر $requiredObservations إطارات مستقلة."
+                "تأكد اتجاه ${if (direction == "UP") "CALL" else "PUT"} بعد بداية شمعة الهدف عبر $requiredObservations إطارات مستقلة."
             )
         }
 
