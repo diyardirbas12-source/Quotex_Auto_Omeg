@@ -85,6 +85,18 @@ object MarketScreenMetadataDetector {
             upper.contains("NO ENTRY")
     }
 
+    /**
+     * Preserve trust across a transient OCR miss, but revoke a previously confirmed
+     * field when the current frame explicitly contains conflicting candidates.
+     */
+    internal fun confirmationAfterParse(
+        metadata: DetectedMarketMetadata,
+        pairWasConfirmed: Boolean,
+        timeframeWasConfirmed: Boolean
+    ): Pair<Boolean, Boolean> =
+        (pairWasConfirmed && !metadata.ambiguousPair) to
+            (timeframeWasConfirmed && !metadata.ambiguousTimeframe)
+
     fun parse(ocrText: String): DetectedMarketMetadata {
         val brokerText = stripOwnOverlayMetadata(ocrText)
         val normalized = brokerText.uppercase(Locale.ROOT)
