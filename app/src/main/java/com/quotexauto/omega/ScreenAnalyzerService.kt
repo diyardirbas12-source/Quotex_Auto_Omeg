@@ -1547,21 +1547,23 @@ class ScreenAnalyzerService : Service() {
     ) {
         val decision = analysis.decision
         val hasSignal = decision.signal == "UP" || decision.signal == "DOWN"
+        // A confirmed entry always takes display priority. Forecasts are a separate
+        // informational channel and must never visually override or contradict ENTRY.
         val direction = when {
-            decision.forecastDirection == "UP" -> "PRED CALL ↑"
-            decision.forecastDirection == "DOWN" -> "PRED PUT ↓"
             decision.closedCandles < AtlasStrategyRouter.REQUIRED_CANDLES ||
                 analysis.diagnostics.visualFreezeFrames >= 7 -> "NO DATA"
             decision.signal == "UP" -> "ENTRY CALL ↑"
             decision.signal == "DOWN" -> "ENTRY PUT ↓"
+            decision.forecastDirection == "UP" -> "PRED CALL ↑ · NOT ENTRY"
+            decision.forecastDirection == "DOWN" -> "PRED PUT ↓ · NOT ENTRY"
             else -> "WAIT"
         }
         signalText?.text = direction
         signalText?.setTextColor(when {
-            decision.forecastDirection == "UP" -> android.graphics.Color.rgb(65, 220, 145)
-            decision.forecastDirection == "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
             decision.signal == "UP" -> android.graphics.Color.rgb(65, 220, 145)
             decision.signal == "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
+            decision.forecastDirection == "UP" -> android.graphics.Color.rgb(65, 220, 145)
+            decision.forecastDirection == "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
             else -> android.graphics.Color.rgb(255, 200, 105)
         })
 
