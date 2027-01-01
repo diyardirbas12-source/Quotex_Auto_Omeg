@@ -1,0 +1,95 @@
+package com.quotexauto.omega
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProfessionalStrategyQualityGateTest {
+    @Test
+    fun eachStrategyFamilyOwnsASeparateNativeScoreFloor() {
+        assertEquals(53, ProfessionalStrategyQualityGate.baseEngineScore("T01"))
+        assertEquals(50, ProfessionalStrategyQualityGate.baseEngineScore("R01"))
+        assertEquals(51, ProfessionalStrategyQualityGate.baseEngineScore("B07"))
+        assertEquals(50, ProfessionalStrategyQualityGate.baseEngineScore("V06"))
+        assertEquals(52, ProfessionalStrategyQualityGate.baseEngineScore("M01"))
+        assertTrue(
+            ProfessionalStrategyQualityGate.baseEngineScore("T01") !=
+                ProfessionalStrategyQualityGate.baseEngineScore("R01")
+        )
+    }
+
+    @Test
+    fun familyMappingKeepsSpecialistStrategiesIndependent() {
+        assertEquals(IndependentStrategyFamily.TREND, ProfessionalStrategyQualityGate.familyFor("ALLIGATOR"))
+        assertEquals(IndependentStrategyFamily.TREND, ProfessionalStrategyQualityGate.familyFor("SUPERTREND"))
+        assertEquals(IndependentStrategyFamily.RANGE, ProfessionalStrategyQualityGate.familyFor("BOLLINGER"))
+        assertEquals(IndependentStrategyFamily.MOMENTUM, ProfessionalStrategyQualityGate.familyFor("MACD_HISTOGRAM"))
+        assertEquals(IndependentStrategyFamily.REVERSAL, ProfessionalStrategyQualityGate.familyFor("V06"))
+    }
+
+    @Test
+    fun healthyTrendContinuationPassesItsOwnProfileWithoutNeedingEveryConfluence() {
+        val bars = trendBars(80)
+        val last = bars.last()
+        val trigger = candle(81, last.close, last.close + 0.025, last.close + 0.07, last.close - 0.07)
+        val assessment = ProfessionalStrategyQualityGate.evaluate(
+            "T01", bars, trigger, decision("UP", "Donchian Trend Continuation")
+        )
+        assertTrue(assessment.reason, assessment.accepted)
+        assertEquals(IndependentStrategyFamily.TREND, assessment.family)
+    }
+
+    @Test
+    fun strongOpposingTriggerIsBlockedForTheSelectedStrategyOnly() {
+        val bars = trendBars(80)
+        val last = bars.last()
+        val trigger = candle(81, last.close + 0.06, last.close - 0.06, last.close + 0.065, last.close - 0.065)
+        val assessment = ProfessionalStrategyQualityGate.evaluate(
+            "T01", bars, trigger, decision("UP", "Donchian Trend Continuation")
+        )
+        assertFalse(assessment.accepted)
+        assertTrue(assessment.blockers.any { it.contains("معاكس") })
+    }
+
+    @Test
+    fun malformedOrUnknownCandidateCannotPassProfessionalValidation() {
+        val bars = trendBars(80)
+        val last = bars.last()
+        val trigger = candle(81, last.close, last.close + 0.01, last.close + 0.02, last.close - 0.02)
+        val unknown = ProfessionalStrategyQualityGate.evaluate(
+            "UNKNOWN", bars, trigger, decision("UP", "Unknown")
+        )
+        val malformed = ProfessionalStrategyQualityGate.evaluate(
+            "T01", bars.take(20), trigger, decision("UP", "Trend")
+        )
+        assertFalse(unknown.accepted)
+        assertFalse(malformed.accepted)
+    }
+
+    private fun decision(direction: String, name: String) = IndicatorDecision(
+        signal = direction,
+        rsi = null,
+        emaTrend = "غير مستخدم",
+        macdTrend = "غير مستخدم",
+        reason = "اختبار",
+        closedCandles = 80,
+        strengthScore = 78,
+        strategyName = name,
+        marketRegime = "اتجاهي"
+    )
+
+    private fun trendBars(count: Int): List<VisualCandle> = (0 until count).map { index ->
+        val close = 100.0 + index * 0.004
+        val open = close - 0.002
+        candle(index, open, close, close + 0.050, open - 0.050)
+    }
+
+    private fun candle(
+        x: Int,
+        open: Double,
+        close: Double,
+        high: Double,
+        low: Double
+    ) = VisualCandle(x, open, high, low, close, close >= open)
+}
