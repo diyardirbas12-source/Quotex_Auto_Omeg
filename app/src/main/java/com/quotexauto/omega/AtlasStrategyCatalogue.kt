@@ -194,13 +194,15 @@ object AtlasStrategyRouter {
             "MACD_HISTOGRAM" -> MacdHistogramIndependentStrategy.evaluate(
                 closed, trigger, base,
                 minimumScore = IndependentStrategyAdaptiveLearner.minimumScore(
-                    context, "MACD_HISTOGRAM", activePair, calibrationRegime, 70
+                    context, "MACD_HISTOGRAM", activePair, calibrationRegime,
+                    ProfessionalStrategyQualityGate.baseEngineScore("MACD_HISTOGRAM")
                 )
             )
             "SUPERTREND" -> SupertrendIndependentStrategy.evaluate(
                 closed, trigger, base,
                 minimumScore = IndependentStrategyAdaptiveLearner.minimumScore(
-                    context, "SUPERTREND", activePair, calibrationRegime, 70
+                    context, "SUPERTREND", activePair, calibrationRegime,
+                    ProfessionalStrategyQualityGate.baseEngineScore("SUPERTREND")
                 )
             )
             "BOLLINGER" -> {
@@ -231,7 +233,8 @@ object AtlasStrategyRouter {
                 engine.evaluate(
                     closed, trigger, base,
                     minimumScore = IndependentStrategyAdaptiveLearner.minimumScore(
-                        context, engine.id, activePair, calibrationRegime, 56
+                        context, engine.id, activePair, calibrationRegime,
+                        ProfessionalStrategyQualityGate.baseEngineScore(engine.id)
                     )
                 )
             }

@@ -787,8 +787,8 @@ class ScreenAnalyzerService : Service() {
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
-                                // PREPARE only. The same strategy, direction and 70-point
-                                // floor must still hold after target open before ENTRY appears.
+                                // PREPARE only. The same strategy and its own professional
+                                // profile must still pass after target open before ENTRY appears.
                                 lastQualificationReason =
                                     "توقع مبدئي " +
                                         (if (locked.signal == "UP") "CALL" else "PUT") +
@@ -904,7 +904,7 @@ class ScreenAnalyzerService : Service() {
                     }
                     payoutAssessment?.let { append(it.reason).append("؛ ") }
                     professionalAssessment?.let { append(it.reason).append("؛ ") }
-                                                            append("سجل إعادة العرض: ").append(replaySummary.display()).append("؛ ")
+                    append("سجل إعادة العرض: ").append(replaySummary.display()).append("؛ ")
                     append("آخر السجلات: ").append(replayRecent)
                 }
                 val decisionWithForecast = displayDecision.copy(

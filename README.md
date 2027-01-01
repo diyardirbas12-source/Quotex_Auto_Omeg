@@ -40,13 +40,15 @@ The global history gate is 40 completed M1 candles. An individual engine may req
 - The current operating publication window is 5.0–4.5 seconds before the next minute boundary.
 - The display uses CALL, PUT, WAIT and NO DATA. It does not claim zero-latency execution; Android capture and chart rendering are asynchronous.
 
-## Professional setup-quality gate
+## Professional strategy-specific admission
 
-The final admission path now evaluates the selected engine with a separate, non-voting professional-style filter. It scores EMA structure, confirmed swing structure (BOS/CHoCH), liquidity sweeps, visible demand/supply or FVG context, candle body/close quality, room to the next opposing liquidity level, volatility relative to its baseline, and distance from EMA21.
+The live entry path uses a separate professional profile for the selected engine's family: trend, range, breakout, reversal, or momentum. Each profile has different evidence weights and admission logic; a trend continuation is not forced to prove the same things as a liquidity-sweep reversal. The profiles inspect candle-derived BOS/CHoCH, swing structure, liquidity sweeps, demand/supply zones, fair-value gaps, premium/discount location, ATR-normalized volatility and extension, opposing-liquidity room, candle rejection, and continuation/impulse quality.
 
-The filter rejects clear risk conditions such as a directly opposing failed breakout, insufficient room to an opposing swing/liquidity level, abnormal volatility, an oversized trigger candle, a strong opposing live candle, or a late entry extended too far from the mean. Otherwise, a setup must reach 56/100 technical quality points. This score is not a win probability. The filter neither merges strategies nor reverses the selected engine's direction, and is rechecked at the target candle boundary.
+The previous shared technical-score admission, generic market-noise veto, generic false-signal veto, and previous common professional filter are no longer part of live entry admission. A strategy must pass its own native setup rules and its own family profile. Its calibrated minimum score is kept per strategy, pair and market regime. The profile is re-evaluated for the same selected engine at the target minute; no other strategy votes, averages, or reverses its direction.
 
-Important data limit: the app has visual OHLC estimates only. It cannot truthfully calculate real order-flow, bid/ask delta, exchange volume profile, economic-news risk, or broker-native multi-timeframe candles from the current screen feed. Those are not fabricated or treated as confirmed evidence.
+Shared checks remain only for data integrity and execution timing: valid screen-derived OHLC, enough closed candles, fresh chart frames, clock/pair/timeframe confirmation, chart-minute alignment, and the post-open candle confirmation. The pair/regime statistical pause also remains as an independent capital-protection rule based on that strategy's matured paper outcomes.
+
+Important data limit: the app has visual OHLC estimates only. It cannot truthfully calculate real order-flow, bid/ask delta, exchange volume profile, depth-of-market, economic-news risk, or authoritative broker-native multi-timeframe candles from the current screen feed. Those are not fabricated or treated as confirmed evidence. A profile score is confluence quality, not win probability.
 
 ## Performance evidence and safeguards
 
@@ -81,7 +83,7 @@ Ordinary M1 OHLC files do not contain the live screenshot snapshot taken shortly
 
 ## AUTO ADAPTIVE signal policy
 
-AUTO ADAPTIVE continues to select and evaluate one independent strategy at a time. Its entry threshold is calibrated using only resolved paper outcomes for the same strategy, asset pair, and market regime. It waits for at least 20 decisive outcomes before adapting, uses a conservative Bayesian prior and Wilson confidence bounds, lowers the threshold by at most 5 points after sustained strong evidence, and raises it by up to 10 points when performance is weak. Four or more consecutive losses add a temporary threshold penalty. Missing, stale, tied, or unresolved outcomes are not treated as wins or losses. These controls affect signal admission only; they do not guarantee a win rate or profitability.
+AUTO ADAPTIVE continues to select and evaluate one independent strategy at a time. Its entry threshold is calibrated using only resolved paper outcomes for the same strategy, asset pair, and market regime. It starts from a family-specific base floor and then adapts separately for each strategy/pair/regime after at least 20 decisive outcomes, using a conservative Bayesian prior and Wilson confidence bounds. Four or more consecutive losses add a temporary threshold penalty. Missing, stale, tied, or unresolved outcomes are not treated as wins or losses. These controls affect signal admission only; they do not guarantee a win rate or profitability.
 
 
 ## Per-candle directional forecast
@@ -91,12 +93,12 @@ When at least 40 valid closed M1 candles, a valid forming candle, a synchronized
 The overlay labels this separately as `PRED CALL` or `PRED PUT`; `ENTRY WAIT` still means no strategy-qualified trade. A forecast is frozen for its target minute during the finalization window and is later scored against that pair's observed closed-candle direction. The app keeps the latest 100 resolved forecasts per pair. Its 0–100 forecast-strength value is a technical score, not a probability of success. Invalid, stale, misaligned, or insufficient screen data suppresses forecasting rather than fabricating a direction.
 
 
-## AUTO ADAPTIVE 100: isolated strategy ownership and diversity
+## AUTO ADAPTIVE 100: independent selection and minute lock
 
-AUTO routes to all 100 standalone engines by their independent family: trend, range, breakout, reversal, or momentum. Only engines belonging to the classified market family are evaluated. Each engine keeps its own rule and pair/regime performance record; no directional votes or averaged signals are used.
+AUTO routes the current market state to a suitable strategy family. Transitional conditions are routed to the nearest trend or range family, and quiet volatility is routed to range or compression-breakout candidates instead of automatically suppressing all signals. Only genuinely abnormal volatility and invalid/insufficient chart data remain hard no-trade states.
 
-When a setup is selected, one strategy remains responsible for that asset pair while the market regime remains stable. A new owner is permitted only after a different tradeable regime is confirmed across two consecutive M1 intervals, or when the user explicitly disables the current engine. During a pending regime change, entry signals are suppressed rather than silently switching between similar engines.
+Each candidate is evaluated independently with its own native rules, calibrated score floor, and professional family profile. AUTO ranks only candidates that individually qualify, then selects one strategy. The selected engine and direction are locked for the target M1 minute; the engine is not replaced mid-minute. The former persistent pair-wide owner is not used to suppress a valid setup from another engine on a later minute.
 
-Before selection, the AUTO shortlist is deduplicated using historical directional signal fingerprints. A pair is treated as behaviorally redundant only when the rules repeatedly emit the same direction on overlapping historical candles with sufficient sample coverage. This is a behavioral filter, not proof that the underlying rule definitions are mathematically identical.
+Historical signal fingerprints may suppress behavioral near-duplicates in the AUTO shortlist; this does not combine candidate directions or create a consensus. It only avoids selecting multiple nearly identical rule responses as if they were separate evidence.
 
 The existing pair-and-regime performance ranking is retained. The 60% figure is a validation target only: it is described as supported only when the sample count and conservative Wilson lower confidence bound meet the configured criterion. No target win rate is guaranteed.
