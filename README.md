@@ -40,6 +40,14 @@ The global history gate is 40 completed M1 candles. An individual engine may req
 - The current operating publication window is 5.0–4.5 seconds before the next minute boundary.
 - The display uses CALL, PUT, WAIT and NO DATA. It does not claim zero-latency execution; Android capture and chart rendering are asynchronous.
 
+## Professional setup-quality gate
+
+The final admission path now evaluates the selected engine with a separate, non-voting professional-style filter. It scores EMA structure, confirmed swing structure (BOS/CHoCH), liquidity sweeps, visible demand/supply or FVG context, candle body/close quality, room to the next opposing liquidity level, volatility relative to its baseline, and distance from EMA21.
+
+The filter rejects clear risk conditions such as a directly opposing failed breakout, insufficient room to an opposing swing/liquidity level, abnormal volatility, an oversized trigger candle, a strong opposing live candle, or a late entry extended too far from the mean. Otherwise, a setup must reach 56/100 technical quality points. This score is not a win probability. The filter neither merges strategies nor reverses the selected engine's direction, and is rechecked at the target candle boundary.
+
+Important data limit: the app has visual OHLC estimates only. It cannot truthfully calculate real order-flow, bid/ask delta, exchange volume profile, economic-news risk, or broker-native multi-timeframe candles from the current screen feed. Those are not fabricated or treated as confirmed evidence.
+
 ## Performance evidence and safeguards
 
 - Paper outcomes are resolved against the exact target candle observed on screen; they are not broker-execution records.

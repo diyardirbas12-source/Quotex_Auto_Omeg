@@ -652,13 +652,22 @@ class ScreenAnalyzerService : Service() {
                         liveCandidate.marketRegime
                     )
                 } else null
+                // The professional filter is a final risk/location check for the one
+                // selected engine. It does not combine votes or change its direction.
+                val professionalAssessment = if (hasDirectionalCandidate && historyReady) {
+                    ProfessionalTradeFilter.evaluate(
+                        history = visionResult.closedCandles,
+                        trigger = formingForGuards,
+                        candidate = liveCandidate
+                    )
+                } else null
                 val candidateQualified = StrategySignalAdmission.canConfirmEntry(
                     frameReady = frameReady,
                     decision = liveCandidate,
                     noiseBlocked = noiseAssessment?.blocked == true,
                     falseSignalBlocked = falseSignalAssessment?.blocked == true,
                     payoutAllowed = payoutAssessment?.allowed != false
-                )
+                ) && professionalAssessment?.accepted != false
                 var entryConfirmedNow = false
                 val pendingDecision = pendingEntryDecision
                 if (pendingDecision != null && pendingEntryTargetIntervalId == intervalId) {
@@ -677,7 +686,8 @@ class ScreenAnalyzerService : Service() {
                         entryAssessment.reason
                     } else {
                         "لم تعد شروط الاستراتيجية وجودة البيانات ومخاطر السوق والعائد كلها مستوفاة عند افتتاح شمعة الهدف؛ لا يُسمح بالدخول. " +
-                            entryAssessment.reason
+                            entryAssessment.reason +
+                            (professionalAssessment?.takeIf { !it.accepted }?.let { " | فحص المحترفين: " + it.reason } ?: "")
                     }
                     when (entryAssessment.status) {
                         EntryConfirmationStatus.CONFIRMED -> {
@@ -720,6 +730,7 @@ class ScreenAnalyzerService : Service() {
                     noiseAssessment?.reason,
                     falseSignalAssessment?.reason,
                     payoutAssessment?.reason,
+                    professionalAssessment?.reason,
                     expiryRecommendation?.reason
                 ).joinToString(" ")
 
@@ -777,6 +788,7 @@ class ScreenAnalyzerService : Service() {
                         noiseAssessment?.blocked == true -> noiseAssessment.reason
                         falseSignalAssessment?.blocked == true -> falseSignalAssessment.reason
                         payoutAssessment?.allowed == false -> payoutAssessment.reason
+                        professionalAssessment?.accepted == false -> professionalAssessment.reason
                         !stablePreCloseCandidate ->
                             "بانتظار تأكيد الاتجاه نفسه عبر إطارين مستقلين وحديثين للشمعة المستهدفة؛ لا تُنشر إشارة من إطار منفرد."
                         else ->
