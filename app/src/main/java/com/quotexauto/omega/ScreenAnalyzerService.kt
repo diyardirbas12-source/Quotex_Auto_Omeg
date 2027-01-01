@@ -633,15 +633,24 @@ class ScreenAnalyzerService : Service() {
                 var entryConfirmedNow = false
                 val pendingDecision = pendingEntryDecision
                 if (pendingDecision != null && pendingEntryTargetIntervalId == intervalId) {
+                    val sameEngineStillQualified = frameReady &&
+                        liveCandidate.signal == pendingDecision.signal &&
+                        liveCandidate.strategyName == pendingDecision.strategyName &&
+                        liveCandidate.strengthScore >= StrategySignalAdmission.MINIMUM_ENTRY_SCORE
                     val entryAssessment = entryConfirmationGate.observe(
                         scopeKey = activePair + "|" + activeTimeframe + "|" + selectedEngine + "|" + pendingDecision.strategyName,
                         targetIntervalId = intervalId,
                         direction = pendingDecision.signal,
                         frameSequence = analyzedFrameNumber,
                         observedAtMillis = now,
-                        formingCandle = formingForGuards.takeIf { frameReady }
+                        formingCandle = formingForGuards.takeIf { sameEngineStillQualified }
                     )
-                    lastQualificationReason = entryAssessment.reason
+                    lastQualificationReason = if (sameEngineStillQualified) {
+                        entryAssessment.reason
+                    } else {
+                        "لم يعد المحرك نفسه مؤهلاً بالاتجاه والدرجة نفسيهما عند افتتاح شمعة الهدف؛ لا يسمح بالدخول قبل عودة التطابق. " +
+                            entryAssessment.reason
+                    }
                     when (entryAssessment.status) {
                         EntryConfirmationStatus.CONFIRMED -> {
                             latchedDecision = pendingDecision.copy(
@@ -779,8 +788,12 @@ class ScreenAnalyzerService : Service() {
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
-                                // PREPARE only. ENTRY is published after the target candle
-                                // passes EntryConfirmationGate following its opening.
+                                // PREPARE only. The same strategy, direction and 70-point
+                                // floor must still hold after target open before ENTRY appears.
+                                lastQualificationReason =
+                                    "توقع مبدئي " +
+                                        (if (locked.signal == "UP") "CALL" else "PUT") +
+                                        "؛ يمنع الدخول حتى يعيد المحرك نفسه تأكيد الاتجاه بعد افتتاح شمعة الهدف."
                                 missedOpportunityMinutes = 0
                                 SignalReplayJournal.recordPending(
                                     applicationContext, activePair, nextIntervalId, locked,
@@ -843,7 +856,7 @@ class ScreenAnalyzerService : Service() {
                         signal = "SCAN",
                         directionBias = rawAnalysis.decision.directionBias + " — مرشح غير مقفل",
                         reason = rawAnalysis.decision.reason +
-                            " | بانتظار اكتمال شروط النشر الزمنية وجودة بيانات الشاشة. لا تدخل قبل ظهور إشارة UP/DOWN المقفلة."
+                            " | مرشح مبدئي فقط؛ لا تدخل قبل ظهور ENTRY CALL أو ENTRY PUT بعد تأكيد شمعة الهدف."
                     )
                     else -> rawAnalysis.decision
                 }
@@ -910,8 +923,8 @@ class ScreenAnalyzerService : Service() {
                         rawAnalysis.closedCandles, syncedQuotexNow
                     ) != null
 
-                // Journal a new paper signal only once at the lock event, never on
-                // every changing internal frame.
+                // Record a new paper signal only once after live entry confirmation,
+                // never when the earlier pre-close preparation candidate is locked.
                 if (journalInputValid) {
                     SignalReplayJournal.bindTargetTrack(
                         applicationContext, activePair, intervalId,
@@ -978,8 +991,9 @@ class ScreenAnalyzerService : Service() {
                     signalTimingGate.isDeadlineMissed(now) &&
                         !minuteLatch.isLockedFor(intervalId + 1L) ->
                         "لم يكتمل إعداد الاستراتيجية المختارة؛ يستمر الفحص للدقيقة التالية."
-                    stableDecision.signal == "UP" || stableDecision.signal == "DOWN" ->
-                        "إشارة الدقيقة " + entryClockText + " UTC؛ مدة الصفقة دقيقة واحدة."
+                    hasLockedSignal ->
+                        "دخول مؤكد " + (if (stableDecision.signal == "UP") "CALL" else "PUT") +
+                            "؛ وقت التأكيد " + entryClockText + " UTC."
                     else ->
                         "تحليل الاستراتيجية المختارة فقط؛ لا تدخل قبل ظهور إشارة مقفلة."
                 }
