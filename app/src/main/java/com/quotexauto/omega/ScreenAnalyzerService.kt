@@ -738,13 +738,6 @@ class ScreenAnalyzerService : Service() {
                     if (inSignalWindow) preCloseStabilityGate.reject(nextIntervalId)
                     false
                 }
-                val preflightDiagnostic = listOfNotNull(
-                    noiseAssessment?.reason,
-                    falseSignalAssessment?.reason,
-                    payoutAssessment?.reason,
-                    expiryRecommendation?.reason
-                ).joinToString(" ")
-
                 // Forecast is independent from entry admission. It is refreshed from each
                 // valid frame, then one direction is frozen for the target M1 candle.
                 val forecastCandidate = if (
