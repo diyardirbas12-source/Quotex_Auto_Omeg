@@ -108,6 +108,10 @@ class ScreenAnalyzerService : Service() {
     private var activeStrategyId: String? = null
     private val minuteLatch = MinuteSignalLatch()
     private val preCloseStabilityGate = PreCloseSignalStabilityGate()
+    private val entryConfirmationGate = EntryConfirmationGate()
+    private var pendingEntryDecision: IndicatorDecision? = null
+    private var pendingEntryTargetIntervalId: Long = Long.MIN_VALUE
+    private var confirmedEntryIntervalId: Long = Long.MIN_VALUE
     private val forecastLatch = MinuteForecastLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
     private var missedOpportunityMinutes = 0
@@ -317,6 +321,7 @@ class ScreenAnalyzerService : Service() {
         activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
         minuteLatch.reset()
         preCloseStabilityGate.reset()
+        clearEntryConfirmation()
         forecastLatch.reset()
         AtlasAutoStrategySelector.reset()
         captureLatencySamples.clear()
@@ -376,6 +381,7 @@ class ScreenAnalyzerService : Service() {
             ChartVisionAnalyzer.resetTracking()
             chartMinuteAlignmentGuard.reset()
             minuteLatch.reset()
+            clearEntryConfirmation()
             forecastLatch.reset()
             latchedDecision = AtlasStrategyRouter.waitDecision(
                 "تغيّرت أبعاد شاشة الالتقاط؛ أعيد بناء تتبع الشموع والتحقق من هوية الشمعة الجارية.",
@@ -490,6 +496,7 @@ class ScreenAnalyzerService : Service() {
                     // visible Quotex clock sync and reappear as a late entry.
                     minuteLatch.reset()
                     preCloseStabilityGate.reset()
+                    clearEntryConfirmation()
                     forecastLatch.reset()
                     AtlasAutoStrategySelector.reset()
                     latchedDecision = AtlasStrategyRouter.waitDecision(
@@ -504,6 +511,7 @@ class ScreenAnalyzerService : Service() {
                 if (activeStrategyId != selectedEngine) {
                     minuteLatch.reset()
                     preCloseStabilityGate.reset()
+                    clearEntryConfirmation()
                     AtlasAutoStrategySelector.reset()
                     latchedDecision = AtlasStrategyRouter.waitDecision(
                         "تم تفعيل محرك ${AtlasStrategyCatalogue.title(selectedEngine)} وحده؛ أُلغيت أي إشارة سابقة للمحرك السابق.",
@@ -574,9 +582,21 @@ class ScreenAnalyzerService : Service() {
                     val preparedForThisMinute = minuteLatch.decisionFor(intervalId)
                     if (preparedForThisMinute != null) {
                         missedOpportunityMinutes = 0
-                        lastQualificationReason = "تم العثور على فرصة الاستراتيجية المختارة اجتازت شروط الدخول قبل افتتاح هذه الدقيقة."
-                        latchedDecision = preparedForThisMinute
+                        pendingEntryDecision = preparedForThisMinute
+                        pendingEntryTargetIntervalId = intervalId
+                        confirmedEntryIntervalId = Long.MIN_VALUE
+                        entryConfirmationGate.reset()
+                        lastQualificationReason =
+                            "التوقع المبدئي اجتاز فحوص ما قبل الافتتاح؛ بانتظار إعادة تأكيد الشمعة الجديدة قبل السماح بالدخول."
+                        latchedDecision = AtlasStrategyRouter.waitDecision(
+                            "توقع مبدئي " +
+                                (if (preparedForThisMinute.signal == "UP") "CALL" else "PUT") +
+                                "؛ لا تدخل بعد. نتحقق من اتجاه شمعة الدقيقة الجديدة عبر إطارات شاشة مستقلة.",
+                            preparedForThisMinute.closedCandles,
+                            selectedEngine
+                        )
                     } else {
+                        clearEntryConfirmation()
                         missedOpportunityMinutes += 1
                         latchedDecision = AtlasStrategyRouter.waitDecision(
                             "لم يكتمل إعداد الاستراتيجية المحددة في النافذة السابقة؛ تم تجاوز هذه الدقيقة ويستمر الفحص دون فرض إشارة.",
@@ -590,7 +610,6 @@ class ScreenAnalyzerService : Service() {
                 val liveCandidate = if (inSignalWindow) {
                     rawAnalysis.preCloseDecision ?: rawAnalysis.decision
                 } else rawAnalysis.decision
-                var publishSignalNow = false
                 val hasDirection = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
                 val nextIntervalId = intervalId + 1L
                 val historyReady = activeTimeframe == "M1" &&
@@ -609,6 +628,48 @@ class ScreenAnalyzerService : Service() {
                 // The selected engine remains independent. These are final data/market-risk
                 // gates only; they can reject a candidate but never vote or reverse its direction.
                 val formingForGuards = visionResult.allCandles.lastOrNull()
+                var entryConfirmedNow = false
+                val pendingDecision = pendingEntryDecision
+                if (pendingDecision != null && pendingEntryTargetIntervalId == intervalId) {
+                    val entryAssessment = entryConfirmationGate.observe(
+                        scopeKey = activePair + "|" + activeTimeframe + "|" + selectedEngine + "|" + pendingDecision.strategyName,
+                        targetIntervalId = intervalId,
+                        direction = pendingDecision.signal,
+                        frameSequence = analyzedFrameNumber,
+                        observedAtMillis = now,
+                        formingCandle = formingForGuards.takeIf { frameReady }
+                    )
+                    lastQualificationReason = entryAssessment.reason
+                    when (entryAssessment.status) {
+                        EntryConfirmationStatus.CONFIRMED -> {
+                            latchedDecision = pendingDecision.copy(
+                                reason = pendingDecision.reason + " " + entryAssessment.reason,
+                                directionBias = pendingDecision.directionBias + " — تم تأكيد الدخول بعد افتتاح الشمعة"
+                            )
+                            confirmedEntryIntervalId = intervalId
+                            pendingEntryDecision = null
+                            pendingEntryTargetIntervalId = Long.MIN_VALUE
+                            entryConfirmedNow = true
+                        }
+                        EntryConfirmationStatus.CANCELLED -> {
+                            pendingEntryDecision = null
+                            pendingEntryTargetIntervalId = Long.MIN_VALUE
+                            confirmedEntryIntervalId = Long.MIN_VALUE
+                            latchedDecision = AtlasStrategyRouter.waitDecision(
+                                entryAssessment.reason,
+                                visionResult.closedCandles.size,
+                                selectedEngine
+                            )
+                        }
+                        EntryConfirmationStatus.WAITING -> {
+                            latchedDecision = AtlasStrategyRouter.waitDecision(
+                                entryAssessment.reason,
+                                visionResult.closedCandles.size,
+                                selectedEngine
+                            )
+                        }
+                    }
+                }
                 val hasDirectionalCandidate = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
                 val patternReport = if (historyReady && formingForGuards != null) {
                     SmartCandlePatternRecognizer.recognize(visionResult.closedCandles, formingForGuards)
@@ -716,7 +777,8 @@ class ScreenAnalyzerService : Service() {
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
                                 latchedDecision = locked
-                                publishSignalNow = true
+                                // PREPARE only. ENTRY is published after the target candle
+                                // passes EntryConfirmationGate following its opening.
                                 missedOpportunityMinutes = 0
                                 SignalReplayJournal.recordPending(
                                     applicationContext, activePair, nextIntervalId, locked,
@@ -735,8 +797,8 @@ class ScreenAnalyzerService : Service() {
                     selectedEngine
                 )
                 val hasLockedSignal =
-                    (stableDecision.signal == "UP" || stableDecision.signal == "DOWN") &&
-                        (minuteLatch.isLockedFor(intervalId) || minuteLatch.isLockedFor(nextIntervalId))
+                    confirmedEntryIntervalId == intervalId &&
+                        (stableDecision.signal == "UP" || stableDecision.signal == "DOWN")
                 val hasLiveCandidate =
                     rawAnalysis.decision.signal == "UP" || rawAnalysis.decision.signal == "DOWN"
                 val displayDecision = when {
@@ -862,15 +924,11 @@ class ScreenAnalyzerService : Service() {
                         stableDecision,
                         rawAnalysis.closedCloses,
                         now,
-                        recordNewSignal = publishSignalNow &&
+                        recordNewSignal = entryConfirmedNow &&
                             (stableDecision.signal == "UP" || stableDecision.signal == "DOWN"),
-                        targetIntervalId = if (publishSignalNow) nextIntervalId else intervalId,
-                        entryValue = rawAnalysis.allCandles.lastOrNull()?.close,
-                        expiresAt = if (publishSignalNow) {
-                            (nextIntervalId + 1L) * 60_000L
-                        } else {
-                            now + 60_000L
-                        },
+                        targetIntervalId = intervalId,
+                        entryValue = formingForGuards?.close ?: rawAnalysis.allCandles.lastOrNull()?.close,
+                        expiresAt = now + 60_000L,
                         displayNow = wallNow,
                         closedCandles = rawAnalysis.closedCandles,
                         targetTrackId = rawAnalysis.allCandles.lastOrNull()?.trackId ?: 0L,
@@ -879,13 +937,20 @@ class ScreenAnalyzerService : Service() {
                 }
 
                 val signalTargetInterval = when {
+                    confirmedEntryIntervalId == intervalId &&
+                        (stableDecision.signal == "UP" || stableDecision.signal == "DOWN") -> intervalId
+                    pendingEntryTargetIntervalId == intervalId && pendingEntryDecision != null -> intervalId
                     minuteLatch.isLockedFor(intervalId) -> intervalId
                     minuteLatch.isLockedFor(intervalId + 1L) -> intervalId + 1L
                     else -> intervalId + 1L
                 }
                 val targetEntryAt = signalTargetInterval * 60_000L
-                val entryClockText = formatUtc(targetEntryAt)
-                val expiryClockText = formatUtc(targetEntryAt + 60_000L)
+                val entryClockText = formatUtc(
+                    if (confirmedEntryIntervalId == intervalId) now else targetEntryAt
+                )
+                val expiryClockText = formatUtc(
+                    if (confirmedEntryIntervalId == intervalId) now + 60_000L else targetEntryAt + 60_000L
+                )
                 val status = when {
                     diagnostics.visualFreezeFrames >= 7 ->
                         "الرسم متجمّد؛ حرّك الرسم أو أعد تشغيل الالتقاط."
@@ -898,9 +963,12 @@ class ScreenAnalyzerService : Service() {
                     visionResult.closedCandles.size < AtlasStrategyRouter.REQUIRED_CANDLES ->
                         "شموع M1 المغلقة: " + visionResult.closedCandles.size + "/" + AtlasStrategyRouter.REQUIRED_CANDLES +
                             "؛ وسّع الرسم لإظهار " + AtlasStrategyRouter.REQUIRED_CANDLES + " شمعة على الأقل."
-                    publishSignalNow ->
-                        "إشارة " + (if (stableDecision.signal == "UP") "صعود" else "هبوط") +
-                            "؛ دخول " + entryClockText + " UTC، انتهاء " + expiryClockText + "."
+                    entryConfirmedNow ->
+                        "تم تأكيد دخول " + (if (stableDecision.signal == "UP") "CALL" else "PUT") +
+                            " بعد افتتاح شمعة الهدف عبر إطارات مستقلة؛ وقت التأكيد " +
+                            entryClockText + " UTC، والانتهاء النظري " + expiryClockText + "."
+                    pendingEntryDecision != null && pendingEntryTargetIntervalId == intervalId ->
+                        "التوقع المبدئي اجتاز الفحص السابق؛ إعادة التحقق من الشمعة الجديدة جارية. لا تدخل قبل ظهور ENTRY CALL أو ENTRY PUT."
                     inSignalWindow ->
                         "يجري تقييم المحرك المختار؛ نافذة تثبيت الإشارة 6.0–4.5 ثانية مع تأكيد إطارين قبل الدقيقة التالية بعد فحص جودة البيانات."
                     hasLiveCandidate && !hasLockedSignal ->
@@ -938,6 +1006,9 @@ class ScreenAnalyzerService : Service() {
                     qualificationReason = lastQualificationReason
                 )
                 val targetIntervalForOverlay = when {
+                    confirmedEntryIntervalId == intervalId &&
+                        (stableDecision.signal == "UP" || stableDecision.signal == "DOWN") -> intervalId
+                    pendingEntryTargetIntervalId == intervalId && pendingEntryDecision != null -> intervalId
                     (stableDecision.signal == "UP" || stableDecision.signal == "DOWN") &&
                         minuteLatch.isLockedFor(intervalId) -> intervalId
                     (stableDecision.signal == "UP" || stableDecision.signal == "DOWN") &&
@@ -1166,6 +1237,13 @@ class ScreenAnalyzerService : Service() {
         }
     }
 
+    private fun clearEntryConfirmation() {
+        entryConfirmationGate.reset()
+        pendingEntryDecision = null
+        pendingEntryTargetIntervalId = Long.MIN_VALUE
+        confirmedEntryIntervalId = Long.MIN_VALUE
+    }
+
     private fun resetPredictionForMarketChange(reason: String) {
         // Candle identities and freeze baselines are local to the current
         // verified pair/timeframe and must not leak across a market change.
@@ -1176,6 +1254,7 @@ class ScreenAnalyzerService : Service() {
         unchangedVisualFrames = 0
         minuteLatch.reset()
         preCloseStabilityGate.reset()
+        clearEntryConfirmation()
         forecastLatch.reset()
         AtlasAutoStrategySelector.reset()
         missedOpportunityMinutes = 0
@@ -1571,6 +1650,7 @@ class ScreenAnalyzerService : Service() {
         activeIntervalId = Long.MIN_VALUE
         minuteLatch.reset()
         preCloseStabilityGate.reset()
+        clearEntryConfirmation()
         forecastLatch.reset()
         missedOpportunityMinutes = 0
         lastQualificationReason = "تم إيقاف البحث الانتقائي."
