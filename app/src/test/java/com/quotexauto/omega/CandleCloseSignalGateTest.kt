@@ -51,15 +51,15 @@ class CandleCloseSignalGateTest {
 
     @Test fun directionFlipAndStaleGapRestartConfirmation() {
         val gate=PreCloseSignalStabilityGate()
-        assertFalse(gate.observe("UP",100L,1L,1_000L))
-        assertFalse(gate.observe("DOWN",100L,2L,1_300L))
-        assertTrue(gate.observe("DOWN",100L,3L,1_600L))
-        assertFalse(gate.observe("DOWN",100L,4L,3_000L))
+        assertFalse(gate.observe("EURUSD|M1|AUTO|Alligator","UP",100L,1L,1_000L))
+        assertFalse(gate.observe("EURUSD|M1|AUTO|Alligator","DOWN",100L,2L,1_300L))
+        assertTrue(gate.observe("EURUSD|M1|AUTO|Alligator","DOWN",100L,3L,1_600L))
+        assertFalse(gate.observe("EURUSD|M1|AUTO|Alligator","DOWN",100L,4L,3_000L))
     }
     @Test fun eachNewTargetMinuteNeedsFreshConfirmation() {
         val gate=PreCloseSignalStabilityGate()
-        assertFalse(gate.observe("UP",100L,1L,1_000L))
-        assertTrue(gate.observe("UP",100L,2L,1_300L))
-        assertFalse(gate.observe("UP",101L,3L,1_600L))
+        assertFalse(gate.observe("EURUSD|M1|AUTO|Alligator","UP",100L,1L,1_000L))
+        assertTrue(gate.observe("EURUSD|M1|AUTO|Alligator","UP",100L,2L,1_300L))
+        assertFalse(gate.observe("EURUSD|M1|AUTO|Alligator","UP",101L,3L,1_600L))
     }
 }
