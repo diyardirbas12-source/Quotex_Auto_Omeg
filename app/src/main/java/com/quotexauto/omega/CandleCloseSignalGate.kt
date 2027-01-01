@@ -30,6 +30,7 @@ class PreCloseSignalStabilityGate(
     private val minimumObservationSpacingMillis: Long = 150L,
     private val maximumObservationGapMillis: Long = 1_200L
 ) {
+    private var scopeKey: String? = null
     private var targetIntervalId = Long.MIN_VALUE
     private var direction: String? = null
     private var lastFrameSequence = Long.MIN_VALUE
@@ -43,17 +44,25 @@ class PreCloseSignalStabilityGate(
     }
 
     @Synchronized
-    fun observe(directionNow: String, targetInterval: Long, frameSequence: Long, observedAtMillis: Long): Boolean {
-        if ((directionNow != "UP" && directionNow != "DOWN") ||
+    fun observe(
+        scopeKey: String,
+        directionNow: String,
+        targetInterval: Long,
+        frameSequence: Long,
+        observedAtMillis: Long
+    ): Boolean {
+        if (scopeKey.isBlank() || (directionNow != "UP" && directionNow != "DOWN") ||
             targetInterval <= 0L || frameSequence < 0L || observedAtMillis < 0L
         ) {
             reset()
             return false
         }
-        val resetSequence = targetIntervalId != targetInterval || direction != directionNow ||
-            lastObservedAtMillis == Long.MIN_VALUE || observedAtMillis < lastObservedAtMillis ||
+        val resetSequence = this.scopeKey != scopeKey || targetIntervalId != targetInterval ||
+            direction != directionNow || lastObservedAtMillis == Long.MIN_VALUE ||
+            observedAtMillis < lastObservedAtMillis ||
             observedAtMillis-lastObservedAtMillis > maximumObservationGapMillis
         if (resetSequence) {
+            this.scopeKey=scopeKey
             targetIntervalId=targetInterval
             direction=directionNow
             lastFrameSequence=frameSequence
@@ -76,6 +85,7 @@ class PreCloseSignalStabilityGate(
         if (targetIntervalId == targetInterval) reset()
     }
     @Synchronized fun reset() {
+        scopeKey=null
         targetIntervalId=Long.MIN_VALUE
         direction=null
         lastFrameSequence=Long.MIN_VALUE

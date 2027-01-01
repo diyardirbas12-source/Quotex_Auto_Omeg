@@ -35,11 +35,20 @@ class CandleCloseSignalGateTest {
     }
     @Test fun confirmsOnlyAfterTwoDistinctFreshSameDirectionFrames() {
         val gate=PreCloseSignalStabilityGate()
-        assertFalse(gate.observe("UP",100L,10L,1_000L))
-        assertFalse(gate.observe("UP",100L,10L,1_300L))
-        assertTrue(gate.observe("UP",100L,11L,1_350L))
-        assertTrue(gate.observe("UP",100L,12L,1_650L))
+        assertFalse(gate.observe("EURUSD|M1|AUTO|Alligator","UP",100L,10L,1_000L))
+        assertFalse(gate.observe("EURUSD|M1|AUTO|Alligator","UP",100L,10L,1_300L))
+        assertTrue(gate.observe("EURUSD|M1|AUTO|Alligator","UP",100L,11L,1_350L))
+        assertTrue(gate.observe("EURUSD|M1|AUTO|Alligator","UP",100L,12L,1_650L))
     }
+    @Test fun pairOrStrategyChangeCannotReusePreviousFrameConfirmation() {
+        val gate=PreCloseSignalStabilityGate()
+        assertFalse(gate.observe("EURUSD|M1|AUTO|Alligator","UP",100L,1L,1_000L))
+        assertTrue(gate.observe("EURUSD|M1|AUTO|Alligator","UP",100L,2L,1_300L))
+        assertFalse(gate.observe("GBPUSD|M1|AUTO|Alligator","UP",100L,3L,1_600L))
+        assertFalse(gate.observe("GBPUSD|M1|AUTO|Supertrend","UP",100L,4L,1_900L))
+        assertTrue(gate.observe("GBPUSD|M1|AUTO|Supertrend","UP",100L,5L,2_200L))
+    }
+
     @Test fun directionFlipAndStaleGapRestartConfirmation() {
         val gate=PreCloseSignalStabilityGate()
         assertFalse(gate.observe("UP",100L,1L,1_000L))

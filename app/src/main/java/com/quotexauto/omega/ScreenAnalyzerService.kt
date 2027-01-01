@@ -489,6 +489,7 @@ class ScreenAnalyzerService : Service() {
                     // A previously locked call/put must not survive expiry of the
                     // visible Quotex clock sync and reappear as a late entry.
                     minuteLatch.reset()
+                    preCloseStabilityGate.reset()
                     forecastLatch.reset()
                     AtlasAutoStrategySelector.reset()
                     latchedDecision = AtlasStrategyRouter.waitDecision(
@@ -502,6 +503,7 @@ class ScreenAnalyzerService : Service() {
                 val selectedEngine = AtlasStrategySelectionStore.selectedId(this@ScreenAnalyzerService)
                 if (activeStrategyId != selectedEngine) {
                     minuteLatch.reset()
+                    preCloseStabilityGate.reset()
                     AtlasAutoStrategySelector.reset()
                     latchedDecision = AtlasStrategyRouter.waitDecision(
                         "تم تفعيل محرك ${AtlasStrategyCatalogue.title(selectedEngine)} وحده؛ أُلغيت أي إشارة سابقة للمحرك السابق.",
@@ -641,7 +643,11 @@ class ScreenAnalyzerService : Service() {
                     pairConfirmedForSession && timeframeConfirmedForSession && activeTimeframe == "M1"
                 ) {
                     preCloseStabilityGate.observe(
-                        liveCandidate.signal, nextIntervalId, analyzedFrameNumber, now
+                        scopeKey = "$activePair|$activeTimeframe|$selectedEngine|${liveCandidate.strategyName}",
+                        directionNow = liveCandidate.signal,
+                        targetInterval = nextIntervalId,
+                        frameSequence = analyzedFrameNumber,
+                        observedAtMillis = now
                     )
                 } else {
                     if (inSignalWindow) preCloseStabilityGate.reject(nextIntervalId)
@@ -1166,6 +1172,7 @@ class ScreenAnalyzerService : Service() {
         captureFrameHistory.clear()
         unchangedVisualFrames = 0
         minuteLatch.reset()
+        preCloseStabilityGate.reset()
         forecastLatch.reset()
         AtlasAutoStrategySelector.reset()
         missedOpportunityMinutes = 0

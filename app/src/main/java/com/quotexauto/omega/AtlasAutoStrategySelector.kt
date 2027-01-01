@@ -283,7 +283,7 @@ object AtlasAutoStrategySelector {
                     " (فوز=" + ranked.wins + "/خسارة=" + ranked.losses + "). أُزيلت " +
                     diversity.suppressedBy.size +
                     " مرشحين متشابهين حُجبوا؛ أُجريت مقارنة زوجية على كتالوج المئة، ورُصدت " +
-                    universeSimilarityPairs + " أزواج متشابهة داخل العائلات. " +
+                    universeSimilarityPairs + " أزواج متشابهة عبر العائلات. " +
                     targetNote + " " + ranked.explanation + " " + state.liveDiagnostic +
                     " لا تدخل نتائج أي استراتيجية أخرى في اتجاه الإشارة."
             )
