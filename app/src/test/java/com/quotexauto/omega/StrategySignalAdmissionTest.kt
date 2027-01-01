@@ -16,9 +16,15 @@ class StrategySignalAdmissionTest {
     )
 
     @Test
-    fun keepsStrategyIssuedSignalsBelowTheFormerGlobalScoreFloor() {
-        assertTrue(StrategySignalAdmission.canPublish(true, decision("UP", 64)))
-        assertTrue(StrategySignalAdmission.canPublish(true, decision("DOWN", 56)))
+    fun rejectsDirectionalSignalsBelowTheSeventyPointFloor() {
+        assertFalse(StrategySignalAdmission.canPublish(true, decision("UP", 69)))
+        assertFalse(StrategySignalAdmission.canPublish(true, decision("DOWN", 56)))
+    }
+
+    @Test
+    fun acceptsDirectionalSignalsAtTheSeventyPointFloor() {
+        assertTrue(StrategySignalAdmission.canPublish(true, decision("UP", 70)))
+        assertTrue(StrategySignalAdmission.canPublish(true, decision("DOWN", 85)))
     }
 
     @Test
