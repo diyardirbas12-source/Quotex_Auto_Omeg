@@ -83,6 +83,24 @@ object PaperOutcomeEvaluator {
     fun isTargetCandleObserved(expectedTrackId: Long, latestClosedTrackId: Long): Boolean =
         expectedTrackId > 0L && latestClosedTrackId == expectedTrackId
 
+    /**
+     * Positive marker: the entry was confirmed after the target candle opened,
+     * so its track is already known. Negative marker: preparation was recorded
+     * before the target interval and the target track must be bound after rollover.
+     */
+    fun targetTrackMarkerForSignal(
+        targetIntervalId: Long,
+        observedIntervalId: Long,
+        observedTrackId: Long
+    ): Long? {
+        if (targetIntervalId <= 0L || observedTrackId <= 0L) return null
+        return if (observedIntervalId > 0L && targetIntervalId == observedIntervalId) {
+            observedTrackId
+        } else {
+            -observedTrackId
+        }
+    }
+
     /** Bind only the forming candle observed during the exact target minute. */
     fun targetTrackForInterval(
         expectedIntervalId: Long,
@@ -323,14 +341,17 @@ object PaperSignalJournal {
                 isTrackedStrategy(decision.strategyName) &&
                 (decision.signal == "UP" || decision.signal == "DOWN")) {
                 val target = if (targetIntervalId == Long.MIN_VALUE) now / 60_000L else targetIntervalId
+                val targetTrackMarker = PaperOutcomeEvaluator.targetTrackMarkerForSignal(
+                    target, observedIntervalId, targetTrackId
+                ) ?: return@forEach
                 val signalKey = "$key:$target"
                 val values = ContentValues().apply {
                     put("source_key", signalKey)
                     put("pair", selectedPair)
                     put("entry_key", key)
-                    // Negative value records the pre-entry candle. A distinct track
-                    // must appear in the target minute before this row can be resolved.
-                    put("target_track_id", -targetTrackId)
+                    // Positive means the target track is already known at the confirmed entry;
+                    // negative means a pre-open source track that must be rebound after rollover.
+                    put("target_track_id", targetTrackMarker)
                     put("target_interval", target)
                     put("expires_at", expiresAt)
                     put("created_at", displayNow)
