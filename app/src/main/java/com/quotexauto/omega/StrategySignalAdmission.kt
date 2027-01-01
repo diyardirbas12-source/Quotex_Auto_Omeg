@@ -3,9 +3,9 @@ package com.quotexauto.omega
 /**
  * Final publication boundary for an already-evaluated, independent strategy.
  *
- * The selected engine has already applied its own setup rules and score threshold.
- * This class does not recalculate technical quality or impose a shared score floor;
- * it only protects publication from invalid chart readiness or a non-directional result.
+ * The selected engine applies its own setup rules first. This final boundary then
+ * enforces a shared minimum technical score and valid chart readiness before
+ * allowing any strategy to publish an entry. The score is not a win probability.
  */
 object StrategySignalAdmission {
     /** Minimum technical setup score required before any strategy can publish an entry. */
