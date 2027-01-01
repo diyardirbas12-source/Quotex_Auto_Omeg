@@ -3,6 +3,9 @@ package com.quotexauto.omega
 /**
  * Frame-level admission control. Strategy rules remain independent; this gate
  * only decides whether the pixels are reliable enough to trust any strategy.
+ *
+ * The visual thresholds tolerate ordinary capture noise without allowing
+ * malformed OHLC, missing history, stale frames or excessive rejected components.
  */
 data class SignalFrameQualityAssessment(
     val accepted: Boolean,
@@ -12,20 +15,21 @@ data class SignalFrameQualityAssessment(
 )
 
 object SignalFrameQualityGate {
-    // Conservative thresholds intentionally align with the app's strict visual
-    // qualification policy. A weak screenshot must not become a paper outcome
-    // and then train the per-pair strategy learner with a possibly wrong candle.
-    const val MIN_DETECTION_QUALITY = 0.80
-    const val MIN_GEOMETRY_QUALITY = 0.75
-    const val MIN_TRACKING_CONTINUITY = 0.55
-    const val MAX_REJECTED_RATIO = 0.25
-    const val MAX_FREEZE_FRAMES = 4
+    // Evidence-quality floors, not estimates of trade success probability.
+    const val MIN_DETECTION_QUALITY = 0.70
+    const val MIN_GEOMETRY_QUALITY = 0.65
+    const val MIN_TRACKING_CONTINUITY = 0.50
+    const val MAX_REJECTED_RATIO = 0.35
+    const val MAX_FREEZE_FRAMES = 5
 
     fun evaluate(
         diagnostics: FrameDiagnostics,
         closedCandleCount: Int,
         requiredClosedCandles: Int
     ): SignalFrameQualityAssessment {
+        if (requiredClosedCandles <= 0) {
+            return reject("إعداد عدد الشموع المطلوبة غير صالح؛ أُوقف قبول الإشارة.")
+        }
         if (closedCandleCount < requiredClosedCandles) {
             return reject("تاريخ الشموع المغلقة غير كافٍ: ${closedCandleCount}/${requiredClosedCandles}.")
         }
@@ -35,6 +39,7 @@ object SignalFrameQualityGate {
         ) {
             return reject("عدادات اكتشاف الشموع أو الإطارات غير صالحة؛ أُوقف قبول الإشارة.")
         }
+        // Keep the forming-candle requirement: N closed candles plus one live candle.
         if (diagnostics.acceptedCandles < requiredClosedCandles + 1) {
             return reject(
                 "لم تُكتشف الشمعة الجارية مع سجل الشموع؛ المكتشف ${diagnostics.acceptedCandles}، والمطلوب ${requiredClosedCandles + 1}."
@@ -64,16 +69,17 @@ object SignalFrameQualityGate {
         }
         if (diagnostics.trackingContinuity < MIN_TRACKING_CONTINUITY) {
             return reject(
-                "استمرارية تتبع الشموع ضعيفة: ${(diagnostics.trackingContinuity * 100.0).toInt()}%؛ انتظر ثبات معرفات الشموع."
+                "استمرارية تتبع الشموع ضعيفة: ${(diagnostics.trackingContinuity * 100.0).toInt()}%؛ الحد ${(MIN_TRACKING_CONTINUITY * 100.0).toInt()}%."
             )
         }
 
-        val detectedTotal = diagnostics.acceptedCandles + diagnostics.rejectedCandles
-        val rejectedRatio = if (detectedTotal <= 0) 1.0
-            else diagnostics.rejectedCandles.toDouble() / detectedTotal
+        // Long prevents malformed counters from overflowing during addition.
+        val detectedTotal = diagnostics.acceptedCandles.toLong() + diagnostics.rejectedCandles.toLong()
+        val rejectedRatio = if (detectedTotal <= 0L) 1.0
+            else diagnostics.rejectedCandles.toDouble() / detectedTotal.toDouble()
         if (!rejectedRatio.isFinite() || rejectedRatio > MAX_REJECTED_RATIO) {
             return reject(
-                "نسبة مكونات الشموع المرفوضة مرتفعة: ${(rejectedRatio * 100.0).toInt()}%؛ قد توجد عناصر واجهة أو تداخلات داخل الرسم.",
+                "نسبة مكونات الشموع المرفوضة مرتفعة: ${(rejectedRatio * 100.0).toInt()}%؛ الحد ${(MAX_REJECTED_RATIO * 100.0).toInt()}%.",
                 rejectedRatio
             )
         }
