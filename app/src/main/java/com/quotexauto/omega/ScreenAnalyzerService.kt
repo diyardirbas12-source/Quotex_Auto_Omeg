@@ -489,8 +489,10 @@ class ScreenAnalyzerService : Service() {
                         diagnostics = detectedVision.diagnostics.copy(visualFreezeFrames = effectiveFreezeFrames)
                     )
                 }
-                if (!quotexClockReady &&
-                    (latchedDecision?.signal == "UP" || latchedDecision?.signal == "DOWN")
+                if (!quotexClockReady && (
+                    latchedDecision?.signal == "UP" || latchedDecision?.signal == "DOWN" ||
+                        pendingEntryDecision != null || confirmedEntryIntervalId != Long.MIN_VALUE
+                    )
                 ) {
                     // A previously locked call/put must not survive expiry of the
                     // visible Quotex clock sync and reappear as a late entry.
@@ -1015,7 +1017,10 @@ class ScreenAnalyzerService : Service() {
                         minuteLatch.isLockedFor(intervalId + 1L) -> intervalId + 1L
                     else -> intervalId + 1L
                 }
-                val overlayTargetEntryAt = targetIntervalForOverlay * 60_000L
+                val overlayTargetEntryAt = if (
+                    confirmedEntryIntervalId == intervalId &&
+                    (stableDecision.signal == "UP" || stableDecision.signal == "DOWN")
+                ) now else targetIntervalForOverlay * 60_000L
                 val untilBoundary = signalTimingGate.remainingMillis(now)
                 mainHandler.post {
                     updateOverlay(analysis, untilBoundary, activePair, overlayTargetEntryAt, now, quotexClockReady)
