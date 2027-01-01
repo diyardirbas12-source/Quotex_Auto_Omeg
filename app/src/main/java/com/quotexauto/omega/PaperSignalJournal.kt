@@ -343,7 +343,7 @@ object PaperSignalJournal {
                 val target = if (targetIntervalId == Long.MIN_VALUE) now / 60_000L else targetIntervalId
                 val targetTrackMarker = PaperOutcomeEvaluator.targetTrackMarkerForSignal(
                     target, observedIntervalId, targetTrackId
-                ) ?: return@forEach
+                ) ?: -targetTrackId
                 val signalKey = "$key:$target"
                 val values = ContentValues().apply {
                     put("source_key", signalKey)
