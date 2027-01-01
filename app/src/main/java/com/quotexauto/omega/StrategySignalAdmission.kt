@@ -15,4 +15,20 @@ object StrategySignalAdmission {
         frameReady &&
             (decision.signal == "UP" || decision.signal == "DOWN") &&
             decision.strengthScore >= MINIMUM_ENTRY_SCORE
+
+    /**
+     * Revalidates all non-directional admission gates at the actual entry boundary.
+     * Risk checks may reject a setup; they never replace its selected direction.
+     */
+    fun canConfirmEntry(
+        frameReady: Boolean,
+        decision: IndicatorDecision,
+        noiseBlocked: Boolean,
+        falseSignalBlocked: Boolean,
+        payoutAllowed: Boolean
+    ): Boolean =
+        canPublish(frameReady, decision) &&
+            !noiseBlocked &&
+            !falseSignalBlocked &&
+            payoutAllowed
 }
