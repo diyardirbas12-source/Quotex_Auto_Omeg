@@ -41,12 +41,10 @@ object AtlasAutoStrategySelector {
         }
 
     private val minuteSelectionLatch = MinuteAutoSelectionLatch()
-    private val strategyOwnerLatch = StrategyOwnerLatch()
     private var closedSetupCacheKey: String = ""
     private var closedSetupCacheIds: Set<String> = emptySet()
     private const val DIVERSITY_LOOKBACK = 64
     private const val MAX_DIVERSITY_CANDIDATES = 128
-    private var restoredOwnerPair: String = ""
     private var fingerprintCacheKey: String = ""
     private var fingerprintCache: Map<String, List<String?>> = emptyMap()
 
@@ -91,9 +89,7 @@ object AtlasAutoStrategySelector {
         val regime = state.regime
 
         if (regime in setOf(
-                AutoAdaptiveTenRegime.LOW_VOLATILITY,
                 AutoAdaptiveTenRegime.ABNORMAL_VOLATILITY,
-                AutoAdaptiveTenRegime.TRANSITIONAL,
                 AutoAdaptiveTenRegime.INSUFFICIENT_DATA
             )
         ) {
@@ -107,60 +103,10 @@ object AtlasAutoStrategySelector {
             return retainForMinute(result)
         }
 
-        val pairKey = pair.trim().uppercase(Locale.ROOT)
-        if (pairKey.isNotBlank() && pairKey != "غير محدد" && pairKey != restoredOwnerPair) {
-            strategyOwnerLatch.reset()
-            AtlasStrategyOwnerPersistence.read(context, pair)?.let { persisted ->
-                strategyOwnerLatch.restore(pair, persisted)
-            }
-            restoredOwnerPair = pairKey
-        }
-        val ownerState = if (minuteIntervalId != null &&
-            !pair.equals("غير محدد", ignoreCase = true)
-        ) {
-            strategyOwnerLatch.observe(pair, minuteIntervalId, regime.name, enabledIds)
-                .also { AtlasStrategyOwnerPersistence.write(context, pair, it) }
-        } else null
-
-        var ownerStopReason: String? = null
-        ownerState?.strategyId?.let { ownerId ->
-            val ownerOption = AtlasStrategyCatalogue.find(ownerId)
-            if (ownerOption != null) {
-                val committedLabel = AutoAdaptiveTenRegime.values()
-                    .firstOrNull { it.name == ownerState.committedRegime }?.label
-                    ?: regime.label
-                val payoutAdmission = PayoutAwareSignalGate.evaluate(
-                    context, pair, ownerOption.name, committedLabel
-                )
-                if (payoutAdmission.allowed) {
-                    val pendingLabel = ownerState.pendingRegime?.let { pending ->
-                        AutoAdaptiveTenRegime.values().firstOrNull { it.name == pending }?.label ?: pending
-                    }
-                    val explanation = if (pendingLabel == null) {
-                        "لن يتغير المحرك لمجرد ظهور مرشح آخر؛ ستُقيّم هذه الاستراتيجية وحدها."
-                    } else {
-                        "رُصد تغير محتمل إلى " + pendingLabel +
-                            "؛ يبقى المحرك الحالي مسؤولاً حتى تأكيد الحالة الجديدة عبر فترتي M1 متتاليتين."
-                    }
-                    val result = AtlasAutoSelectionResult(
-                        ownerOption, committedLabel, 0, 0,
-                        "AUTO ADAPTIVE 100: المحرك المسؤول المقفل هو " + ownerOption.name +
-                            " للزوج " + pair + " وحالة السوق " + committedLabel + ". " + explanation
-                    )
-                    cachedKey = key
-                    cachedResult = result
-                    return retainForMinute(result)
-                } else {
-                    // A statistically paused owner must not bypass admission merely
-                    // because it was durably selected in an earlier M1 interval.
-                    ownerStopReason = ownerOption.name + ": " + payoutAdmission.reason
-                    strategyOwnerLatch.reset()
-                    AtlasStrategyOwnerPersistence.clear(context, pair)
-                }
-            }
-        }
-
-        val candidateIds = AtlasAutoStrategyPool.candidateIdsFor(regime)
+        // Only the target-minute latch locks strategy identity.
+        // A pair-wide owner is not allowed to suppress a different valid setup
+        // in a later minute when the previous engine has no current setup.
+        val candidateIds = AtlasAutoStrategyPool.candidateIdsFor(state)
         if (candidateIds.isEmpty()) {
             val result = AtlasAutoSelectionResult(
                 null, regime.label, 0, 0,
@@ -178,11 +124,10 @@ object AtlasAutoStrategySelector {
         )
         val candidates = ArrayList<Candidate>(candidateIds.size)
         val attemptDiagnostics = ArrayList<String>(candidateIds.size)
-        ownerStopReason?.let(attemptDiagnostics::add)
 
-        // AUTO candidates must clear the same minimum quality floor as manual entries.
-        // This is a technical score, not a probability of winning.
-        fun baseMinimum(optionId: String): Int = StrategySignalAdmission.MINIMUM_ENTRY_SCORE
+        // Each engine uses its own family floor plus its own pair/regime calibration.
+        fun baseMinimum(optionId: String): Int =
+            ProfessionalStrategyQualityGate.baseEngineScore(optionId)
 
         fun add(optionId: String, decision: IndicatorDecision, minimumScore: Int) {
             val option = AtlasStrategyCatalogue.find(optionId) ?: return
@@ -190,6 +135,15 @@ object AtlasAutoStrategySelector {
                 (decision.signal == "UP" || decision.signal == "DOWN") &&
                     decision.strengthScore >= minimumScore
             if (directionalAndQualified) {
+                val professional = ProfessionalStrategyQualityGate.evaluate(
+                    optionId, closedCandles, formingCandle, decision
+                )
+                if (!professional.accepted) {
+                    attemptDiagnostics.add(
+                        AtlasAutoStrategyPool.displayName(optionId) + ": " + professional.reason.take(220)
+                    )
+                    return
+                }
                 // Screen out engines whose pair/regime evidence has already crossed
                 // the conservative statistical stop. This happens before ranking,
                 // so AUTO can select another qualified independent engine instead
@@ -286,10 +240,6 @@ object AtlasAutoStrategySelector {
                 "AUTO ADAPTIVE 100 لم يجد محركًا مؤهلاً بعد ترتيب الأداء وإزالة التشابه؛ لم تُصدر إشارة."
             )
         } else {
-            if (minuteIntervalId != null && !pair.equals("غير محدد", ignoreCase = true)) {
-                strategyOwnerLatch.commit(pair, minuteIntervalId, regime.name, selected.option.id)
-                AtlasStrategyOwnerPersistence.write(context, pair, strategyOwnerLatch.currentState())
-            }
             val targetNote = if (
                 ranked.samples >= StrategyPerformanceRanking.MIN_DECISIVE_SAMPLES &&
                 StrategyPerformanceRanking.hasConservativeTargetEvidence(ranked.wins, ranked.samples)
@@ -372,7 +322,7 @@ object AtlasAutoStrategySelector {
             val engine = IndependentStrategyCatalogue.byId(id) ?: continue
             if (closedCandles.size < engine.requiredCandles) continue
             val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
-                context, id, pair, regime.name, 56
+                context, id, pair, regime.name, ProfessionalStrategyQualityGate.baseEngineScore(id)
             )
             val setup = engine.evaluateClosedSetup(closedCandles, base)
             if ((setup.signal == "UP" || setup.signal == "DOWN") &&
@@ -427,7 +377,6 @@ object AtlasAutoStrategySelector {
         cachedKey = ""
         cachedResult = null
         minuteSelectionLatch.reset()
-        strategyOwnerLatch.reset()
         closedSetupCacheKey = ""
         closedSetupCacheIds = emptySet()
     }

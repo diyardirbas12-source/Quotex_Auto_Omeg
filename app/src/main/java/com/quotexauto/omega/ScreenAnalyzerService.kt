@@ -629,45 +629,30 @@ class ScreenAnalyzerService : Service() {
                         chartMinuteAligned &&
                         historyReady &&
                         visualReady
-                // The selected engine remains independent. These are final data/market-risk
-                // gates only; they can reject a candidate but never vote or reverse its direction.
+                // Shared gates only verify that the chart feed is trustworthy.
+                // Setup validation belongs to the selected engine's own professional profile.
                 val formingForGuards = visionResult.allCandles.lastOrNull()
                 val hasDirectionalCandidate = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
-                // Re-evaluate the exact same risk envelope at the actual entry boundary.
-                // A setup that becomes noisy, invalid, or uneconomic after candle open
-                // must be cancelled rather than confirmed from direction/score alone.
-                val noiseAssessment = if (hasDirectionalCandidate && historyReady) {
-                    MarketNoiseFilter.evaluate(
-                        visionResult.closedCandles, formingForGuards, liveCandidate.marketRegime
-                    )
-                } else null
-                val falseSignalAssessment = if (hasDirectionalCandidate && historyReady) {
-                    FalseSignalDetector.evaluate(
-                        visionResult.closedCandles, formingForGuards, liveCandidate.signal
-                    )
-                } else null
+                val selectedOption = AtlasStrategyCatalogue.byName(liveCandidate.strategyName)
                 val payoutAssessment = if (hasDirectionalCandidate && pairConfirmedForSession) {
                     PayoutAwareSignalGate.evaluate(
                         applicationContext, activePair, liveCandidate.strategyName,
                         liveCandidate.marketRegime
                     )
                 } else null
-                // The professional filter is a final risk/location check for the one
-                // selected engine. It does not combine votes or change its direction.
-                val professionalAssessment = if (hasDirectionalCandidate && historyReady) {
-                    ProfessionalTradeFilter.evaluate(
-                        history = visionResult.closedCandles,
-                        trigger = formingForGuards,
-                        candidate = liveCandidate
+                val professionalAssessment = if (
+                    hasDirectionalCandidate && historyReady && selectedOption != null
+                ) {
+                    ProfessionalStrategyQualityGate.evaluate(
+                        selectedOption.id, visionResult.closedCandles, formingForGuards, liveCandidate
                     )
                 } else null
-                val candidateQualified = StrategySignalAdmission.canConfirmEntry(
-                    frameReady = frameReady,
-                    decision = liveCandidate,
-                    noiseBlocked = noiseAssessment?.blocked == true,
-                    falseSignalBlocked = falseSignalAssessment?.blocked == true,
-                    payoutAllowed = payoutAssessment?.allowed != false
-                ) && professionalAssessment?.accepted != false
+                val candidateQualified =
+                    frameReady &&
+                        hasDirectionalCandidate &&
+                        selectedOption != null &&
+                        professionalAssessment?.accepted == true &&
+                        payoutAssessment?.allowed != false
                 var entryConfirmedNow = false
                 val pendingDecision = pendingEntryDecision
                 if (pendingDecision != null && pendingEntryTargetIntervalId == intervalId) {
@@ -685,9 +670,9 @@ class ScreenAnalyzerService : Service() {
                     lastQualificationReason = if (sameEngineStillQualified) {
                         entryAssessment.reason
                     } else {
-                        "لم تعد شروط الاستراتيجية وجودة البيانات ومخاطر السوق والعائد كلها مستوفاة عند افتتاح شمعة الهدف؛ لا يُسمح بالدخول. " +
+                        "لم تعد شروط الاستراتيجية وملفها المهني وسلامة البيانات كلها مستوفاة عند افتتاح شمعة الهدف؛ لا يُسمح بالدخول. " +
                             entryAssessment.reason +
-                            (professionalAssessment?.takeIf { !it.accepted }?.let { " | فحص المحترفين: " + it.reason } ?: "")
+                            (professionalAssessment?.takeIf { !it.accepted }?.let { " | الملف المهني: " + it.reason } ?: "")
                     }
                     when (entryAssessment.status) {
                         EntryConfirmationStatus.CONFIRMED -> {
@@ -722,15 +707,12 @@ class ScreenAnalyzerService : Service() {
                 val patternReport = if (historyReady && formingForGuards != null) {
                     SmartCandlePatternRecognizer.recognize(visionResult.closedCandles, formingForGuards)
                 } else null
-                val selectedOption = AtlasStrategyCatalogue.byName(liveCandidate.strategyName)
                 val expiryRecommendation = if (hasDirectionalCandidate && historyReady && selectedOption != null) {
                     SignalExpiryOptimizer.optimize(selectedOption.id, visionResult.closedCandles)
                 } else null
                 val preflightDiagnostic = listOfNotNull(
-                    noiseAssessment?.reason,
-                    falseSignalAssessment?.reason,
-                    payoutAssessment?.reason,
                     professionalAssessment?.reason,
+                    payoutAssessment?.reason,
                     expiryRecommendation?.reason
                 ).joinToString(" ")
 
@@ -785,14 +767,13 @@ class ScreenAnalyzerService : Service() {
                             frameQuality.reason
                         !hasDirection ->
                             "لم ينتج المحرك المستقل المختار اتجاه UP/DOWN بعد."
-                        noiseAssessment?.blocked == true -> noiseAssessment.reason
-                        falseSignalAssessment?.blocked == true -> falseSignalAssessment.reason
                         payoutAssessment?.allowed == false -> payoutAssessment.reason
                         professionalAssessment?.accepted == false -> professionalAssessment.reason
+                        selectedOption == null && hasDirection -> "لم يُربط المحرك بملفه المهني المستقل."
                         !stablePreCloseCandidate ->
                             "بانتظار تأكيد الاتجاه نفسه عبر إطارين مستقلين وحديثين للشمعة المستهدفة؛ لا تُنشر إشارة من إطار منفرد."
                         else ->
-                            "اجتاز المحرك المختار شروطه الفنية وفحوص الصورة والسوق والعائد. " +
+                            "اجتاز المحرك المختار قواعده الخاصة وملفه المهني وفحوص سلامة البيانات والعائد. " +
                                 preflightDiagnostic.take(360)
                     }
 
@@ -922,9 +903,8 @@ class ScreenAnalyzerService : Service() {
                             .append(it.reason).append("؛ ")
                     }
                     payoutAssessment?.let { append(it.reason).append("؛ ") }
-                    noiseAssessment?.takeIf { it.blocked }?.let { append(it.reason).append("؛ ") }
-                    falseSignalAssessment?.takeIf { it.blocked }?.let { append(it.reason).append("؛ ") }
-                    append("سجل إعادة العرض: ").append(replaySummary.display()).append("؛ ")
+                    professionalAssessment?.let { append(it.reason).append("؛ ") }
+                                                            append("سجل إعادة العرض: ").append(replaySummary.display()).append("؛ ")
                     append("آخر السجلات: ").append(replayRecent)
                 }
                 val decisionWithForecast = displayDecision.copy(

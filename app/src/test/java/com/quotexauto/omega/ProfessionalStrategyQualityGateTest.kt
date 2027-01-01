@@ -53,6 +53,23 @@ class ProfessionalStrategyQualityGateTest {
     }
 
     @Test
+    fun differentFamiliesApplyDifferentConfluenceRequirements() {
+        val bars = trendBars(80)
+        val last = bars.last()
+        val trigger = candle(81, last.close, last.close + 0.025, last.close + 0.07, last.close - 0.07)
+        val trend = ProfessionalStrategyQualityGate.evaluate(
+            "T01", bars, trigger, decision("UP", "Donchian Trend Continuation")
+        )
+        val reversal = ProfessionalStrategyQualityGate.evaluate(
+            "V06", bars, trigger, decision("UP", "Liquidity-Sweep Reversal")
+        )
+        assertTrue(trend.accepted)
+        assertFalse(reversal.accepted)
+        assertEquals(IndependentStrategyFamily.TREND, trend.family)
+        assertEquals(IndependentStrategyFamily.REVERSAL, reversal.family)
+    }
+
+    @Test
     fun malformedOrUnknownCandidateCannotPassProfessionalValidation() {
         val bars = trendBars(80)
         val last = bars.last()

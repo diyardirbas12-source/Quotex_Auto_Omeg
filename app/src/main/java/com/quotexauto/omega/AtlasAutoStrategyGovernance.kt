@@ -6,7 +6,20 @@ import java.util.Locale
 internal object AtlasAutoStrategyPool {
     fun allIds(): List<String> = IndependentStrategyCatalogue.all().map { it.id }
 
-    fun candidateIdsFor(regime: AutoAdaptiveTenRegime): List<String> {
+    fun candidateIdsFor(regime: AutoAdaptiveTenRegime): List<String> =
+        candidateIdsFor(regime, 0.0, 0.0, 1.0)
+
+    fun candidateIdsFor(state: AutoAdaptiveTenMarketState): List<String> =
+        candidateIdsFor(
+            state.regime, state.efficiencyRatio, state.displacementAtr, state.compressionRatio
+        )
+
+    private fun candidateIdsFor(
+        regime: AutoAdaptiveTenRegime,
+        efficiencyRatio: Double,
+        displacementAtr: Double,
+        compressionRatio: Double
+    ): List<String> {
         val family = when (regime) {
             AutoAdaptiveTenRegime.UPTREND,
             AutoAdaptiveTenRegime.DOWNTREND -> IndependentStrategyFamily.TREND
@@ -15,9 +28,16 @@ internal object AtlasAutoStrategyPool {
             AutoAdaptiveTenRegime.COMPRESSION,
             AutoAdaptiveTenRegime.TRUE_BREAKOUT -> IndependentStrategyFamily.BREAKOUT
             AutoAdaptiveTenRegime.FALSE_BREAKOUT -> IndependentStrategyFamily.REVERSAL
-            AutoAdaptiveTenRegime.LOW_VOLATILITY,
+            AutoAdaptiveTenRegime.TRANSITIONAL ->
+                if (efficiencyRatio >= 0.40 && displacementAtr >= 0.62) {
+                    IndependentStrategyFamily.TREND
+                } else {
+                    IndependentStrategyFamily.RANGE
+                }
+            AutoAdaptiveTenRegime.LOW_VOLATILITY ->
+                if (compressionRatio <= 0.90) IndependentStrategyFamily.BREAKOUT
+                else IndependentStrategyFamily.RANGE
             AutoAdaptiveTenRegime.ABNORMAL_VOLATILITY,
-            AutoAdaptiveTenRegime.TRANSITIONAL,
             AutoAdaptiveTenRegime.INSUFFICIENT_DATA -> null
         }
         return family?.let { selected ->

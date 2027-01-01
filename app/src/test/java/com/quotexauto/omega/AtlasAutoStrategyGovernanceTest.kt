@@ -10,6 +10,30 @@ class AtlasAutoStrategyGovernanceTest {
         assertEquals(100,expected.size); assertEquals(100,allCandidates.size)
         assertEquals(expected,allCandidates.toSet())
     }
+    @Test fun transitionalAndQuietMarketsStillRouteToAnIndependentFamily() {
+        val trendLike = AutoAdaptiveTenMarketState(
+            AutoAdaptiveTenRegime.TRANSITIONAL, efficiencyRatio = 0.46, displacementAtr = 0.72
+        )
+        val rangeLike = AutoAdaptiveTenMarketState(
+            AutoAdaptiveTenRegime.TRANSITIONAL, efficiencyRatio = 0.30, displacementAtr = 0.48
+        )
+        val quietRange = AutoAdaptiveTenMarketState(
+            AutoAdaptiveTenRegime.LOW_VOLATILITY, compressionRatio = 1.0
+        )
+        assertTrue(AtlasAutoStrategyPool.candidateIdsFor(trendLike).any {
+            IndependentStrategyCatalogue.byId(it)?.family == IndependentStrategyFamily.TREND
+        })
+        assertTrue(AtlasAutoStrategyPool.candidateIdsFor(rangeLike).any {
+            IndependentStrategyCatalogue.byId(it)?.family == IndependentStrategyFamily.RANGE
+        })
+        assertTrue(AtlasAutoStrategyPool.candidateIdsFor(quietRange).any {
+            IndependentStrategyCatalogue.byId(it)?.family == IndependentStrategyFamily.RANGE
+        })
+        assertTrue(AtlasAutoStrategyPool.candidateIdsFor(
+            AutoAdaptiveTenMarketState(AutoAdaptiveTenRegime.ABNORMAL_VOLATILITY)
+        ).isEmpty())
+    }
+
     @Test fun sameRegimeNeverReplacesTheCommittedOwnerWithAnotherCandidate() {
         val latch=StrategyOwnerLatch(); val enabled=setOf("T01","T02")
         assertTrue(latch.observe("EURUSD",100L,"TREND",enabled).mayChooseNewOwner)
