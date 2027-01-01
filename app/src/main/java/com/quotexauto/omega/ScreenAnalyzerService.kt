@@ -837,11 +837,10 @@ class ScreenAnalyzerService : Service() {
                     chartMinuteAligned &&
                     pairConfirmedForSession && timeframeConfirmedForSession &&
                     activeTimeframe == "M1" &&
-                    diagnostics.visualFreezeFrames < 7 &&
-                    diagnostics.acceptedCandles >= 4 &&
-                    diagnostics.detectionQuality >= 0.55 &&
-                    diagnostics.geometryQuality >= 0.55 &&
-                    rawAnalysis.closedCandles.size >= AtlasStrategyRouter.REQUIRED_CANDLES &&
+                    // Use the very same frame-quality decision that guards entry.
+                    // Lower journal-only thresholds can contaminate learning with
+                    // outcomes derived from an unreliable screenshot.
+                    frameQuality.accepted &&
                     (rawAnalysis.allCandles.lastOrNull()?.trackId ?: 0L) > 0L &&
                     BollingerMaEngine.mapClosedBarsToQuotexMinutes(
                         rawAnalysis.closedCandles, syncedQuotexNow
@@ -850,6 +849,10 @@ class ScreenAnalyzerService : Service() {
                 // Journal a new paper signal only once at the lock event, never on
                 // every changing internal frame.
                 if (journalInputValid) {
+                    SignalReplayJournal.bindTargetTrack(
+                        applicationContext, activePair, intervalId,
+                        rawAnalysis.allCandles.lastOrNull()?.trackId ?: 0L
+                    )
                     SignalReplayJournal.resolveMatured(
                         applicationContext, activePair, intervalId,
                         rawAnalysis.closedCandles.lastOrNull()

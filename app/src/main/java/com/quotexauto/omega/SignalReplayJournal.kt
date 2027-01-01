@@ -58,6 +58,10 @@ object SignalReplayJournal {
             .put("strength", decision.strengthScore)
             .put("reason", decision.reason.take(220))
             .put("candles", candles)
+            // The source track is the pre-entry forming candle. The target track
+            // is bound later, only after the chart enters the exact target minute.
+            .put("sourceTrackId", forming?.trackId ?: 0L)
+            .put("targetTrackId", 0L)
             .put("status", "PENDING")
             .put("outcome", "")
             .put("created", System.currentTimeMillis()))
@@ -65,6 +69,52 @@ object SignalReplayJournal {
         val start = (rows.length() - MAX_ROWS).coerceAtLeast(0)
         for (i in start until rows.length()) bounded.put(rows.getJSONObject(i))
         prefs.edit().putString(KEY_ROWS, bounded.toString()).apply()
+    }
+
+    /**
+     * Bind the target candle's visual identity only inside its own M1 interval.
+     * A same-minute candle that still carries the source track ID is rejected.
+     * If tracking changes identity again before close, the replay row is invalidated.
+     */
+    @Synchronized
+    fun bindTargetTrack(
+        context: Context,
+        pair: String,
+        observedIntervalId: Long,
+        formingTrackId: Long
+    ) {
+        if (pair.isBlank() || pair.equals("غير محدد", ignoreCase = true) ||
+            observedIntervalId <= 0L || formingTrackId <= 0L
+        ) return
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val rows = readJson(prefs.getString(KEY_ROWS, null))
+        val cleanPair = pair.trim().uppercase(Locale.ROOT)
+        var changed = false
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            if (row.optString("pair") != cleanPair ||
+                row.optString("status") != "PENDING" ||
+                row.optLong("target") != observedIntervalId
+            ) continue
+            val targetTrack = PaperOutcomeEvaluator.targetTrackForInterval(
+                row.optLong("target"),
+                observedIntervalId,
+                row.optLong("sourceTrackId"),
+                formingTrackId
+            ) ?: continue
+            val existingTrack = row.optLong("targetTrackId")
+            when {
+                existingTrack <= 0L -> {
+                    row.put("targetTrackId", targetTrack)
+                    changed = true
+                }
+                existingTrack != targetTrack -> {
+                    row.put("status", "STALE").put("outcome", "TARGET_TRACK_CHANGED")
+                    changed = true
+                }
+            }
+        }
+        if (changed) prefs.edit().putString(KEY_ROWS, rows.toString()).apply()
     }
 
     @Synchronized
@@ -89,6 +139,15 @@ object SignalReplayJournal {
                 changed = true
                 continue
             }
+            val expectedTargetTrackId = row.optLong("targetTrackId")
+            // If the target track was never observed or this is a different bar,
+            // keep the row pending until the next interval marks it stale. Never
+            // score a neighbouring candle as the outcome of this signal.
+            if (expectedTargetTrackId <= 0L ||
+                !PaperOutcomeEvaluator.isTargetCandleObserved(
+                    expectedTargetTrackId, latestClosedCandle.trackId
+                )
+            ) continue
             val outcome = PaperOutcomeEvaluator.evaluateTargetCandle(
                 row.optString("direction"), latestClosedCandle
             )

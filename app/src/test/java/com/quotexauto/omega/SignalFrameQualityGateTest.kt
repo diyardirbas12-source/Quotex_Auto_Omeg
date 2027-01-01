@@ -29,28 +29,42 @@ class SignalFrameQualityGateTest {
     }
 
     @Test
-    fun acceptsModerateButUsableDetectionGeometryAndTrackingQuality() {
+    fun acceptsOnlyFramesAtOrAboveTheConservativeVisualThresholds() {
         assertTrue(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(detectionQuality = 0.61), 40, 40
+            diagnostics().copy(detectionQuality = 0.80), 40, 40
         ).accepted)
         assertTrue(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(geometryQuality = 0.59), 40, 40
+            diagnostics().copy(geometryQuality = 0.75), 40, 40
         ).accepted)
         assertTrue(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(trackingContinuity = 0.46), 40, 40
+            diagnostics().copy(trackingContinuity = 0.55), 40, 40
         ).accepted)
     }
 
     @Test
-    fun stillRejectsFramesBelowTheRelaxedVisualThresholds() {
+    fun rejectsFramesBelowAnyConservativeVisualThreshold() {
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(detectionQuality = 0.59), 40, 40
+            diagnostics().copy(detectionQuality = 0.79), 40, 40
         ).accepted)
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(geometryQuality = 0.57), 40, 40
+            diagnostics().copy(geometryQuality = 0.74), 40, 40
         ).accepted)
         assertFalse(SignalFrameQualityGate.evaluate(
-            diagnostics().copy(trackingContinuity = 0.44), 40, 40
+            diagnostics().copy(trackingContinuity = 0.54), 40, 40
+        ).accepted)
+    }
+
+    @Test
+    fun rejectsNegativeDiagnosticCountersAndTooManyFreezeFrames() {
+        assertFalse(SignalFrameQualityGate.evaluate(
+            diagnostics().copy(acceptedCandles = -1), 40, 40
+        ).accepted)
+        assertFalse(SignalFrameQualityGate.evaluate(
+            diagnostics().copy(rejectedCandles = -1), 40, 40
+        ).accepted)
+        assertFalse(SignalFrameQualityGate.evaluate(
+            diagnostics().copy(visualFreezeFrames = SignalFrameQualityGate.MAX_FREEZE_FRAMES + 1),
+            40, 40
         ).accepted)
     }
 

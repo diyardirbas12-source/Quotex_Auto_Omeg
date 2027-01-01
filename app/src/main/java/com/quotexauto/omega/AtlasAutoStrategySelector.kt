@@ -171,14 +171,28 @@ object AtlasAutoStrategySelector {
 
         fun add(optionId: String, decision: IndicatorDecision, minimumScore: Int) {
             val option = AtlasStrategyCatalogue.find(optionId) ?: return
-            if ((decision.signal == "UP" || decision.signal == "DOWN") &&
-                decision.strengthScore >= minimumScore
-            ) {
-                candidates.add(Candidate(option, decision))
+            val directionalAndQualified =
+                (decision.signal == "UP" || decision.signal == "DOWN") &&
+                    decision.strengthScore >= minimumScore
+            if (directionalAndQualified) {
+                // Screen out engines whose pair/regime evidence has already crossed
+                // the conservative statistical stop. This happens before ranking,
+                // so AUTO can select another qualified independent engine instead
+                // of choosing a paused engine and then returning WAIT at publication.
+                val payoutAdmission = PayoutAwareSignalGate.evaluate(
+                    context, pair, option.name, decision.marketRegime
+                )
+                if (payoutAdmission.allowed) {
+                    candidates.add(Candidate(option, decision))
+                } else {
+                    attemptDiagnostics.add(
+                        AtlasStrategyAutoDisplayName(optionId) + ": " + payoutAdmission.reason
+                    )
+                }
             } else {
                 val reason = decision.reason.replace('\n', ' ').take(104)
                 attemptDiagnostics.add(
-                    AtlasAutoStrategyPool.displayName(optionId) +
+                    AtlasStrategyAutoDisplayName(optionId) +
                         ": " + reason + " [" + decision.strengthScore + "/100]"
                 )
             }

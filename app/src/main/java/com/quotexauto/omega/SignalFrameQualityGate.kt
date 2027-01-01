@@ -12,11 +12,14 @@ data class SignalFrameQualityAssessment(
 )
 
 object SignalFrameQualityGate {
-    const val MIN_DETECTION_QUALITY = 0.60
-    const val MIN_GEOMETRY_QUALITY = 0.58
-    const val MIN_TRACKING_CONTINUITY = 0.45
-    const val MAX_REJECTED_RATIO = 0.50
-    const val MAX_FREEZE_FRAMES = 6
+    // Conservative thresholds intentionally align with the app's strict visual
+    // qualification policy. A weak screenshot must not become a paper outcome
+    // and then train the per-pair strategy learner with a possibly wrong candle.
+    const val MIN_DETECTION_QUALITY = 0.80
+    const val MIN_GEOMETRY_QUALITY = 0.75
+    const val MIN_TRACKING_CONTINUITY = 0.55
+    const val MAX_REJECTED_RATIO = 0.25
+    const val MAX_FREEZE_FRAMES = 4
 
     fun evaluate(
         diagnostics: FrameDiagnostics,
@@ -25,6 +28,12 @@ object SignalFrameQualityGate {
     ): SignalFrameQualityAssessment {
         if (closedCandleCount < requiredClosedCandles) {
             return reject("تاريخ الشموع المغلقة غير كافٍ: ${closedCandleCount}/${requiredClosedCandles}.")
+        }
+        if (diagnostics.acceptedCandles < 0 ||
+            diagnostics.rejectedCandles < 0 ||
+            diagnostics.visualFreezeFrames < 0
+        ) {
+            return reject("عدادات اكتشاف الشموع أو الإطارات غير صالحة؛ أُوقف قبول الإشارة.")
         }
         if (diagnostics.acceptedCandles < requiredClosedCandles + 1) {
             return reject(
