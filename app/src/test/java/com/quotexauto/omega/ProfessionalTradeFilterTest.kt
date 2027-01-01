@@ -15,8 +15,8 @@ class ProfessionalTradeFilterTest {
         val trigger = candle(
             x = 81,
             open = previous.close,
-            close = previous.close + 0.055,
-            high = previous.close + 0.09,
+            close = previous.close + 0.025,
+            high = previous.close + 0.050,
             low = previous.close - 0.025
         )
         val assessment = ProfessionalTradeFilter.evaluate(

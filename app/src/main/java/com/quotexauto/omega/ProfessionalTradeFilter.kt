@@ -24,10 +24,10 @@ data class ProfessionalTradeAssessment(
 
 object ProfessionalTradeFilter {
     const val REQUIRED_HISTORY = 50
-    const val MIN_SETUP_SCORE = 56
-    private const val MIN_OBSTACLE_ROOM_ATR = 0.22
-    private const val MAX_VOLATILITY_RATIO = 2.50
-    private const val MIN_VOLATILITY_RATIO = 0.35
+    const val MIN_SETUP_SCORE = 48
+    private const val MIN_OBSTACLE_ROOM_ATR = 0.10
+    private const val MAX_VOLATILITY_RATIO = 3.10
+    private const val MIN_VOLATILITY_RATIO = 0.25
 
     fun evaluate(
         history: List<VisualCandle>,
@@ -161,7 +161,7 @@ object ProfessionalTradeFilter {
 
         val triggerRangeAtr = candleRange / atr
         val extensionAtr = abs(trigger.close - ema21.last()) / atr
-        val extensionLimit = if (reversalStyle) 3.10 else 2.65
+        val extensionLimit = if (reversalStyle) 3.40 else 3.05
         val extensionPoints = when {
             extensionAtr <= 0.90 -> 11
             extensionAtr <= 1.35 -> 8
@@ -190,7 +190,7 @@ object ProfessionalTradeFilter {
         if (volatilityRatio < MIN_VOLATILITY_RATIO || volatilityRatio > MAX_VOLATILITY_RATIO) {
             hardBlocks += "التذبذب شاذ بالنسبة إلى خطه الأساسي (${format(volatilityRatio)}× ATR)"
         }
-        if (triggerRangeAtr > 2.80) {
+        if (triggerRangeAtr > 3.30) {
             hardBlocks += "مدى الشمعة الجارية صادم (${format(triggerRangeAtr)} ATR)؛ خطر مطاردة حركة ممتدة"
         }
         if (extensionAtr > extensionLimit) {

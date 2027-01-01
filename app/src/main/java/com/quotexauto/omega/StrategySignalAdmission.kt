@@ -9,7 +9,7 @@ package com.quotexauto.omega
  */
 object StrategySignalAdmission {
     /** Minimum technical setup score required before any strategy can publish an entry. */
-    const val MINIMUM_ENTRY_SCORE = 70
+    const val MINIMUM_ENTRY_SCORE = 64
 
     fun canPublish(frameReady: Boolean, decision: IndicatorDecision): Boolean =
         frameReady &&

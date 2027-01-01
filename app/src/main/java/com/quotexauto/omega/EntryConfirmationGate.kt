@@ -15,7 +15,7 @@ internal data class EntryConfirmationAssessment(
 /**
  * Second-stage entry validation. A pre-close candidate is only a preparation
  * signal; it becomes an entry only after the new target candle has started and
- * its live body/close location agrees across several fresh screen frames.
+ * its live body/close location agrees across two fresh, independent screen frames.
  *
  * OHLC values are chart-relative coordinates supplied by ChartVisionAnalyzer.
  * This gate validates observed direction; it cannot predict future price moves.
@@ -24,7 +24,7 @@ internal class EntryConfirmationGate(
     private val intervalMillis: Long = 60_000L,
     private val minimumDelayMillis: Long = 1_500L,
     private val confirmationDeadlineMillis: Long = 6_000L,
-    private val requiredObservations: Int = 3,
+    private val requiredObservations: Int = 2,
     private val minimumFrameSpacingMillis: Long = 150L,
     private val maximumFrameGapMillis: Long = 1_200L,
     private val minimumBodyRatio: Double = 0.12,

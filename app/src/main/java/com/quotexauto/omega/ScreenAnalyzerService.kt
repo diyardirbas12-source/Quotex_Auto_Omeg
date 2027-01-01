@@ -834,6 +834,22 @@ class ScreenAnalyzerService : Service() {
                         (stableDecision.signal == "UP" || stableDecision.signal == "DOWN")
                 val hasLiveCandidate =
                     rawAnalysis.decision.signal == "UP" || rawAnalysis.decision.signal == "DOWN"
+                // Show only a candidate that has already passed all pre-close gates.
+                // PREPARE is informational and is never rendered as an executable ENTRY.
+                val preparedForDisplay = when {
+                    pendingEntryDecision != null && pendingEntryTargetIntervalId == intervalId ->
+                        pendingEntryDecision
+                    minuteLatch.isLockedFor(nextIntervalId) ->
+                        minuteLatch.decisionFor(nextIntervalId)
+                    else -> null
+                }?.takeIf { it.signal == "UP" || it.signal == "DOWN" }?.let { prepared ->
+                    prepared.copy(
+                        signal = if (prepared.signal == "UP") "PREPARE_UP" else "PREPARE_DOWN",
+                        directionBias = prepared.directionBias + " — توقع مبدئي، ليس دخولاً مؤكداً",
+                        reason = prepared.reason +
+                            " | PREPARE فقط: لا تدخل حتى تظهر ENTRY بعد تأكيد شمعة الهدف."
+                    )
+                }
                 val displayDecision = when {
                     !quotexClockReady -> AtlasStrategyRouter.waitDecision(
                         "ساعة الشاشة غير متزامنة؛ لا أعرض إشارة دخول قبل قراءتين حديثتين ومتوافقتين.",
@@ -870,6 +886,7 @@ class ScreenAnalyzerService : Service() {
                         )
                     }
                     hasLockedSignal -> stableDecision
+                    preparedForDisplay != null -> preparedForDisplay
                     hasLiveCandidate -> rawAnalysis.decision.copy(
                         signal = "SCAN",
                         directionBias = rawAnalysis.decision.directionBias + " — مرشح غير مقفل",
@@ -1569,22 +1586,26 @@ class ScreenAnalyzerService : Service() {
         clockSynced: Boolean
     ) {
         val decision = analysis.decision
+        val isPreparedSignal = decision.signal == "PREPARE_UP" || decision.signal == "PREPARE_DOWN"
         val hasSignal = decision.signal == "UP" || decision.signal == "DOWN"
-        // A confirmed entry always takes display priority. Forecasts are a separate
-        // informational channel and must never visually override or contradict ENTRY.
+        // A confirmed entry always takes display priority. PREPARE is never shown as ENTRY.
         val direction = when {
             decision.closedCandles < AtlasStrategyRouter.REQUIRED_CANDLES ||
                 analysis.diagnostics.visualFreezeFrames >= 7 -> "NO DATA"
             decision.signal == "UP" -> "ENTRY CALL ↑"
             decision.signal == "DOWN" -> "ENTRY PUT ↓"
+            decision.signal == "PREPARE_UP" -> "PREPARE CALL · WAIT"
+            decision.signal == "PREPARE_DOWN" -> "PREPARE PUT · WAIT"
             decision.forecastDirection == "UP" -> "PRED CALL ↑ · NOT ENTRY"
             decision.forecastDirection == "DOWN" -> "PRED PUT ↓ · NOT ENTRY"
             else -> "WAIT"
         }
         signalText?.text = direction
         signalText?.setTextColor(when {
-            decision.signal == "UP" -> android.graphics.Color.rgb(65, 220, 145)
-            decision.signal == "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
+            decision.signal == "UP" || decision.signal == "PREPARE_UP" ->
+                android.graphics.Color.rgb(65, 220, 145)
+            decision.signal == "DOWN" || decision.signal == "PREPARE_DOWN" ->
+                android.graphics.Color.rgb(255, 100, 110)
             decision.forecastDirection == "UP" -> android.graphics.Color.rgb(65, 220, 145)
             decision.forecastDirection == "DOWN" -> android.graphics.Color.rgb(255, 100, 110)
             else -> android.graphics.Color.rgb(255, 200, 105)
@@ -1594,6 +1615,7 @@ class ScreenAnalyzerService : Service() {
         val expiryClock = formatUtc(targetEntryAtMillis + 60_000L)
         val entryLabel = when {
             !clockSynced -> "توقيت Quotex UTC: غير متزامن"
+            isPreparedSignal -> "توقع مبدئي فقط — لا تدخل قبل ENTRY"
             !hasSignal -> "لا يوجد دخول بعد"
             else -> "الدخول: " + entryClock + " UTC"
         }
@@ -1608,8 +1630,10 @@ class ScreenAnalyzerService : Service() {
             formatUtc(decision.forecastTargetIntervalId * 60_000L)
         } else "—"
         val entryText = when (decision.signal) {
-            "UP" -> "CALL مقفلة"
-            "DOWN" -> "PUT مقفلة"
+            "UP" -> "CALL مؤكدة"
+            "DOWN" -> "PUT مؤكدة"
+            "PREPARE_UP" -> "PREPARE CALL — انتظر ENTRY، لا تدخل الآن"
+            "PREPARE_DOWN" -> "PREPARE PUT — انتظر ENTRY، لا تدخل الآن"
             else -> "WAIT — لا يوجد دخول مؤهل"
         }
         detailsText?.text =
@@ -1635,6 +1659,9 @@ class ScreenAnalyzerService : Service() {
                 "اختر إطار M1 في Quotex؛ النسخة الحالية تحتاج 40 شمعة M1 مغلقة على الأقل لتصنيف السوق واختيار المحرك المستقل."
             decision.closedCandles < AtlasStrategyRouter.REQUIRED_CANDLES ->
                 "اعرض 40 شمعة M1 مغلقة على الأقل؛ المحركات تحتاج الآن 35–40 شمعة تاريخية بحسب المؤشر."
+            isPreparedSignal ->
+                "توقع مبدئي " + (if (decision.signal == "PREPARE_UP") "CALL" else "PUT") +
+                    " للدقيقة المستهدفة؛ لا تدخل حتى تظهر ENTRY بعد التأكيد."
             hasSignal ->
                 "دقيقة الدخول " + entryClock + " UTC • انتهاء دقيقة " + expiryClock + " UTC."
             else ->

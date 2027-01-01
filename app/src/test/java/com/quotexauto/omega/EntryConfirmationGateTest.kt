@@ -10,16 +10,14 @@ class EntryConfirmationGateTest {
     private val boundary = target * 60_000L
 
     @Test
-    fun confirmsOnlyAfterThreeFreshAlignedFramesAfterTheTargetMinuteStarts() {
+    fun confirmsAfterTwoFreshAlignedFramesAfterTheTargetMinuteStarts() {
         val gate = EntryConfirmationGate()
         val first = gate.observe("EURUSD|AUTO|Alligator", target, "UP", 1, boundary + 1_500L, candle(50.0, 62.0))
         val second = gate.observe("EURUSD|AUTO|Alligator", target, "UP", 2, boundary + 1_800L, candle(50.0, 62.0))
-        val third = gate.observe("EURUSD|AUTO|Alligator", target, "UP", 3, boundary + 2_100L, candle(50.0, 62.0))
 
         assertEquals(EntryConfirmationStatus.WAITING, first.status)
-        assertEquals(EntryConfirmationStatus.WAITING, second.status)
-        assertEquals(EntryConfirmationStatus.CONFIRMED, third.status)
-        assertTrue(third.reason.contains("بعد بداية شمعة الهدف"))
+        assertEquals(EntryConfirmationStatus.CONFIRMED, second.status)
+        assertTrue(second.reason.contains("بعد بداية شمعة الهدف"))
     }
 
     @Test
