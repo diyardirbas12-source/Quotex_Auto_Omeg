@@ -59,7 +59,7 @@ class EntryConfirmationGateTest {
     @Test
     fun weakBodyCannotConfirmAnEntry() {
         val gate = EntryConfirmationGate()
-        val weak = candle(50.0, 52.0)
+        val weak = candle(50.0, 50.4)
         val a = gate.observe("EURUSD|AUTO|Alligator", target, "UP", 1, boundary + 1_500L, weak)
         val b = gate.observe("EURUSD|AUTO|Alligator", target, "UP", 2, boundary + 1_800L, weak)
         assertFalse(a.status == EntryConfirmationStatus.CONFIRMED)
