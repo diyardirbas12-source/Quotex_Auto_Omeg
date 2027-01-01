@@ -205,9 +205,10 @@ internal class EntryConfirmationGate(
 
         if (matchingObservations >= requiredObservations) {
             terminalStatus = EntryConfirmationStatus.CONFIRMED
+            val directionLabel = if (direction == "UP") "CALL" else "PUT"
             return assessment(
                 EntryConfirmationStatus.CONFIRMED, elapsed,
-                "تأكد اتجاه ${if (direction == "UP") "CALL" else "PUT"} بعد بداية شمعة الهدف عبر $requiredObservations إطارات مستقلة."
+                "تأكد اتجاه $directionLabel بعد بداية شمعة الهدف عبر $requiredObservations إطارات مستقلة."
             )
         }
 
