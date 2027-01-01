@@ -624,6 +624,8 @@ class ScreenAnalyzerService : Service() {
                 val visualReady = frameQuality.accepted
                 val frameReady =
                     quotexClockReady &&
+                        pairConfirmedForSession &&
+                        timeframeConfirmedForSession &&
                         chartMinuteAligned &&
                         historyReady &&
                         visualReady
