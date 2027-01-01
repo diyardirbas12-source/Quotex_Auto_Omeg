@@ -62,7 +62,7 @@ object AtlasStrategyCatalogue {
     fun find(id: String): AtlasStrategyOption? = options.firstOrNull { it.id == id }
     fun byName(name: String): AtlasStrategyOption? = options.firstOrNull { it.name == name }
     fun title(id: String): String = when (id) {
-        AUTO_ID -> "AUTO ADAPTIVE · 10 استراتيجيات مستقلة حسب حالة السوق والأداء"
+        AUTO_ID -> "AUTO ADAPTIVE · 100 استراتيجية مستقلة مع منع التشابه وتثبيت المحرك"
         else -> find(id)?.name ?: "استراتيجية غير معروفة"
     }
     fun category(id: String): String = find(id)?.category ?: "تلقائي"

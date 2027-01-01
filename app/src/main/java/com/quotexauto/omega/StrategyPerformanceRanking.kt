@@ -152,6 +152,28 @@ object StrategyPerformanceRanking {
         )
     }
 
+    /**
+     * Ranks each independent candidate separately. The caller can apply the
+     * historical diversity guard to this ordered list before committing one owner.
+     */
+    fun rankAll(
+        candidates: List<CandidateScore>,
+        marketRegime: String?,
+        context: Context?,
+        pair: String
+    ): List<Selection> {
+        return candidates.distinctBy { it.strategyName }
+            .mapNotNull { candidate ->
+                selectBest(listOf(candidate), marketRegime, context, pair)
+            }
+            .sortedWith(
+                compareByDescending<Selection> { it.combinedScore }
+                    .thenByDescending { it.setupScore }
+                    .thenByDescending { it.samples }
+                    .thenBy { it.strategyName }
+            )
+    }
+
     fun select(
         candidates: List<StandaloneM1Strategy>,
         marketRegime: String?,

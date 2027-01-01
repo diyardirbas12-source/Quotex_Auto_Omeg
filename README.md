@@ -75,3 +75,14 @@ AUTO ADAPTIVE continues to select and evaluate one independent strategy at a tim
 When at least 40 valid closed M1 candles, a valid forming candle, a synchronized Quotex clock, and a verified M1 chart are available, Q-ENGINE computes a separate UP/DOWN forecast for the next M1 candle. The forecast layer uses EMA trend, short-horizon momentum, price-path efficiency, the forming candle's body/close location, and regime-weighted mean reversion. It is not one of the ten entry strategies and does not change their independent entry conditions.
 
 The overlay labels this separately as `PRED CALL` or `PRED PUT`; `ENTRY WAIT` still means no strategy-qualified trade. A forecast is frozen for its target minute during the finalization window and is later scored against that pair's observed closed-candle direction. The app keeps the latest 100 resolved forecasts per pair. Its 0–100 forecast-strength value is a technical score, not a probability of success. Invalid, stale, misaligned, or insufficient screen data suppresses forecasting rather than fabricating a direction.
+
+
+## AUTO ADAPTIVE 100: isolated strategy ownership and diversity
+
+AUTO routes to all 100 standalone engines by their independent family: trend, range, breakout, reversal, or momentum. Only engines belonging to the classified market family are evaluated. Each engine keeps its own rule and pair/regime performance record; no directional votes or averaged signals are used.
+
+When a setup is selected, one strategy remains responsible for that asset pair while the market regime remains stable. A new owner is permitted only after a different tradeable regime is confirmed across two consecutive M1 intervals, or when the user explicitly disables the current engine. During a pending regime change, entry signals are suppressed rather than silently switching between similar engines.
+
+Before selection, the AUTO shortlist is deduplicated using historical directional signal fingerprints. A pair is treated as behaviorally redundant only when the rules repeatedly emit the same direction on overlapping historical candles with sufficient sample coverage. This is a behavioral filter, not proof that the underlying rule definitions are mathematically identical.
+
+The existing pair-and-regime performance ranking is retained. The 60% figure is a validation target only: it is described as supported only when the sample count and conservative Wilson lower confidence bound meet the configured criterion. No target win rate is guaranteed.

@@ -41,6 +41,11 @@ object AtlasAutoStrategySelector {
         }
 
     private val minuteSelectionLatch = MinuteAutoSelectionLatch()
+    private val strategyOwnerLatch = StrategyOwnerLatch()
+    private var closedSetupCacheKey: String = ""
+    private var closedSetupCacheIds: Set<String> = emptySet()
+    private const val DIVERSITY_LOOKBACK = 16
+    private const val MAX_DIVERSITY_CANDIDATES = 16
 
     @Synchronized
     fun select(
@@ -60,7 +65,7 @@ object AtlasAutoStrategySelector {
         if (closedCandles.size < AtlasStrategyRouter.REQUIRED_CANDLES) {
             return AtlasAutoSelectionResult(
                 null, "بيانات غير كافية", 0, 0,
-                "AUTO ADAPTIVE 10 يحتاج إلى " + AtlasStrategyRouter.REQUIRED_CANDLES +
+                "AUTO ADAPTIVE 100 يحتاج إلى " + AtlasStrategyRouter.REQUIRED_CANDLES +
                     " شمعة M1 مغلقة على الأقل؛ المتاح " + closedCandles.size + "."
             )
         }
@@ -81,11 +86,61 @@ object AtlasAutoStrategySelector {
 
         val state = AutoAdaptiveTenMarketClassifier.classify(closedCandles, formingCandle)
         val regime = state.regime
-        val candidateIds = AutoAdaptiveTenStrategyRegistry.candidateIdsFor(regime)
+
+        if (regime in setOf(
+                AutoAdaptiveTenRegime.LOW_VOLATILITY,
+                AutoAdaptiveTenRegime.ABNORMAL_VOLATILITY,
+                AutoAdaptiveTenRegime.TRANSITIONAL,
+                AutoAdaptiveTenRegime.INSUFFICIENT_DATA
+            )
+        ) {
+            val result = AtlasAutoSelectionResult(
+                null, regime.label, 0, 0,
+                "AUTO ADAPTIVE 1000: حالة السوق " + regime.label +
+                    " غير مناسبة للدخول؛ تم إيقاف الإشارات دون تغيير المحرك المسؤول."
+            )
+            cachedKey = key
+            cachedResult = result
+            return retainForMinute(result)
+        }
+
+        val ownerState = if (minuteIntervalId != null &&
+            !pair.equals("غير محدد", ignoreCase = true)
+        ) {
+            strategyOwnerLatch.observe(pair, minuteIntervalId, regime.name, enabledIds)
+        } else null
+
+        ownerState?.strategyId?.let { ownerId ->
+            val ownerOption = AtlasStrategyCatalogue.find(ownerId)
+            if (ownerOption != null) {
+                val committedLabel = AutoAdaptiveTenRegime.values()
+                    .firstOrNull { it.name == ownerState.committedRegime }?.label
+                    ?: regime.label
+                val pendingLabel = ownerState.pendingRegime?.let { pending ->
+                    AutoAdaptiveTenRegime.values().firstOrNull { it.name == pending }?.label ?: pending
+                }
+                val explanation = if (pendingLabel == null) {
+                    "لن يتغير المحرك لمجرد ظهور مرشح آخر؛ ستُقيّم هذه الاستراتيجية وحدها."
+                } else {
+                    "رُصد تغير محتمل إلى " + pendingLabel +
+                        "؛ يبقى المحرك الحالي مسؤولاً حتى تأكيد الحالة الجديدة عبر فترتي M1 متتاليتين."
+                }
+                val result = AtlasAutoSelectionResult(
+                    ownerOption, committedLabel, 0, 0,
+                    "AUTO ADAPTIVE 1000: المحرك المسؤول المقفل هو " + ownerOption.name +
+                        " للزوج " + pair + " وحالة السوق " + committedLabel + ". " + explanation
+                )
+                cachedKey = key
+                cachedResult = result
+                return retainForMinute(result)
+            }
+        }
+
+        val candidateIds = AtlasAutoStrategyPool.candidateIdsFor(regime)
         if (candidateIds.isEmpty()) {
             val result = AtlasAutoSelectionResult(
                 null, regime.label, 0, 0,
-                "AUTO ADAPTIVE 10: حالة السوق هي " + regime.label +
+                "AUTO ADAPTIVE 100: حالة السوق هي " + regime.label +
                     "؛ لا توجد استراتيجية دخول مناسبة لهذه الحالة أو أن البيانات لا تسمح بدخول منضبط. لم تُفرض إشارة."
             )
             cachedKey = key
@@ -94,23 +149,13 @@ object AtlasAutoStrategySelector {
         }
 
         val setupBase = IndicatorEngine.waitDecision(
-            "ترتيب إعدادات AUTO ADAPTIVE 10 من الشموع المغلقة؛ كل محرك مستقل.",
+            "ترتيب إعدادات AUTO ADAPTIVE 100 من الشموع المغلقة؛ كل محرك مستقل.",
             closedCandles.size
         )
         val candidates = ArrayList<Candidate>(candidateIds.size)
         val attemptDiagnostics = ArrayList<String>(candidateIds.size)
 
-        fun baseMinimum(optionId: String): Int = when (optionId) {
-            "ALLIGATOR" -> M1AlligatorStrategy.MIN_SCORE
-            "MACD_HISTOGRAM", "SUPERTREND" -> 70
-            "BOLLINGER" -> BollingerMaAdaptiveLearner.tuning(
-                context, BollingerBandsOnlyStrategy.SETUP_KEY, pair
-            ).minimumScore
-            "MOVING_AVERAGE" -> BollingerMaAdaptiveLearner.tuning(
-                context, MovingAverageOnlyStrategy.SETUP_KEY, pair
-            ).minimumScore
-            else -> 56
-        }
+        fun baseMinimum(optionId: String): Int = 56
 
         fun add(optionId: String, decision: IndicatorDecision, minimumScore: Int) {
             val option = AtlasStrategyCatalogue.find(optionId) ?: return
@@ -121,87 +166,42 @@ object AtlasAutoStrategySelector {
             } else {
                 val reason = decision.reason.replace('\n', ' ').take(104)
                 attemptDiagnostics.add(
-                    AutoAdaptiveTenStrategyRegistry.displayName(optionId) +
+                    AtlasAutoStrategyPool.displayName(optionId) +
                         ": " + reason + " [" + decision.strengthScore + "/100]"
                 )
             }
         }
 
+        val closedEligibleIds = closedSetupEligibleIds(
+            context, pair, closedCandles, regime, candidateIds, enabledIds, minuteIntervalId
+        )
         candidateIds.forEach { optionId ->
             if (optionId !in enabledIds) {
-                attemptDiagnostics.add(
-                    AutoAdaptiveTenStrategyRegistry.displayName(optionId) + ": معطّلة يدويًا."
-                )
+                attemptDiagnostics.add(AtlasAutoStrategyPool.displayName(optionId) + ": معطّلة يدويًا.")
                 return@forEach
             }
-
+            if (optionId !in closedEligibleIds) {
+                attemptDiagnostics.add(AtlasAutoStrategyPool.displayName(optionId) + ": لا يوجد إعداد مؤهل في الشموع المغلقة.")
+                return@forEach
+            }
+            val engine = IndependentStrategyCatalogue.byId(optionId)
+            if (engine == null) {
+                attemptDiagnostics.add(optionId + ": المحرك غير موجود في كتالوج المئة.")
+                return@forEach
+            }
             val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
                 context, optionId, pair, regime.name, baseMinimum(optionId)
             )
-
-            // Each shortlisted engine receives the live forming candle. WAIT remains
-            // retryable; only the first valid engine is latched for the rest of M1.
-            val decision: IndicatorDecision? = when (optionId) {
-                "ALLIGATOR" -> M1AlligatorStrategy.evaluate(
-                    visibleClosedCandles = closedCandles,
-                    diagnosticBase = setupBase,
-                    formingCandle = formingCandle,
-                    minimumScore = minimum
-                )
-
-                "SUPERTREND" -> SupertrendIndependentStrategy.evaluate(
-                    closedCandles, formingCandle, setupBase, minimum
-                )
-
-                "MACD_HISTOGRAM" -> MacdHistogramIndependentStrategy.evaluate(
-                    closedCandles, formingCandle, setupBase, minimum
-                )
-
-                "BOLLINGER" -> {
-                    val tuning = BollingerMaAdaptiveLearner.tuning(
-                        context, BollingerBandsOnlyStrategy.SETUP_KEY, pair
-                    )
-                    BollingerBandsOnlyStrategy.evaluate(
-                        closedCandles, formingCandle,
-                        tuning.copy(minimumScore = minimum), setupBase
-                    )
-                }
-
-                "MOVING_AVERAGE" -> {
-                    val tuning = BollingerMaAdaptiveLearner.tuning(
-                        context, MovingAverageOnlyStrategy.SETUP_KEY, pair
-                    )
-                    MovingAverageOnlyStrategy.evaluate(
-                        closedCandles, formingCandle,
-                        tuning.copy(minimumScore = minimum), setupBase
-                    )
-                }
-
-                else -> {
-                    val engine = IndependentStrategyCatalogue.byId(optionId)
-                    if (engine != null) {
-                        engine.evaluate(
-                            closedCandles, formingCandle, setupBase,
-                            minimumScore = minimum
-                        )
-                    } else null
-                }
-            }
-
-            if (decision != null) {
-                add(optionId, decision, minimum)
-            } else {
-                attemptDiagnostics.add(
-                    AutoAdaptiveTenStrategyRegistry.displayName(optionId) +
-                        ": بيانات غير كافية لتقييم هذا المحرك."
-                )
-            }
+            val decision = engine.evaluate(
+                closedCandles, formingCandle, setupBase, minimumScore = minimum
+            )
+            add(optionId, decision, minimum)
         }
 
         if (candidates.isEmpty()) {
             val result = AtlasAutoSelectionResult(
                 null, regime.label, 0, 0,
-                "AUTO ADAPTIVE 10: حالة السوق " + regime.label +
+                "AUTO ADAPTIVE 100: حالة السوق " + regime.label +
                     "؛ فُحصت " + candidateIds.size +
                     " محركات مستقلة على الشموع المغلقة والشمعة الجارية، ولم يجتز أي إعداد شروطه. " +
                     state.liveDiagnostic + " تفاصيل الفحص: " +
@@ -213,7 +213,7 @@ object AtlasAutoStrategySelector {
             return retainForMinute(result)
         }
 
-        val ranked = StrategyPerformanceRanking.selectBest(
+        val rankingOrder = StrategyPerformanceRanking.rankAll(
             candidates = candidates.map {
                 StrategyPerformanceRanking.CandidateScore(
                     strategyName = it.option.name,
@@ -224,29 +224,55 @@ object AtlasAutoStrategySelector {
             context = context,
             pair = pair
         )
-        val selected = ranked?.let { choice ->
-            candidates.firstOrNull { it.option.name == choice.strategyName }
+        val idByName = candidates.associate { it.option.name to it.option.id }
+        val rankedIds = rankingOrder.mapNotNull { idByName[it.strategyName] }
+        val fingerprints = rankedIds.take(MAX_DIVERSITY_CANDIDATES).associateWith { id ->
+            val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
+                context, id, pair, regime.name, 56
+            )
+            historicalSignalFingerprint(id, closedCandles, minimum)
+        }
+        val diversity = StrategyDiversityGuard.distinctOrderedIds(rankedIds, fingerprints)
+        val selectedId = diversity.retainedIds.firstOrNull()
+        val selected = selectedId?.let { id ->
+            candidates.firstOrNull { it.option.id == id }
+        }
+        val ranked = selected?.let { candidate ->
+            rankingOrder.firstOrNull { it.strategyName == candidate.option.name }
         }
 
         val result = if (ranked == null || selected == null) {
             AtlasAutoSelectionResult(
                 null, regime.label, 0, 0,
-                "AUTO ADAPTIVE 10 لم يجد محركًا مؤهلاً بعد تقييم الأداء الخاص بالزوج؛ لم تُصدر إشارة."
+                "AUTO ADAPTIVE 1000 لم يجد محركًا مؤهلاً بعد ترتيب الأداء وإزالة التشابه؛ لم تُصدر إشارة."
             )
         } else {
+            if (minuteIntervalId != null && !pair.equals("غير محدد", ignoreCase = true)) {
+                strategyOwnerLatch.commit(pair, minuteIntervalId, regime.name, selected.option.id)
+            }
+            val targetNote = if (
+                ranked.samples >= StrategyPerformanceRanking.MIN_DECISIVE_SAMPLES &&
+                StrategyPerformanceRanking.hasConservativeTargetEvidence(ranked.wins, ranked.samples)
+            ) {
+                "الدليل الورقي المحافظ يدعم هدف 60% لهذه العينة."
+            } else {
+                "هدف 60% غير مثبت بعد بحد الثقة المحافظ؛ لا يُعرض كدقة مضمونة."
+            }
             AtlasAutoSelectionResult(
                 option = selected.option,
                 marketRegime = regime.label,
                 setupScore = selected.decision.strengthScore,
                 historicalSamples = ranked.samples,
-                explanation = "AUTO ADAPTIVE 10: حالة السوق " + regime.label +
-                    "؛ فُحصت " + candidates.size + " إعدادات مؤهلة من أصل " +
-                    candidateIds.size + " محركات مطابقة لهذه الحالة؛ اختير محرك واحد فقط: " +
-                    AutoAdaptiveTenStrategyRegistry.displayName(selected.option.id) +
-                    "؛ جودة الإعداد=" + ranked.setupScore +
-                    "/100؛ درجة الترتيب=" + String.format(Locale.US, "%.1f", ranked.combinedScore) +
-                    "/100؛ عينات هذا الزوج/النظام=" + ranked.samples +
-                    ". " + ranked.explanation + " " + state.liveDiagnostic +
+                explanation = "AUTO ADAPTIVE 1000: السوق " + regime.label +
+                    "؛ فُحصت " + candidateIds.size + " استراتيجية من العائلة المناسبة، واجتاز إعداد الشموع الحية " +
+                    candidates.size + ". اختير محرك واحد: " + selected.option.name +
+                    "؛ جودة الإعداد=" + ranked.setupScore + "/100؛ درجة الترتيب=" +
+                    String.format(Locale.US, "%.1f", ranked.combinedScore) +
+                    "/100؛ نتائج الزوج/السوق=" + ranked.samples +
+                    " (فوز=" + ranked.wins + "/خسارة=" + ranked.losses + "). أُزيلت " +
+                    diversity.suppressedBy.size +
+                    " محركات متشابهة من قائمة المرشحين باستخدام تشابه توقيت واتجاه الإشارات التاريخية. " +
+                    targetNote + " " + ranked.explanation + " " + state.liveDiagnostic +
                     " لا تدخل نتائج أي استراتيجية أخرى في اتجاه الإشارة."
             )
         }
@@ -254,6 +280,74 @@ object AtlasAutoStrategySelector {
         cachedResult = result
         return retainForMinute(result)
     }
+    private fun closedSetupEligibleIds(
+        context: Context,
+        pair: String,
+        closedCandles: List<VisualCandle>,
+        regime: AutoAdaptiveTenRegime,
+        candidateIds: List<String>,
+        enabledIds: Set<String>,
+        minuteIntervalId: Long?
+    ): Set<String> {
+        val cacheKey = buildString {
+            append(pair.trim().uppercase(Locale.ROOT))
+            append('|').append(minuteIntervalId ?: "NO_MINUTE")
+            append('|').append(regime.name)
+            append('|').append(closedCandles.hashCode())
+            append('|').append(candidateIds.joinToString(","))
+            append('|').append(enabledIds.sorted().joinToString(","))
+        }
+        if (cacheKey == closedSetupCacheKey) return closedSetupCacheIds
+
+        val base = IndicatorEngine.waitDecision(
+            "فحص إعدادات الاستراتيجيات المستقلة من الشموع المغلقة فقط.",
+            closedCandles.size
+        )
+        val eligible = linkedSetOf<String>()
+        for (id in candidateIds) {
+            if (id !in enabledIds) continue
+            val engine = IndependentStrategyCatalogue.byId(id) ?: continue
+            if (closedCandles.size < engine.requiredCandles) continue
+            val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
+                context, id, pair, regime.name, 56
+            )
+            val setup = engine.evaluateClosedSetup(closedCandles, base)
+            if ((setup.signal == "UP" || setup.signal == "DOWN") &&
+                setup.strengthScore >= minimum
+            ) eligible += id
+        }
+        closedSetupCacheKey = cacheKey
+        closedSetupCacheIds = eligible
+        return eligible
+    }
+
+    private fun historicalSignalFingerprint(
+        strategyId: String,
+        closedCandles: List<VisualCandle>,
+        minimumScore: Int
+    ): List<String?> {
+        val engine = IndependentStrategyCatalogue.byId(strategyId) ?: return emptyList()
+        val history = closedCandles.takeLast(AtlasStrategyRouter.MAX_HISTORY_CANDLES)
+        val firstTarget = (history.size - DIVERSITY_LOOKBACK).coerceAtLeast(0)
+        val base = IndicatorEngine.waitDecision(
+            "بصمة تاريخية للمقارنة بين الاستراتيجيات؛ لا تُستخدم كإشارة دخول.",
+            history.size
+        )
+        return (firstTarget until history.size).map { targetIndex ->
+            if (targetIndex < engine.requiredCandles) {
+                null
+            } else {
+                val prefix = history.subList(0, targetIndex)
+                val trigger = history[targetIndex]
+                val decision = engine.evaluate(
+                    prefix, trigger, base.copy(closedCandles = prefix.size),
+                    minimumScore = minimumScore
+                )
+                decision.signal.takeIf { it == "UP" || it == "DOWN" }
+            }
+        }
+    }
+
     private fun formingFingerprint(candle: VisualCandle?): String {
         if (candle == null) return "NO_FORMING"
         return listOf(
@@ -270,5 +364,8 @@ object AtlasAutoStrategySelector {
         cachedKey = ""
         cachedResult = null
         minuteSelectionLatch.reset()
+        strategyOwnerLatch.reset()
+        closedSetupCacheKey = ""
+        closedSetupCacheIds = emptySet()
     }
 }

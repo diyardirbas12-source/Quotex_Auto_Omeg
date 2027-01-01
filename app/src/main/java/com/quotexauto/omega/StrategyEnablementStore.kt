@@ -29,6 +29,7 @@ object StrategyEnablementStore {
         val disabled = prefs.getStringSet(KEY_DISABLED, emptySet())
             .orEmpty().toMutableSet()
         if (enabled) disabled.remove(knownId) else disabled.add(knownId)
+        AtlasAutoStrategySelector.reset()
         prefs.edit().putStringSet(KEY_DISABLED, disabled).apply()
         refresh(context)
     }
