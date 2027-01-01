@@ -186,13 +186,13 @@ object AtlasAutoStrategySelector {
                     candidates.add(Candidate(option, decision))
                 } else {
                     attemptDiagnostics.add(
-                        AtlasStrategyAutoDisplayName(optionId) + ": " + payoutAdmission.reason
+                        AtlasAutoStrategyPool.displayName(optionId) + ": " + payoutAdmission.reason
                     )
                 }
             } else {
                 val reason = decision.reason.replace('\n', ' ').take(104)
                 attemptDiagnostics.add(
-                    AtlasStrategyAutoDisplayName(optionId) +
+                    AtlasAutoStrategyPool.displayName(optionId) +
                         ": " + reason + " [" + decision.strengthScore + "/100]"
                 )
             }
