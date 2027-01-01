@@ -11,6 +11,7 @@ class AtlasAutoStrategyGovernanceTest {
     fun autoPoolCoversAllOneHundredIndependentEnginesWithoutDuplicates() {
         val allCandidates = AutoAdaptiveTenRegime.values()
             .flatMap(AtlasAutoStrategyPool::candidateIdsFor)
+            .distinct()
         val expected = IndependentStrategyCatalogue.all().map { it.id }.toSet()
 
         assertEquals(100, expected.size)

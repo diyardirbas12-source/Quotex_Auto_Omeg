@@ -96,7 +96,7 @@ object AtlasAutoStrategySelector {
         ) {
             val result = AtlasAutoSelectionResult(
                 null, regime.label, 0, 0,
-                "AUTO ADAPTIVE 1000: حالة السوق " + regime.label +
+                "AUTO ADAPTIVE 100: حالة السوق " + regime.label +
                     " غير مناسبة للدخول؛ تم إيقاف الإشارات دون تغيير المحرك المسؤول."
             )
             cachedKey = key
@@ -127,7 +127,7 @@ object AtlasAutoStrategySelector {
                 }
                 val result = AtlasAutoSelectionResult(
                     ownerOption, committedLabel, 0, 0,
-                    "AUTO ADAPTIVE 1000: المحرك المسؤول المقفل هو " + ownerOption.name +
+                    "AUTO ADAPTIVE 100: المحرك المسؤول المقفل هو " + ownerOption.name +
                         " للزوج " + pair + " وحالة السوق " + committedLabel + ". " + explanation
                 )
                 cachedKey = key
@@ -244,7 +244,7 @@ object AtlasAutoStrategySelector {
         val result = if (ranked == null || selected == null) {
             AtlasAutoSelectionResult(
                 null, regime.label, 0, 0,
-                "AUTO ADAPTIVE 1000 لم يجد محركًا مؤهلاً بعد ترتيب الأداء وإزالة التشابه؛ لم تُصدر إشارة."
+                "AUTO ADAPTIVE 100 لم يجد محركًا مؤهلاً بعد ترتيب الأداء وإزالة التشابه؛ لم تُصدر إشارة."
             )
         } else {
             if (minuteIntervalId != null && !pair.equals("غير محدد", ignoreCase = true)) {
@@ -263,7 +263,7 @@ object AtlasAutoStrategySelector {
                 marketRegime = regime.label,
                 setupScore = selected.decision.strengthScore,
                 historicalSamples = ranked.samples,
-                explanation = "AUTO ADAPTIVE 1000: السوق " + regime.label +
+                explanation = "AUTO ADAPTIVE 100: السوق " + regime.label +
                     "؛ فُحصت " + candidateIds.size + " استراتيجية من العائلة المناسبة، واجتاز إعداد الشموع الحية " +
                     candidates.size + ". اختير محرك واحد: " + selected.option.name +
                     "؛ جودة الإعداد=" + ranked.setupScore + "/100؛ درجة الترتيب=" +
