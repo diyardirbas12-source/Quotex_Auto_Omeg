@@ -28,6 +28,9 @@ internal object AtlasAutoStrategyPool {
                 .toList()
         }.orEmpty()
     }
+
+    fun displayName(id: String): String =
+        IndependentStrategyCatalogue.byId(id)?.name ?: id
 }
 
 /** Current AUTO owner remains fixed until a different market regime is confirmed. */
