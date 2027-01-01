@@ -180,7 +180,9 @@ object AtlasAutoStrategySelector {
         val attemptDiagnostics = ArrayList<String>(candidateIds.size)
         ownerStopReason?.let(attemptDiagnostics::add)
 
-        fun baseMinimum(optionId: String): Int = 56
+        // AUTO candidates must clear the same minimum quality floor as manual entries.
+        // This is a technical score, not a probability of winning.
+        fun baseMinimum(optionId: String): Int = StrategySignalAdmission.MINIMUM_ENTRY_SCORE
 
         fun add(optionId: String, decision: IndicatorDecision, minimumScore: Int) {
             val option = AtlasStrategyCatalogue.find(optionId) ?: return
