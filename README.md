@@ -49,6 +49,12 @@ The global history gate is 40 completed M1 candles. An individual engine may req
 - The paper journal shows wins, losses, draws, the maximum consecutive losing streak, and expected value per unit staked using the saved net payout ratio. Without a saved payout ratio, expected value is shown as unavailable rather than guessed.
 - A technical setup score from 0 to 100 is not a win probability.
 
+## Score-conditioned calibration and performance drift
+
+AUTO also reads the latest resolved paper outcomes separately for each verified pair, independent strategy and canonical market regime. When at least 40 outcomes exist overall and at least 10 are close to the current setup-strength score, a conservative beta-smoothed historical win-rate estimate is calculated for that score neighbourhood. The estimate is disclosed as historical evidence, not as a guaranteed or broker-calibrated probability.
+
+A separate drift monitor compares up to 40 earlier resolved outcomes with the latest 20 non-overlapping outcomes. It raises an alert only after a material decline and non-overlapping Wilson 95% confidence bounds; the alert applies a modest AUTO ranking penalty and does not reverse or blend a signal. A short losing streak alone is not classified as structural drift.
+
 ## Walk-forward test
 
 Import chronological CSV data with `time, open, high, low, close`. Each prediction uses only candles strictly before the target candle. The app separates training, calibration and out-of-sample segments and reports the limitations of a closed-candle proxy.

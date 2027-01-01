@@ -396,6 +396,52 @@ object PaperSignalJournal {
         }
     }
 
+    /**
+     * Chronological, pair/strategy/regime-specific observations for calibration and drift checks.
+     * Only mature decisive paper outcomes are returned; each strategy/regime is capped independently.
+     */
+    @Synchronized
+    fun readStrategyObservations(
+        context: Context,
+        pair: String,
+        perStrategyRegimeLimit: Int = 100
+    ): List<StrategyOutcomeObservation> {
+        val cleanPair = pair.trim().uppercase(Locale.ROOT)
+        if (cleanPair.isBlank() || cleanPair == "غير محدد") return emptyList()
+        val limit = perStrategyRegimeLimit.coerceIn(1, 300)
+        val helper = JournalDb(context.applicationContext)
+        try {
+            val grouped = linkedMapOf<Pair<String, String>, MutableList<StrategyOutcomeObservation>>()
+            helper.readableDatabase.rawQuery(
+                "SELECT strategy_name, market_regime, strength, outcome, created_at FROM $TABLE " +
+                    "WHERE status='RESOLVED' AND pair=? AND outcome IN ('WIN','LOSS') " +
+                    "AND $TRACKED_STRATEGY_FILTER ORDER BY id DESC LIMIT 10000",
+                arrayOf(cleanPair, *trackedStrategyArgs())
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val strategy = cursor.getString(0)?.takeIf { it.isNotBlank() } ?: continue
+                    val regime = cursor.getString(1)?.takeIf { it.isNotBlank() } ?: "UNCLASSIFIED"
+                    val outcome = cursor.getString(3)?.takeIf { it == "WIN" || it == "LOSS" } ?: continue
+                    val key = strategy to regime
+                    val rows = grouped.getOrPut(key) { mutableListOf() }
+                    if (rows.size < limit) {
+                        rows += StrategyOutcomeObservation(
+                            strategyName = strategy,
+                            marketRegime = regime,
+                            setupScore = cursor.getInt(2).coerceIn(0, 100),
+                            outcome = outcome,
+                            timestampMillis = cursor.getLong(4)
+                        )
+                    }
+                }
+            }
+            // Query order is newest-first; return each isolated history oldest-first.
+            return grouped.values.flatMap { rows -> rows.asReversed() }
+        } finally {
+            helper.close()
+        }
+    }
+
     @Synchronized
     fun readStrategyPerformance(
         context: Context,

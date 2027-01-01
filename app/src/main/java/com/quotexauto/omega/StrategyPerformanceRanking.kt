@@ -38,6 +38,9 @@ object StrategyPerformanceRanking {
     private var evidenceByRegime: Map<String, Map<String, Evidence>> = emptyMap()
 
     @Volatile
+    private var observationsByRegime: Map<String, Map<String, List<StrategyOutcomeObservation>>> = emptyMap()
+
+    @Volatile
     private var lastRefreshElapsed: Long = Long.MIN_VALUE
 
     @Synchronized
@@ -47,21 +50,27 @@ object StrategyPerformanceRanking {
             now - lastRefreshElapsed < REFRESH_INTERVAL_MS
         ) return
 
-        val grouped = PaperSignalJournal.readStrategyPerformance(context, pair)
-            .filter { it.decisiveSamples > 0 }
+        val observations = PaperSignalJournal.readStrategyObservations(context, pair)
+        val byRegime = observations
             .groupBy { canonicalMarketRegime(it.marketRegime) }
-            .mapValues { (_, rows) ->
-                rows.associate { row ->
-                    row.strategyName to Evidence(
-                        samples = row.decisiveSamples,
-                        wins = row.wins,
-                        losses = row.losses,
-                        lowerBound = wilsonLowerBound(row.wins, row.decisiveSamples)
-                    )
-                }
+            .mapValues { (_, regimeRows) ->
+                regimeRows.groupBy { it.strategyName }
+                    .mapValues { (_, rows) -> rows.sortedBy { it.timestampMillis } }
             }
+        val grouped = byRegime.mapValues { (_, strategies) ->
+            strategies.mapValues { (_, rows) ->
+                val wins = rows.count { it.outcome == "WIN" }
+                Evidence(
+                    samples = rows.size,
+                    wins = wins,
+                    losses = rows.size - wins,
+                    lowerBound = wilsonLowerBound(wins, rows.size)
+                )
+            }
+        }
         activePair = pair
         evidenceByRegime = grouped
+        observationsByRegime = byRegime
         lastRefreshElapsed = now
     }
 
@@ -83,7 +92,11 @@ object StrategyPerformanceRanking {
         val samples: Int,
         val wins: Int,
         val losses: Int,
-        val explanation: String
+        val explanation: String,
+        val calibratedWinRatePercent: Double? = null,
+        val calibrationSamples: Int = 0,
+        val driftDetected: Boolean = false,
+        val driftDropPercent: Double = 0.0
     )
 
     /**
@@ -114,23 +127,60 @@ object StrategyPerformanceRanking {
             val losses = evidence?.losses ?: 0
             val historical = if (evidence == null) 50.0 else historyScore(wins, samples)
             val setup = candidate.setupScore.coerceIn(0, 100)
-            val combined = setup * (1.0 - HISTORY_WEIGHT) + historical * HISTORY_WEIGHT
+            val observations = observationsByRegime[regimeKey]?.get(candidate.strategyName).orEmpty()
+            val calibration = StrategyOutcomeResearch.calibrate(observations, setup)
+            val drift = StrategyOutcomeResearch.assessDrift(observations)
+
+            // Score-conditioned calibration is deliberately a secondary ranking input:
+            // raw setup strength is not itself a win probability.
+            val calibratedHistory = calibration?.let {
+                historical * 0.75 + it.estimatedWinRate * 100.0 * 0.25
+            } ?: historical
+            val driftPenalty = if (drift.detected) 8.0 else 0.0
+            val combined = (
+                setup * (1.0 - HISTORY_WEIGHT) +
+                    calibratedHistory * HISTORY_WEIGHT -
+                    driftPenalty
+                ).coerceIn(0.0, 100.0)
+
+            val baseExplanation = when {
+                samples == 0 -> "لا توجد نتائج محسومة لهذا المحرك في $pair / $regimeKey؛ الترجيح مبني على إعداد الشموع الحالي."
+                else -> String.format(
+                    java.util.Locale.US,
+                    "الزوج=%s؛ الحالة=%s؛ النتائج=%d (فوز=%d/خسارة=%d)؛ السجل التاريخي المعدل=%.1f/100.",
+                    pair, regimeKey, samples, wins, losses, historical
+                )
+            }
+            val calibrationNote = calibration?.let {
+                String.format(
+                    java.util.Locale.US,
+                    "؛ تقدير النجاح التاريخي المشروط بدرجة الإعداد %.1f%% من %d نتيجة قريبة (إجمالي السجل %d)، وليس ضماناً.",
+                    it.estimatedWinRate * 100.0, it.localSamples, it.totalSamples
+                )
+            } ?: "؛ معايرة درجة الإعداد غير متاحة بعد لعدم كفاية النتائج المتشابهة."
+            val driftNote = when {
+                drift.detected -> String.format(
+                    java.util.Locale.US,
+                    "؛ إنذار تراجع: انخفض النجاح من %.1f%% إلى %.1f%% عبر نافذتين مستقلتين؛ خُفّض ترتيب المحرك مؤقتاً.",
+                    drift.baselineWinRate * 100.0, drift.recentWinRate * 100.0
+                )
+                drift.baselineSamples > 0 -> "؛ مراقبة التراجع لم ترصد حتى الآن هبوطاً إحصائياً واضحاً."
+                else -> "؛ مراقبة التراجع تنتظر عينة زمنية كافية."
+            }
+
             Selection(
                 strategyName = candidate.strategyName,
                 setupScore = setup,
-                historyScore = historical,
+                historyScore = calibratedHistory,
                 combinedScore = combined,
                 samples = samples,
                 wins = wins,
                 losses = losses,
-                explanation = when {
-                    samples == 0 -> "لا توجد نتائج محسومة لهذا المحرك في $pair / $regimeKey؛ الترجيح مبني على إعداد الشموع الحالي."
-                    else -> String.format(
-                        java.util.Locale.US,
-                        "الزوج=%s؛ الحالة=%s؛ النتائج=%d (فوز=%d/خسارة=%d)؛ سجل تاريخي معدل بحجم العينة=%.1f/100.",
-                        pair, regimeKey, samples, wins, losses, historical
-                    )
-                }
+                explanation = baseExplanation + calibrationNote + driftNote,
+                calibratedWinRatePercent = calibration?.estimatedWinRate?.times(100.0),
+                calibrationSamples = calibration?.localSamples ?: 0,
+                driftDetected = drift.detected,
+                driftDropPercent = drift.dropPercent * 100.0
             )
         }
         // AUTO pauses a strategy only when enough pair/regime evidence puts
