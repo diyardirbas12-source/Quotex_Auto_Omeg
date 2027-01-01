@@ -34,6 +34,24 @@ data class PaperStrategyPerformance(
     val decisiveSamples: Int get() = wins + losses
     val winRate: Double get() = if (decisiveSamples == 0) 0.0 else wins.toDouble() / decisiveSamples
 }
+data class PaperPairStrategyPerformance(
+    val pair: String,
+    val strategyName: String,
+    val wins: Int,
+    val losses: Int,
+    val draws: Int
+) {
+    val decisiveSamples: Int get() = wins + losses
+    val observedSamples: Int get() = decisiveSamples + draws
+    val winRatePercent: Double?
+        get() = if (decisiveSamples == 0) null else wins * 100.0 / decisiveSamples
+    val sampleLabel: String
+        get() = when {
+            decisiveSamples < 30 -> "عينة صغيرة"
+            decisiveSamples < 100 -> "عينة متوسطة"
+            else -> "عينة أوسع"
+        }
+}
 
 object PaperOutcomeEvaluator {
     fun evaluate(direction: String, entryValue: Double, exitValue: Double): String {
@@ -603,6 +621,39 @@ object PaperSignalJournal {
             outcomes,
             pairNetPayoutRatio(app, pair)
         )
+    }
+
+    /** Per-pair × per-engine outcomes, newest combinations first. */
+    @Synchronized
+    fun readPairStrategyMatrix(context: Context, limit: Int = 80): List<PaperPairStrategyPerformance> {
+        val boundedLimit = limit.coerceIn(1, 300)
+        val helper = JournalDb(context.applicationContext)
+        try {
+            val rows = mutableListOf<PaperPairStrategyPerformance>()
+            helper.readableDatabase.rawQuery(
+                "SELECT pair, strategy_name, " +
+                    "SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='LOSS' THEN 1 ELSE 0 END), " +
+                    "SUM(CASE WHEN outcome='DRAW' THEN 1 ELSE 0 END) " +
+                    "FROM $TABLE WHERE status='RESOLVED' " +
+                    "AND outcome IN ('WIN','LOSS','DRAW') AND $TRACKED_STRATEGY_FILTER " +
+                    "GROUP BY pair, strategy_name ORDER BY MAX(id) DESC LIMIT ?",
+                arrayOf(*trackedStrategyArgs(), boundedLimit.toString())
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    rows += PaperPairStrategyPerformance(
+                        pair = cursor.getString(0) ?: "غير محدد",
+                        strategyName = cursor.getString(1) ?: "محرك غير مسمى",
+                        wins = cursor.getInt(2),
+                        losses = cursor.getInt(3),
+                        draws = cursor.getInt(4)
+                    )
+                }
+            }
+            return rows
+        } finally {
+            helper.close()
+        }
     }
 
     internal fun candleKey(

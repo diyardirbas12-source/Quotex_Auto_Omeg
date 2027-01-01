@@ -6,6 +6,7 @@ import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -82,6 +83,8 @@ class MainActivity : ComponentActivity() {
             }
             var paper by remember { mutableStateOf(PaperSignalJournal.readSummary(this@MainActivity)) }
             var strategyMetrics by remember { mutableStateOf(PaperStrategyOutcomeMetrics()) }
+            var pairStrategyMatrix by remember { mutableStateOf(emptyList<PaperPairStrategyPerformance>()) }
+            var matrixExpanded by remember { mutableStateOf(false) }
             var strategyQuery by remember { mutableStateOf("") }
             var historyAsset by remember { mutableStateOf("EURUSD") }
             var payoutInput by remember { mutableStateOf("0.80") }
@@ -128,6 +131,7 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
+                var lastMatrixRefreshAt = 0L
                 while (true) {
                     snapshot = VisionStateStore.read(this@MainActivity)
                     selectedEngine = AtlasStrategySelectionStore.selectedId(this@MainActivity)
@@ -135,6 +139,13 @@ class MainActivity : ComponentActivity() {
                     strategyMetrics = PaperSignalJournal.readStrategyOutcomeMetrics(
                         this@MainActivity, paper.activePair, snapshot.strategyName
                     )
+                    val elapsed = SystemClock.elapsedRealtime()
+                    if (elapsed - lastMatrixRefreshAt >= 5_000L) {
+                        pairStrategyMatrix = withContext(Dispatchers.IO) {
+                            PaperSignalJournal.readPairStrategyMatrix(this@MainActivity, 100)
+                        }
+                        lastMatrixRefreshAt = elapsed
+                    }
                     overlayAllowed = Settings.canDrawOverlays(this@MainActivity)
                     delay(800L)
                 }
@@ -348,6 +359,27 @@ class MainActivity : ComponentActivity() {
                                         Text(row, color = Color.White, fontSize = 10.sp)
                                     }
                                 }
+                                Text("PAIR × STRATEGY MATRIX · آخر 100 زوج/محرك", color = accent, fontSize = 11.sp)
+                                OutlinedButton(
+                                    onClick = { matrixExpanded = !matrixExpanded },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(if (matrixExpanded) "إخفاء التفاصيل الموسعة" else "عرض مصفوفة الأزواج والاستراتيجيات")
+                                }
+                                if (pairStrategyMatrix.isEmpty()) {
+                                    Text("لا توجد نتائج محسومة لبناء المصفوفة بعد.", color = Color.LightGray, fontSize = 10.sp)
+                                } else {
+                                    pairStrategyMatrix.take(if (matrixExpanded) 100 else 18).forEach { row ->
+                                        val rate = row.winRatePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—"
+                                        Text(
+                                            "${row.pair} · ${row.strategyName} | فوز ${row.wins} · خسارة ${row.losses} · تعادل ${row.draws} | نجاح مرصود $rate | حاسمة ${row.decisiveSamples} | ${row.sampleLabel}",
+                                            color = Color.White, fontSize = 9.sp
+                                        )
+                                    }
+                                    if (!matrixExpanded && pairStrategyMatrix.size > 18) {
+                                        Text("المعروض 18 من ${pairStrategyMatrix.size} مجموعة زوج/محرك.", color = Color.LightGray, fontSize = 9.sp)
+                                    }
+                                }
                                 Text(
                                     "النتائج ورقية من الشموع المرئية فقط؛ لا تمثل سجلاً رسمياً للوسيط ولا تضمن النتائج المستقبلية.",
                                     color = Color(0xFFFFC56B),
@@ -429,7 +461,7 @@ class MainActivity : ComponentActivity() {
                                                 ?: Double.NEGATIVE_INFINITY
                                         }.thenByDescending { it.setupSamples }
                                     ).forEach { row ->
-                                        val oos = row.outOfSampleReport?.outOfSampleMetrics
+                                        val oos = row.outOfSampleReport?.rollingOutOfSampleMetrics
                                         val train = row.outOfSampleReport?.trainingMetrics
                                         val calibration = row.outOfSampleReport?.calibrationMetrics
                                         Text(
@@ -442,19 +474,20 @@ class MainActivity : ComponentActivity() {
                                         )
                                         if (oos == null) {
                                             Text(
-                                                "لا توجد عينة اختبار خارجية كافية بعد؛ الحد الأدنى 50 إشارة في قسم الاختبار.",
+                                                "لا توجد عينة Walk-Forward كافية بعد؛ يلزم 3 نوافذ اختبار منفصلة و50 إشارة خارج العينة على الأقل.",
                                                 color = Color.LightGray, fontSize = 9.sp
                                             )
                                         } else {
                                             Text(
                                                 String.format(
                                                     Locale.US,
-                                                    "Train %.1f%% · Calibration %.1f%% · OOS %.1f%% · OOS EV %.3f · OOS loss streak %d",
+                                                    "Train %.1f%% · Calibration %.1f%% · Rolling OOS %.1f%% · EV %.3f · loss streak %d · folds %d",
                                                     train?.winRatePercent ?: 0.0,
                                                     calibration?.winRatePercent ?: 0.0,
                                                     oos.winRatePercent ?: 0.0,
                                                     oos.expectedValuePerStake ?: 0.0,
-                                                    oos.maximumLosingStreak
+                                                    oos.maximumLosingStreak,
+                                                    row.outOfSampleReport?.rollingFolds?.size ?: 0
                                                 ),
                                                 color = Color.White, fontSize = 9.sp
                                             )

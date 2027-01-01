@@ -39,6 +39,7 @@ object IndependentStrategyBacktestingEngine {
     const val MAX_HISTORY_CANDLES = 5_000
     const val MAX_LOOKBACK_CANDLES = 80
     const val MIN_OOS_SIGNALS = 50
+    const val MIN_WALK_FORWARD_FOLDS = OutOfSampleBacktestingEngine.MIN_ROLLING_FOLDS
 
     private data class StrategyAccumulator(
         val trades: MutableList<BacktestTrade> = mutableListOf(),
@@ -227,7 +228,11 @@ object IndependentStrategyBacktestingEngine {
         val report = OutOfSampleBacktestingEngine.report(
             trades.sortedBy(BacktestTrade::timestampMillis)
         )
-        return report.takeIf { it.outOfSampleMetrics.totalSignals >= MIN_OOS_SIGNALS }
+        val rolling = report.rollingOutOfSampleMetrics
+        return report.takeIf {
+            report.rollingFolds.size >= MIN_WALK_FORWARD_FOLDS &&
+                rolling != null && rolling.totalSignals >= MIN_OOS_SIGNALS
+        }
     }
 
     private fun hasContinuousWindow(

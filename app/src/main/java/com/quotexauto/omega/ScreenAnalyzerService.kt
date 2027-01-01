@@ -107,6 +107,7 @@ class ScreenAnalyzerService : Service() {
     private var activeIntervalId = Long.MIN_VALUE
     private var activeStrategyId: String? = null
     private val minuteLatch = MinuteSignalLatch()
+    private val preCloseStabilityGate = PreCloseSignalStabilityGate()
     private val forecastLatch = MinuteForecastLatch()
     @Volatile private var latchedDecision: IndicatorDecision? = null
     private var missedOpportunityMinutes = 0
@@ -315,6 +316,7 @@ class ScreenAnalyzerService : Service() {
         ChartVisionAnalyzer.resetTracking()
         activeIntervalId = signalTimingGate.intervalId(captureStartedAt)
         minuteLatch.reset()
+        preCloseStabilityGate.reset()
         forecastLatch.reset()
         AtlasAutoStrategySelector.reset()
         captureLatencySamples.clear()
@@ -566,7 +568,8 @@ class ScreenAnalyzerService : Service() {
                 )
                 if (intervalId != activeIntervalId) {
                     activeIntervalId = intervalId
-                                val preparedForThisMinute = minuteLatch.decisionFor(intervalId)
+                    preCloseStabilityGate.reset()
+                    val preparedForThisMinute = minuteLatch.decisionFor(intervalId)
                     if (preparedForThisMinute != null) {
                         missedOpportunityMinutes = 0
                         lastQualificationReason = "تم العثور على فرصة الاستراتيجية المختارة اجتازت شروط الدخول قبل افتتاح هذه الدقيقة."
@@ -633,6 +636,17 @@ class ScreenAnalyzerService : Service() {
                     noiseAssessment?.blocked != true &&
                     falseSignalAssessment?.blocked != true &&
                     payoutAssessment?.allowed != false
+                val stablePreCloseCandidate = if (
+                    inSignalWindow && candidateQualified && hasDirection && frameReady &&
+                    pairConfirmedForSession && timeframeConfirmedForSession && activeTimeframe == "M1"
+                ) {
+                    preCloseStabilityGate.observe(
+                        liveCandidate.signal, nextIntervalId, analyzedFrameNumber, now
+                    )
+                } else {
+                    if (inSignalWindow) preCloseStabilityGate.reject(nextIntervalId)
+                    false
+                }
                 val preflightDiagnostic = listOfNotNull(
                     noiseAssessment?.reason,
                     falseSignalAssessment?.reason,
@@ -679,17 +693,19 @@ class ScreenAnalyzerService : Service() {
                         noiseAssessment?.blocked == true -> noiseAssessment.reason
                         falseSignalAssessment?.blocked == true -> falseSignalAssessment.reason
                         payoutAssessment?.allowed == false -> payoutAssessment.reason
+                        !stablePreCloseCandidate ->
+                            "بانتظار تأكيد الاتجاه نفسه عبر إطارين مستقلين وحديثين للشمعة المستهدفة؛ لا تُنشر إشارة من إطار منفرد."
                         else ->
                             "اجتاز المحرك المختار شروطه الفنية وفحوص الصورة والسوق والعائد. " +
                                 preflightDiagnostic.take(360)
                     }
 
                     if (signalTimingGate.isFinalizationTime(now)) {
-                        val finalCandidate = liveCandidate.takeIf { candidateQualified }
+                        val finalCandidate = liveCandidate.takeIf { candidateQualified && stablePreCloseCandidate }
                         if (finalCandidate != null) {
                             val locked = finalCandidate.copy(
                                 reason = finalCandidate.reason +
-                                    " ثُبتت الإشارة في نافذة 5.0–3.5 ثانية قبل بداية الدقيقة بعد اجتياز شروط الاستراتيجية وفحوص البيانات والمخاطر. " +
+                                    " ثُبتت الإشارة في نافذة 6.0–4.5 ثانية قبل بداية الدقيقة بعد تأكيد الاتجاه على إطارين مستقلين واجتياز فحوص البيانات والمخاطر. " +
                                     preflightDiagnostic.take(420)
                             )
                             if (minuteLatch.lock(nextIntervalId, locked)) {
@@ -877,7 +893,7 @@ class ScreenAnalyzerService : Service() {
                         "إشارة " + (if (stableDecision.signal == "UP") "صعود" else "هبوط") +
                             "؛ دخول " + entryClockText + " UTC، انتهاء " + expiryClockText + "."
                     inSignalWindow ->
-                        "يجري تقييم المحرك المختار؛ نافذة تثبيت الإشارة 5.0–3.5 ثانية قبل الدقيقة التالية بعد فحص جودة البيانات."
+                        "يجري تقييم المحرك المختار؛ نافذة تثبيت الإشارة 6.0–4.5 ثانية مع تأكيد إطارين قبل الدقيقة التالية بعد فحص جودة البيانات."
                     hasLiveCandidate && !hasLockedSignal ->
                         "المحرك أصدر مرشحاً فنياً؛ بانتظار نافذة تثبيت الدخول واجتياز فحص جودة البيانات."
                     signalTimingGate.isDeadlineMissed(now) &&
@@ -1544,6 +1560,7 @@ class ScreenAnalyzerService : Service() {
         quotexClock.reset()
         activeIntervalId = Long.MIN_VALUE
         minuteLatch.reset()
+        preCloseStabilityGate.reset()
         forecastLatch.reset()
         missedOpportunityMinutes = 0
         lastQualificationReason = "تم إيقاف البحث الانتقائي."

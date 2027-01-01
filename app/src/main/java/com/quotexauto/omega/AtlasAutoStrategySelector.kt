@@ -44,8 +44,8 @@ object AtlasAutoStrategySelector {
     private val strategyOwnerLatch = StrategyOwnerLatch()
     private var closedSetupCacheKey: String = ""
     private var closedSetupCacheIds: Set<String> = emptySet()
-    private const val DIVERSITY_LOOKBACK = 16
-    private const val MAX_DIVERSITY_CANDIDATES = 100
+    private const val DIVERSITY_LOOKBACK = 64
+    private const val MAX_DIVERSITY_CANDIDATES = 128
     private var restoredOwnerPair: String = ""
     private var fingerprintCacheKey: String = ""
     private var fingerprintCache: Map<String, List<String?>> = emptyMap()

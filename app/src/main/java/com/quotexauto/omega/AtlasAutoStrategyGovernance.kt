@@ -219,11 +219,11 @@ internal object StrategyDiversityGuard {
         for (i in universeIds.indices) {
             val leftId = universeIds[i]
             val left = fingerprints[leftId] ?: continue
-            val leftFamily = IndependentStrategyCatalogue.byId(leftId)?.family ?: continue
             for (j in i + 1 until universeIds.size) {
                 val rightId = universeIds[j]
-                if (IndependentStrategyCatalogue.byId(rightId)?.family != leftFamily) continue
                 val right = fingerprints[rightId] ?: continue
+                // The audit compares all catalogue pairs, including different families.
+                // Live suppression still operates only within the active regime candidate set.
                 if (areBehaviorallySimilar(left, right)) matches++
             }
         }
