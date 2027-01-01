@@ -72,6 +72,27 @@ class MarketScreenMetadataDetectorTest {
     }
 
     @Test
+    fun explicitMetadataAmbiguityInvalidatesPreviouslyConfirmedFieldOnly() {
+        val ambiguousPair = MarketScreenMetadataDetector.parse(
+            "EUR/USD OTC GBP/USD OTC M1"
+        )
+        val pairTrust = MarketScreenMetadataDetector.confirmationAfterParse(
+            ambiguousPair, pairWasConfirmed = true, timeframeWasConfirmed = true
+        )
+        assertFalse(pairTrust.first)
+        assertTrue(pairTrust.second)
+
+        val ambiguousTimeframe = MarketScreenMetadataDetector.parse(
+            "EUR/USD OTC M1 M5"
+        )
+        val timeframeTrust = MarketScreenMetadataDetector.confirmationAfterParse(
+            ambiguousTimeframe, pairWasConfirmed = true, timeframeWasConfirmed = true
+        )
+        assertTrue(timeframeTrust.first)
+        assertFalse(timeframeTrust.second)
+    }
+
+    @Test
     fun recognizesTimeframeWrittenAsMinutes() {
         val result = MarketScreenMetadataDetector.parse("EURUSD OTC 5 MIN")
         assertEquals("EUR/USD OTC", result.uniquePair)
