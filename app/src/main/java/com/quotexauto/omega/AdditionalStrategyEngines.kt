@@ -796,7 +796,15 @@ object HeikinAshiEngine {
         val breakAfterDoji = dojiThenBreak &&
             ((last.close > last.open && candles.last().close > priorHigh) ||
                 (last.close < last.open && candles.last().close < priorLow))
-        return flip || breakAfterDoji
+        val three = ha.takeLast(3)
+        val priorDoji = ha.dropLast(3).takeLast(5).any {
+            abs(it.close - it.open) <= atr * 0.10
+        }
+        val threeBarRun = priorDoji && (
+            (three.all { it.close > it.open } && candles.last().close > candles[candles.lastIndex - 1].high) ||
+                (three.all { it.close < it.open } && candles.last().close < candles[candles.lastIndex - 1].low)
+            )
+        return flip || breakAfterDoji || threeBarRun
     }
 
     fun evaluate(

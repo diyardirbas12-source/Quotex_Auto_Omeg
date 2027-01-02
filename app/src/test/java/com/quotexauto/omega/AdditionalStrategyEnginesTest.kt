@@ -53,6 +53,22 @@ class AdditionalStrategyEnginesTest {
     }
 
     @Test
+    fun heikinAshiThreeBarAlignmentIsDetectedByItsOwnEngine() {
+        val candles = flat(20)
+        candles += MarketCandle(100.00, 100.05, 99.95, 100.00)
+        candles += MarketCandle(100.00, 100.05, 99.99, 100.03)
+        candles += MarketCandle(100.03, 100.08, 100.02, 100.06)
+        candles += MarketCandle(100.06, 100.12, 100.05, 100.10)
+
+        assertTrue(HeikinAshiEngine.hasContext(candles))
+        val decision = HeikinAshiEngine.evaluatePattern(
+            candles, HeikinAshiPattern.THREE_BAR_ALIGNMENT
+        )
+        assertTrue(decision != null)
+        assertEquals(SignalDirection.CALL, decision!!.direction)
+    }
+
+    @Test
     fun flatMarketDoesNotForceAnyOfTheFifteenEnginesToTrade() {
         val candles = flat()
         val regime = MarketRegimeClassifier.classify(candles)
