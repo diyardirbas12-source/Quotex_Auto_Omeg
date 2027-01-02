@@ -181,7 +181,7 @@ class MainActivity : ComponentActivity() {
                                 )
                                 Text(
                                     state.entryTimingTitle,
-                                    color = if (state.entryTimingTitle.startsWith("الدخول الآن")) Color(0xFF32D69A) else Color(0xFFFFC56B),
+                                    color = if (state.entryTimingTitle.startsWith("تحليل M1 يعمل")) Color(0xFF32D69A) else Color(0xFFFFC56B),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold
                                 )

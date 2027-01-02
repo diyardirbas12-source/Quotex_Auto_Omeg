@@ -55,7 +55,6 @@ class ChartCaptureService : Service() {
     private var lastAnalysisElapsed = 0L
     private var lastProcessedFingerprint = ""
     private var lockedBarDecision: FiveStrategyDecision? = null
-    private var lockedEntryTiming: EntryTimingSnapshot? = null
     private var lockedGuardStatus = "بانتظار تقييم الفرصة"
     private var overlapAuditSummary = "لم ينفذ التدقيق التاريخي بعد"
     private var lastOverlapAuditElapsed = 0L
@@ -161,7 +160,6 @@ class ChartCaptureService : Service() {
             lastOverlapAuditElapsed = 0L
             lastProcessedFingerprint = ""
             lockedBarDecision = null
-            lockedEntryTiming = null
             lockedGuardStatus = "تم تشغيل حارس منع التكرار والتعارض."
             clockSynchronizer.reset()
             screenClockReader = runCatching { QuotexScreenClockReader() }.getOrNull()
@@ -284,7 +282,6 @@ class ChartCaptureService : Service() {
             // closed candles; otherwise the prior locked signal/timing survives.
             lastProcessedFingerprint = ""
             lockedBarDecision = null
-            lockedEntryTiming = null
             lockedGuardStatus = "تغير وضع الحساسية؛ أُعيد تقييم الشموع المغلقة."
         }
         val frameElapsed = SystemClock.elapsedRealtime()
@@ -300,7 +297,6 @@ class ChartCaptureService : Service() {
         if (vision.candles.size < FiveStrategyCoordinator.MIN_CANDLES + 1) {
             lastProcessedFingerprint = ""
             lockedBarDecision = null
-            lockedEntryTiming = null
             lockedGuardStatus = "الحارس ينتظر شموعاً كافية وصالحة."
             updateState(SignalUiState(
                 active = true,
@@ -323,6 +319,37 @@ class ChartCaptureService : Service() {
         // Exclude the rightmost candle because it may still be forming.
         val closed = vision.candles.dropLast(1)
         val now = System.currentTimeMillis()
+
+        // Do not start the strategy router until the visible Quotex clock and
+        // M1 countdown agree across consecutive captures and UTC is confirmed.
+        // Screen candles may be counted for diagnostics while this gate is closed.
+        if (!M1EntryTiming.canAnalyze(clockSnapshot, utcConfirmed)) {
+            lastProcessedFingerprint = ""
+            lockedBarDecision = null
+            lockedGuardStatus = "المحركات متوقفة حتى مزامنة ساعة Quotex UTC."
+            val clockPresentation = M1EntryTiming.present(clockSnapshot, utcConfirmed)
+            updateState(SignalUiState(
+                active = true,
+                direction = SignalDirection.WAIT,
+                score = 0,
+                pattern = "WAIT — UTC SYNC REQUIRED",
+                mouthState = "بانتظار مزامنة ساعة Quotex",
+                reason = clockPresentation.detail,
+                candleCount = closed.size,
+                detectedCandleCount = vision.candles.size,
+                platformClockText = clockSnapshot.platformClockText,
+                clockSyncStatus = clockSnapshot.statusLabel +
+                    if (utcConfirmed) " • UTC مؤكد" else " • UTC غير مؤكد",
+                mode = currentMode,
+                updatedAt = now,
+                lastSignalAt = lastSignalAt,
+                guardStatus = lockedGuardStatus,
+                overlapAuditSummary = overlapAuditSummary,
+                entryTimingTitle = clockPresentation.title,
+                entryTimingDetail = clockPresentation.detail
+            ))
+            return
+        }
         // Bit-stable OHLC fingerprint: avoids the old three-decimal rounding
         // collision when symbols have small price increments.
         val fingerprint = closed.takeLast(6).joinToString("|") { candle ->
@@ -342,7 +369,6 @@ class ChartCaptureService : Service() {
             lockedGuardStatus = guarded.status.label
             // Lock the entry window once per new closed-candle fingerprint.
             // Repeated frames only count down; they cannot reopen an expired setup.
-            lockedEntryTiming = M1EntryTiming.lock(visibleDecision.direction, clockSnapshot, frameElapsed, utcConfirmed)
             if (visibleDecision.hasSignal) lastSignalAt = now
 
             // Run pairwise overlap diagnostics on historical closed bars only.
@@ -369,17 +395,7 @@ class ChartCaptureService : Service() {
             lockedBarDecision = visibleDecision
         }
 
-        val timingNeedsRetry = lockedEntryTiming?.status == EntryWindowStatus.CLOCK_UNSYNCED ||
-            (lockedEntryTiming?.status == EntryWindowStatus.UTC_UNCONFIRMED && utcConfirmed)
-        if (visibleDecision.hasSignal && timingNeedsRetry && clockSnapshot.isSynchronized) {
-            lockedEntryTiming = M1EntryTiming.lock(
-                visibleDecision.direction, clockSnapshot, frameElapsed, utcConfirmed
-            )
-        }
-
-        val timing = M1EntryTiming.present(
-            lockedEntryTiming, visibleDecision.direction, frameElapsed, clockSnapshot, utcConfirmed
-        )
+        val timing = M1EntryTiming.present(clockSnapshot, utcConfirmed)
 
         updateState(SignalUiState(
             active = true,

@@ -1,121 +1,39 @@
 package com.quotexauto.omega
 
-import kotlin.math.ceil
-
-enum class EntryWindowStatus {
-    NO_SIGNAL,
-    OPEN,
-    EXPIRED,
-    CLOCK_UNSYNCED,
-    UTC_UNCONFIRMED
-}
-
-data class EntryTimingSnapshot(
-    val status: EntryWindowStatus,
-    val minuteLabel: String = "",
-    val deadlineElapsedMs: Long = 0L,
-    val reason: String = ""
-)
-
 data class EntryTimingPresentation(
     val title: String,
-    val detail: String,
-    val status: EntryWindowStatus
+    val detail: String
 )
 
+/**
+ * UTC gate for starting M1 analysis. It deliberately does not recommend
+ * an entry time or show an entry countdown.
+ */
 object M1EntryTiming {
-    const val M1_INTERVAL_MS = 60_000L
-    const val ENTRY_WINDOW_MS = 10_000L
-
-    fun lock(
-        direction: SignalDirection,
-        clock: QuotexClockSnapshot,
-        nowElapsedMs: Long,
-        utcConfirmed: Boolean
-    ): EntryTimingSnapshot {
-        if (direction == SignalDirection.WAIT) return EntryTimingSnapshot(EntryWindowStatus.NO_SIGNAL)
-        val minuteLabel = clock.minuteLabel
-        val second = clock.second
-        if (!clock.isSynchronized || minuteLabel == null || second == null) {
-            return EntryTimingSnapshot(
-                status = EntryWindowStatus.CLOCK_UNSYNCED,
-                reason = clock.reason
-            )
-        }
-        if (!utcConfirmed) {
-            return EntryTimingSnapshot(
-                status = EntryWindowStatus.UTC_UNCONFIRMED,
-                minuteLabel = minuteLabel,
-                reason = "اضبط Quotex على UTC من Profile ثم أكّد ذلك في التطبيق."
-            )
-        }
-
-        val deadline = nowElapsedMs + ((10 - second).coerceAtLeast(0) * 1_000L)
-        val status = if (second < 10) EntryWindowStatus.OPEN else EntryWindowStatus.EXPIRED
-        return EntryTimingSnapshot(status, minuteLabel, deadline)
-    }
+    fun canAnalyze(clock: QuotexClockSnapshot, utcConfirmed: Boolean): Boolean =
+        utcConfirmed && clock.isSynchronized &&
+            clock.minuteLabel != null && clock.second != null
 
     fun present(
-        snapshot: EntryTimingSnapshot?,
-        direction: SignalDirection,
-        nowElapsedMs: Long,
         clock: QuotexClockSnapshot,
         utcConfirmed: Boolean
     ): EntryTimingPresentation {
-        if (direction == SignalDirection.WAIT || snapshot == null ||
-            snapshot.status == EntryWindowStatus.NO_SIGNAL
-        ) {
+        if (!utcConfirmed) {
             return EntryTimingPresentation(
-                "وقت الدخول: لا توجد إشارة",
-                "لا يوجد إعداد تداول معتمد من المحرك المختار.",
-                EntryWindowStatus.NO_SIGNAL
+                title = "لم يبدأ التحليل — أكّد UTC",
+                detail = "اضبط Quotex على UTC من Profile > Time zone، ثم أكّد ذلك في التطبيق."
             )
         }
-
-        if (!clock.isSynchronized) {
+        if (!clock.isSynchronized || clock.minuteLabel == null || clock.second == null) {
             return EntryTimingPresentation(
-                "لا تدخل — ساعة Quotex غير متزامنة",
-                clock.reason + " لا تستخدم توقيت الهاتف بدلاً منها.",
-                EntryWindowStatus.CLOCK_UNSYNCED
+                title = "لم يبدأ التحليل — ساعة Quotex غير متزامنة",
+                detail = clock.reason + " لن يصدر التطبيق CALL أو PUT قبل استعادة المزامنة."
             )
         }
-
-        if (!utcConfirmed || snapshot.status == EntryWindowStatus.UTC_UNCONFIRMED) {
-            return EntryTimingPresentation(
-                "لا تدخل — لم يتم تأكيد UTC",
-                "اختر UTC في Quotex: Profile > Time zone، ثم فعّل تأكيد UTC في التطبيق.",
-                EntryWindowStatus.UTC_UNCONFIRMED
-            )
-        }
-
-        if (snapshot.status == EntryWindowStatus.CLOCK_UNSYNCED) {
-            return EntryTimingPresentation(
-                "لا تدخل — لم تكتمل مزامنة الساعة",
-                snapshot.reason.ifBlank { clock.reason },
-                EntryWindowStatus.CLOCK_UNSYNCED
-            )
-        }
-
-        val expired = snapshot.status == EntryWindowStatus.EXPIRED ||
-            nowElapsedMs >= snapshot.deadlineElapsedMs
-        if (expired) {
-            val window = "نافذة UTC كانت " + snapshot.minuteLabel + ":00 إلى " +
-                snapshot.minuteLabel + ":10. انتظر إشارة جديدة من شمعة مكتملة."
-            return EntryTimingPresentation(
-                "لا تدخل — انتهت نافذة الإشارة",
-                window,
-                EntryWindowStatus.EXPIRED
-            )
-        }
-
-        val secondsLeft = ceil(
-            (snapshot.deadlineElapsedMs - nowElapsedMs).coerceAtLeast(0L) / 1000.0
-        ).toLong()
         return EntryTimingPresentation(
-            "الدخول الآن • تبقى " + secondsLeft + " ث",
-            "نافذة شمعة M1 حسب ساعة Quotex UTC: " + snapshot.minuteLabel + ":00 إلى " +
-                snapshot.minuteLabel + ":10.",
-            EntryWindowStatus.OPEN
+            title = "تحليل M1 يعمل وفق ساعة Quotex UTC",
+            detail = "وقت المنصة: " + clock.platformClockText +
+                " UTC. لا يعرض التطبيق وقتًا موصى به لدخول الصفقة."
         )
     }
 }

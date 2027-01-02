@@ -1,81 +1,57 @@
 package com.quotexauto.omega
 
-import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class M1EntryTimingTest {
-    private fun syncedClock(
-        hour: Int = 13,
-        minute: Int = 43,
-        second: Int,
-        remaining: Int = 60 - second
-    ) = QuotexClockSnapshot(
+    private fun syncedClock() = QuotexClockSnapshot(
         status = QuotexClockSyncStatus.SYNCHRONIZED,
-        hour = hour,
-        minute = minute,
-        second = second,
-        remainingSeconds = remaining,
-        platformClockText = "%02d:%02d:%02d".format(hour, minute, second),
+        hour = 13,
+        minute = 43,
+        second = 17,
+        remainingSeconds = 43,
+        platformClockText = "13:43:17",
         statusLabel = "متزامنة مع ساعة Quotex والعداد",
         reason = "متزامنة",
         observedElapsedMs = 100_000L
     )
 
     @Test
-    fun entryWindowUsesQuotexUtcSecondsNotDeviceWallClock() {
-        val snapshot = M1EntryTiming.lock(
-            SignalDirection.CALL, syncedClock(second = 4, remaining = 56),
-            nowElapsedMs = 5_000L, utcConfirmed = true
+    fun strategyAnalysisStartsOnlyWhenQuotexClockIsSynchronizedAndUtcIsConfirmed() {
+        assertTrue(M1EntryTiming.canAnalyze(syncedClock(), utcConfirmed = true))
+        assertFalse(M1EntryTiming.canAnalyze(syncedClock(), utcConfirmed = false))
+        assertFalse(
+            M1EntryTiming.canAnalyze(
+                QuotexClockSnapshot.unavailable("تعذرت قراءة ساعة المنصة."),
+                utcConfirmed = true
+            )
         )
-        assertEquals(EntryWindowStatus.OPEN, snapshot.status)
-        assertEquals("13:43", snapshot.minuteLabel)
-        assertEquals(11_000L, snapshot.deadlineElapsedMs)
     }
 
     @Test
-    fun signalArrivingAfterFirstTenUtcSecondsIsExpired() {
-        val snapshot = M1EntryTiming.lock(
-            SignalDirection.PUT, syncedClock(second = 14, remaining = 46),
-            nowElapsedMs = 8_000L, utcConfirmed = true
+    fun synchronizedClockPresentationShowsUtcWithoutEntryAdvice() {
+        val presentation = M1EntryTiming.present(syncedClock(), utcConfirmed = true)
+        assertTrue(presentation.title.contains("UTC"))
+        assertTrue(presentation.detail.contains("13:43:17"))
+        assertFalse(presentation.title.contains("الدخول الآن"))
+        assertFalse(presentation.detail.contains("نافذة دخول"))
+    }
+
+    @Test
+    fun unsynchronizedClockBlocksAnalysisAndExplainsWhy() {
+        val presentation = M1EntryTiming.present(
+            QuotexClockSnapshot.unavailable("ساعة Quotex غير مقروءة."),
+            utcConfirmed = true
         )
-        assertEquals(EntryWindowStatus.EXPIRED, snapshot.status)
+        assertTrue(presentation.title.contains("لم يبدأ التحليل"))
+        assertTrue(presentation.detail.contains("لن يصدر التطبيق"))
     }
 
     @Test
-    fun noEntryIsShownWhenClockIsNotSynchronized() {
-        val unsynced = QuotexClockSnapshot.unavailable("تعذرت قراءة ساعة المنصة.")
-        val snapshot = M1EntryTiming.lock(SignalDirection.CALL, unsynced, 1_000L, true)
-        val presentation = M1EntryTiming.present(snapshot, SignalDirection.CALL, 2_000L, unsynced, true)
-        assertEquals(EntryWindowStatus.CLOCK_UNSYNCED, snapshot.status)
-        assertEquals(EntryWindowStatus.CLOCK_UNSYNCED, presentation.status)
-        assertTrue(presentation.title.contains("غير متزامنة"))
-    }
-
-    @Test
-    fun utcMustBeConfirmedBeforeEntryTimingIsDisplayed() {
-        val clock = syncedClock(second = 3, remaining = 57)
-        val snapshot = M1EntryTiming.lock(SignalDirection.CALL, clock, 1_000L, false)
-        val presentation = M1EntryTiming.present(snapshot, SignalDirection.CALL, 2_000L, clock, false)
-        assertEquals(EntryWindowStatus.UTC_UNCONFIRMED, snapshot.status)
-        assertEquals(EntryWindowStatus.UTC_UNCONFIRMED, presentation.status)
-    }
-
-    @Test
-    fun waitNeverGetsAnEntryWindow() {
-        val snapshot = M1EntryTiming.lock(
-            SignalDirection.WAIT, syncedClock(second = 2, remaining = 58),
-            nowElapsedMs = 1_000L, utcConfirmed = true
-        )
-        assertEquals(EntryWindowStatus.NO_SIGNAL, snapshot.status)
-    }
-
-    @Test
-    fun repeatedPresentationCountsDownUsingMonotonicElapsedTime() {
-        val clock = syncedClock(second = 6, remaining = 54)
-        val snapshot = M1EntryTiming.lock(SignalDirection.CALL, clock, 10_000L, true)
-        val presentation = M1EntryTiming.present(snapshot, SignalDirection.CALL, 12_000L, clock, true)
-        assertEquals(EntryWindowStatus.OPEN, presentation.status)
-        assertTrue(presentation.title.contains("تبقى 2 ث"))
+    fun utcConfirmationIsRequiredEvenWhenClockIsReadable() {
+        val presentation = M1EntryTiming.present(syncedClock(), utcConfirmed = false)
+        assertTrue(presentation.title.contains("أكّد UTC"))
+        assertFalse(M1EntryTiming.canAnalyze(syncedClock(), utcConfirmed = false))
     }
 }

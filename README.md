@@ -66,7 +66,7 @@ The historical **StrategyOverlapAudit** is separate and is not called in the liv
 
 The app locally OCR-reads the visible Quotex `HH:mm:ss` clock and the chart's `MM:SS` M1 countdown. It requires both values to agree on the candle phase (within two seconds) and to advance consistently across two consecutive screen captures. It never falls back to the Android wall clock for entry timing.
 
-The first 10 seconds of an M1 candle remain the operational entry window, but its start and deadline are measured from the synchronized Quotex clock and Android monotonic elapsed time. The UI blocks entry timing when either OCR value is missing, the clock and countdown disagree, or the UTC setting is not explicitly confirmed.
+The strategy router does not start and no CALL/PUT decision is published until the visible Quotex clock and M1 countdown agree over consecutive screen captures and the user confirms that the Quotex profile time zone is UTC. The display shows the synchronized platform UTC timestamp only; it does not recommend a time to enter a trade.
 
 Quotex exposes a profile-level time-zone setting. Before enabling the in-app UTC confirmation, set `Profile > Time zone > UTC` inside Quotex. The companion app cannot read or change that profile setting itself, so UTC status depends on the operator's confirmation. The OCR reads pixels only; it is not a private broker API or a server-authenticated clock feed. If the screen layout moves the clock or countdown outside the reader's small capture regions, synchronization remains blocked until the layout is restored.
 
@@ -75,13 +75,13 @@ The OCR model is bundled and runs on-device, so screen text is processed offline
 ## Signal rules and limits
 
 - Only closed candles are evaluated; the rightmost forming candle is excluded.
-- Entry timing is shown as a first-10-seconds M1 window only after consecutive Quotex screen-clock/countdown readings agree and UTC has been confirmed in the Quotex profile. If synchronization fails, entry timing is blocked. The general minimum is 30 closed candles; individual engines require their own history, including 40 for RSI divergence, 53 for Ichimoku, 55 for Trend Following, and 75 for Multi-Timeframe.
+- Strategy analysis starts only after consecutive Quotex screen-clock/countdown readings agree and UTC has been confirmed in the Quotex profile. If synchronization fails, the router stays WAIT. The app displays platform UTC but does not recommend an entry time. The general minimum is 30 closed candles; individual engines require their own history, including 40 for RSI divergence, 53 for Ichimoku, 55 for Trend Following, and 75 for Multi-Timeframe.
 - A CALL/PUT decision is locked to the latest closed-bar fingerprint so repeated screen frames do not change its direction. A new closed candle permits a new analysis.
 - OHLC is estimated locally from row-segmented candle bodies and narrow wick samples. The default landscape crop is tuned to the supplied screen; accuracy can still be affected by chart zoom, theme, display scaling, overlays, candle width and image compression.
 - M5 and M15 are aggregated from consecutive visible M1 candles. They are not independent broker feeds; gaps or missing candles can reduce their validity.
 - A quality score is a rule-based setup score, not a probability of winning.
 - The 62/68/75 score levels are admission thresholds, not verified accuracy rates.
-- Unit tests include adjacent-candle segmentation, clock/countdown parsing and synchronization, UTC gating, isolated-engine routing, same-zone duplicate suppression, rapid direction conflict suppression, route-identity checks, and historical overlap metrics on synthetic candles. They do not prove profitability, execution quality or live-market win rate.
+- Unit tests include adjacent-candle segmentation, horizontal price-line body continuity, clock/countdown parsing and synchronization, UTC analysis gating, isolated-engine routing, same-zone duplicate suppression, rapid direction conflict suppression, route-identity checks, and historical overlap metrics on synthetic candles. They do not prove profitability, execution quality or live-market win rate.
 - No strategy guarantees profit or eliminates losses. Validate every engine on demo data and out-of-sample samples before risking funds.
 
 ## Build checks
