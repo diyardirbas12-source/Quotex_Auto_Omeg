@@ -529,12 +529,7 @@ object FalseBreakoutEngine {
         val wick: Double,
         val body: Double,
         val closePosition: Double
-    ) {
-        operator fun component1() = bullish
-        operator fun component2() = wick
-        operator fun component3() = body
-        operator fun component4() = closePosition
-    }
+    )
 
     private fun singleSweep(candles: List<AlligatorCandle>, atr: Double): SweepSignal? {
         val last = candles.last()
