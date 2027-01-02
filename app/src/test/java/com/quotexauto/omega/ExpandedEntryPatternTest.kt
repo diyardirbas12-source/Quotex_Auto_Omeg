@@ -50,6 +50,37 @@ class ExpandedEntryPatternTest {
     }
 
     @Test
+    fun alligatorAwakeningRuleIsTestedInIsolation() {
+        assertTrue(AlligatorEngine.isAwakening(0.20, 0.42, 0.22, true, true, true))
+        assertEquals(false, AlligatorEngine.isAwakening(0.42, 0.50, 0.08, true, true, true))
+    }
+
+    @Test
+    fun alligatorTeethPullbackRuleIsTestedInIsolation() {
+        assertTrue(AlligatorEngine.isTeethPullback(
+            true, 100.0, 102.0, 101.2, 101.0, 1.0, true, true, true
+        ))
+        assertTrue(AlligatorEngine.isTeethPullback(
+            false, 98.0, 102.0, 99.0, 100.0, 1.0, true, true, true
+        ))
+        assertEquals(false, AlligatorEngine.isTeethPullback(
+            true, 101.5, 102.0, 101.8, 101.0, 1.0, true, true, true
+        ))
+    }
+
+    @Test
+    fun alligatorMouthReentryRuleIsTestedInIsolation() {
+        assertTrue(AlligatorEngine.isMouthReentry(true, true, true, true, true))
+        assertEquals(false, AlligatorEngine.isMouthReentry(false, true, true, true, true))
+    }
+
+    @Test
+    fun alligatorContinuationRuleIsTestedInIsolation() {
+        assertTrue(AlligatorEngine.isContinuation(true, true, true, 0.25, true))
+        assertEquals(false, AlligatorEngine.isContinuation(true, true, true, 0.10, true))
+    }
+
+    @Test
     fun alligatorJawBreakoutRuleIsTestedInIsolation() {
         assertTrue(
             AlligatorEngine.isJawBreakout(
@@ -217,6 +248,20 @@ class ExpandedEntryPatternTest {
         val result = DonchianBreakoutEngine.evaluatePattern(candles, DonchianEntryPattern.SQUEEZE_EXPANSION)
         assertNotNull(result)
         assertEquals(AlligatorDirection.CALL, result!!.direction)
+    }
+
+    @Test
+    fun singleSwingFailurePatternCanBeTriggeredAloneWithoutEqualHighClusters() {
+        val candles = (0 until 70).map { i ->
+            val close = 100.0 + i * 0.20
+            AlligatorCandle(close + 0.02, close + 0.05, close - 0.05, close)
+        }.toMutableList()
+        candles += AlligatorCandle(114.0, 114.35, 113.95, 114.0)
+        val result = FalseBreakoutEngine.evaluatePattern(
+            candles, FalseBreakoutEntryPattern.SWING_FAILURE
+        )
+        assertNotNull(result)
+        assertEquals(AlligatorDirection.PUT, result!!.direction)
     }
 
     @Test
