@@ -1,7 +1,7 @@
 name: Fifteen Independent Strategy Engines Android
 on:
   push:
-    branches: [ "five-independent-engines-20270102", "fifteen-independent-engines-20270102", "fix-candle-vision-20270102" ]
+    branches: [ "five-independent-engines-20270102", "fifteen-independent-engines-20270102", "fix-candle-vision-20270102", "quotex-utc-candle-precision-20270102" ]
   workflow_dispatch:
 permissions:
   contents: read

@@ -6,7 +6,7 @@ Standalone Android companion for visual analysis of the visible Quotex M1 chart.
 
 The live reader now segments same-colour horizontal candle-body runs row by row instead of merging every coloured pixel in a full-height x-column. Long runs are split using the observed body-width mode, then candidate centres are consolidated across rows and each wick is sampled in a narrow centre window. The Android bitmap is cropped before analysis to reduce unrelated interface pixels.
 
-The default crop is tuned to the supplied Quotex landscape layout: left 12%, top 28%, right 75%, bottom 94% of the captured screen. All four edges are adjustable in the app. These are starting coordinates for this layout, not universal screen coordinates; re-calibrate after changing orientation, zoom, chart layout, or device scale.
+The default crop is tuned to the supplied Quotex landscape layout: left 12%, top 19%, right 60%, bottom 89% of the captured screen. This keeps the candle plot and excludes more of the trading panel, axes and lower time labels. All four edges are adjustable in the app. These are starting coordinates for this layout, not universal screen coordinates; re-calibrate after changing orientation, zoom, chart layout, or device scale.
 
 The diagnostics distinguish discovered candles from completed candles (the latest detected candle is excluded from signal evaluation). WAIT explanations are shown in the floating overlay and the main status panel. Segmentation unit tests include adjacent same-colour bodies so that a merged run cannot silently count several candles as one.
 
@@ -62,22 +62,26 @@ The app also runs a throttled historical overlap audit on at most the last 120 c
 
 The historical **StrategyOverlapAudit** is separate and is not called in the live loop. It can replay engines independently over past closed bars, reporting pairwise Jaccard signal co-occurrence and same/opposite-direction collisions. Co-occurrence is only a proxy for similar entry timing; it is not a return correlation, win-rate estimate, or proof that two strategies are economically identical. Audit out-of-sample data before deciding whether any pair should be merged or retired.
 
-## M1 entry timing
+## Quotex clock synchronization and UTC entry timing
 
-When a new closed-candle fingerprint produces an accepted CALL/PUT, the app calculates a one-time entry window aligned to the current device-clock M1 minute boundary. The operational entry window is the first 10 seconds of that M1 candle. During that window the UI shows **الدخول الآن** with a live countdown and the local-time interval; after 10 seconds the signal becomes **لا تدخل — انتهت نافذة الإشارة** and cannot reopen on repeated screen frames. A WAIT decision has no entry time.
+The app locally OCR-reads the visible Quotex `HH:mm:ss` clock and the chart's `MM:SS` M1 countdown. It requires both values to agree on the candle phase (within two seconds) and to advance consistently across two consecutive screen captures. It never falls back to the Android wall clock for entry timing.
 
-Important limitation: CandleVision extracts OHLC geometry from pixels and does not read a broker-native timestamp or server clock. Therefore this entry time is explicitly estimated from the Android device clock, not verified against Quotex server time. The operator must compare the displayed interval to the chart's own countdown; if they do not agree, do not use the app's timing. The app does not click or execute a trade.
+The first 10 seconds of an M1 candle remain the operational entry window, but its start and deadline are measured from the synchronized Quotex clock and Android monotonic elapsed time. The UI blocks entry timing when either OCR value is missing, the clock and countdown disagree, or the UTC setting is not explicitly confirmed.
+
+Quotex exposes a profile-level time-zone setting. Before enabling the in-app UTC confirmation, set `Profile > Time zone > UTC` inside Quotex. The companion app cannot read or change that profile setting itself, so UTC status depends on the operator's confirmation. The OCR reads pixels only; it is not a private broker API or a server-authenticated clock feed. If the screen layout moves the clock or countdown outside the reader's small capture regions, synchronization remains blocked until the layout is restored.
+
+The OCR model is bundled and runs on-device; the model is available immediately and adds roughly 4 MB to the app. No screenshot is uploaded to a remote OCR service. The app does not click or execute trades.
 
 ## Signal rules and limits
 
 - Only closed candles are evaluated; the rightmost forming candle is excluded.
-- Entry timing is shown as a first-10-seconds M1 window aligned to the device clock, with a stale-signal cutoff. It is not broker-clock synchronized. The general minimum is 30 closed candles; individual engines require their own history, including 40 for RSI divergence, 53 for Ichimoku, 55 for Trend Following, and 75 for Multi-Timeframe.
+- Entry timing is shown as a first-10-seconds M1 window only after consecutive Quotex screen-clock/countdown readings agree and UTC has been confirmed in the Quotex profile. If synchronization fails, entry timing is blocked. The general minimum is 30 closed candles; individual engines require their own history, including 40 for RSI divergence, 53 for Ichimoku, 55 for Trend Following, and 75 for Multi-Timeframe.
 - A CALL/PUT decision is locked to the latest closed-bar fingerprint so repeated screen frames do not change its direction. A new closed candle permits a new analysis.
-- OHLC is estimated locally from row-segmented candle bodies and narrow wick samples. It is still derived from screenshot pixels, not broker-native data, and can be inaccurate if the chart crop, zoom, theme or screen scaling changes.
+- OHLC is estimated locally from row-segmented candle bodies and narrow wick samples. The default landscape crop is tuned to the supplied screen; accuracy can still be affected by chart zoom, theme, display scaling, overlays, candle width and image compression.
 - M5 and M15 are aggregated from consecutive visible M1 candles. They are not independent broker feeds; gaps or missing candles can reduce their validity.
 - A quality score is a rule-based setup score, not a probability of winning.
 - The 62/68/75 score levels are admission thresholds, not verified accuracy rates.
-- Unit tests include isolated-engine routing, same-zone duplicate suppression, rapid direction conflict suppression, route-identity checks, and historical overlap metric checks on synthetic candles. They do not prove profitability, execution quality or live-market win rate.
+- Unit tests include adjacent-candle segmentation, clock/countdown parsing and synchronization, UTC gating, isolated-engine routing, same-zone duplicate suppression, rapid direction conflict suppression, route-identity checks, and historical overlap metrics on synthetic candles. They do not prove profitability, execution quality or live-market win rate.
 - No strategy guarantees profit or eliminates losses. Validate every engine on demo data and out-of-sample samples before risking funds.
 
 ## Build checks

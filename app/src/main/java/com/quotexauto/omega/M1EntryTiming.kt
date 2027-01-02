@@ -1,19 +1,20 @@
 package com.quotexauto.omega
 
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import kotlin.math.ceil
 
 enum class EntryWindowStatus {
     NO_SIGNAL,
     OPEN,
-    EXPIRED
+    EXPIRED,
+    CLOCK_UNSYNCED,
+    UTC_UNCONFIRMED
 }
 
 data class EntryTimingSnapshot(
     val status: EntryWindowStatus,
-    val candleOpenAtMs: Long,
-    val deadlineAtMs: Long
+    val minuteLabel: String = "",
+    val deadlineElapsedMs: Long = 0L,
+    val reason: String = ""
 )
 
 data class EntryTimingPresentation(
@@ -22,60 +23,97 @@ data class EntryTimingPresentation(
     val status: EntryWindowStatus
 )
 
-/**
- * M1 timing policy for a decision made from the last completed candle.
- *
- * The app has no broker-native timestamp feed. This window is aligned to the
- * Android device clock, clearly labeled as estimated, and must be checked
- * against the visible Quotex candle countdown before use.
- */
 object M1EntryTiming {
     const val M1_INTERVAL_MS = 60_000L
     const val ENTRY_WINDOW_MS = 10_000L
 
-    fun lock(direction: SignalDirection, nowMs: Long): EntryTimingSnapshot {
-        if (direction == SignalDirection.WAIT) {
-            return EntryTimingSnapshot(EntryWindowStatus.NO_SIGNAL, 0L, 0L)
+    fun lock(
+        direction: SignalDirection,
+        clock: QuotexClockSnapshot,
+        nowElapsedMs: Long,
+        utcConfirmed: Boolean
+    ): EntryTimingSnapshot {
+        if (direction == SignalDirection.WAIT) return EntryTimingSnapshot(EntryWindowStatus.NO_SIGNAL)
+        if (!clock.isSynchronized || clock.minuteLabel == null || clock.second == null) {
+            return EntryTimingSnapshot(
+                status = EntryWindowStatus.CLOCK_UNSYNCED,
+                reason = clock.reason
+            )
         }
-        val minuteOpen = nowMs - Math.floorMod(nowMs, M1_INTERVAL_MS)
-        val deadline = minuteOpen + ENTRY_WINDOW_MS
-        val status = if (nowMs < deadline) EntryWindowStatus.OPEN else EntryWindowStatus.EXPIRED
-        return EntryTimingSnapshot(status, minuteOpen, deadline)
+        if (!utcConfirmed) {
+            return EntryTimingSnapshot(
+                status = EntryWindowStatus.UTC_UNCONFIRMED,
+                minuteLabel = clock.minuteLabel,
+                reason = "اضبط Quotex على UTC من Profile ثم أكّد ذلك في التطبيق."
+            )
+        }
+
+        val deadline = nowElapsedMs + ((10 - clock.second).coerceAtLeast(0) * 1_000L)
+        val status = if (clock.second < 10) EntryWindowStatus.OPEN else EntryWindowStatus.EXPIRED
+        return EntryTimingSnapshot(status, clock.minuteLabel, deadline)
     }
 
     fun present(
         snapshot: EntryTimingSnapshot?,
         direction: SignalDirection,
-        nowMs: Long
+        nowElapsedMs: Long,
+        clock: QuotexClockSnapshot,
+        utcConfirmed: Boolean
     ): EntryTimingPresentation {
         if (direction == SignalDirection.WAIT || snapshot == null ||
             snapshot.status == EntryWindowStatus.NO_SIGNAL
         ) {
             return EntryTimingPresentation(
-                title = "وقت الدخول: لا توجد إشارة",
-                detail = "انتظر إشارة جديدة من محرك السوق المختار.",
-                status = EntryWindowStatus.NO_SIGNAL
+                "وقت الدخول: لا توجد إشارة",
+                "لا يوجد إعداد تداول معتمد من المحرك المختار.",
+                EntryWindowStatus.NO_SIGNAL
             )
         }
 
-        val formatter = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-        val openText = formatter.format(Date(snapshot.candleOpenAtMs))
-        val deadlineText = formatter.format(Date(snapshot.deadlineAtMs))
-        val expired = snapshot.status == EntryWindowStatus.EXPIRED || nowMs >= snapshot.deadlineAtMs
-
-        return if (!expired) {
-            val secondsLeft = ((snapshot.deadlineAtMs - nowMs + 999L) / 1000L).coerceAtLeast(0L)
-            EntryTimingPresentation(
-                title = "الدخول الآن • تبقى $secondsLeft ث",
-                detail = "نافذة هذه الإشارة: $openText إلى $deadlineText. التوقيت حسب ساعة الهاتف ويجب مطابقته مع عداد Quotex.",
-                status = EntryWindowStatus.OPEN
-            )
-        } else {
-            EntryTimingPresentation(
-                title = "لا تدخل • انتهت نافذة الإشارة",
-                detail = "انتهت نافذة الدخول عند $deadlineText. لا تدخل متأخراً على هذه الإشارة؛ انتظر إغلاق شمعة M1 وقراراً جديداً.",
-                status = EntryWindowStatus.EXPIRED
+        if (!clock.isSynchronized) {
+            return EntryTimingPresentation(
+                "لا تدخل — ساعة Quotex غير متزامنة",
+                clock.reason + " لا تستخدم توقيت الهاتف بدلاً منها.",
+                EntryWindowStatus.CLOCK_UNSYNCED
             )
         }
+
+        if (!utcConfirmed || snapshot.status == EntryWindowStatus.UTC_UNCONFIRMED) {
+            return EntryTimingPresentation(
+                "لا تدخل — لم يتم تأكيد UTC",
+                "اختر UTC في Quotex: Profile > Time zone، ثم فعّل تأكيد UTC في التطبيق.",
+                EntryWindowStatus.UTC_UNCONFIRMED
+            )
+        }
+
+        if (snapshot.status == EntryWindowStatus.CLOCK_UNSYNCED) {
+            return EntryTimingPresentation(
+                "لا تدخل — لم تكتمل مزامنة الساعة",
+                snapshot.reason.ifBlank { clock.reason },
+                EntryWindowStatus.CLOCK_UNSYNCED
+            )
+        }
+
+        val expired = snapshot.status == EntryWindowStatus.EXPIRED ||
+            nowElapsedMs >= snapshot.deadlineElapsedMs
+        if (expired) {
+            val window = "نافذة UTC كانت " + snapshot.minuteLabel + ":00 إلى " +
+                snapshot.minuteLabel + ":10. انتظر إشارة جديدة من شمعة مكتملة."
+            return EntryTimingPresentation(
+                "لا تدخل — انتهت نافذة الإشارة",
+                window,
+                EntryWindowStatus.EXPIRED
+            )
+        }
+
+        val secondsLeft = ceil(
+            (snapshot.deadlineElapsedMs - nowElapsedMs).coerceAtLeast(0L) / 1000.0
+        ).toLong()
+        return EntryTimingPresentation(
+            "الدخول الآن • تبقى " + secondsLeft + " ث",
+            "نافذة شمعة M1 حسب ساعة Quotex UTC: " + snapshot.minuteLabel + ":00 إلى " +
+                snapshot.minuteLabel + ":10.",
+            EntryWindowStatus.OPEN
+        )
     }
 }

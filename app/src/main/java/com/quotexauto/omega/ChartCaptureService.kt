@@ -59,6 +59,8 @@ class ChartCaptureService : Service() {
     private var lastOverlapAuditElapsed = 0L
     private var lastSignalAt = 0L
     private var currentMode = SignalMode.ACTIVE
+    private var screenClockReader: QuotexScreenClockReader? = null
+    private val clockSynchronizer = QuotexClockSynchronizer()
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -159,6 +161,8 @@ class ChartCaptureService : Service() {
             lockedBarDecision = null
             lockedEntryTiming = null
             lockedGuardStatus = "تم تشغيل حارس منع التكرار والتعارض."
+            clockSynchronizer.reset()
+            screenClockReader = runCatching { QuotexScreenClockReader() }.getOrNull()
             worker = HandlerThread("fifteen-strategy-screen-reader").also { it.start() }
             handler = Handler(worker!!.looper)
             val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -281,6 +285,15 @@ class ChartCaptureService : Service() {
             lockedEntryTiming = null
             lockedGuardStatus = "تغير وضع الحساسية؛ أُعيد تقييم الشموع المغلقة."
         }
+        val frameElapsed = SystemClock.elapsedRealtime()
+        val rawClock = runCatching { screenClockReader?.read(bitmap) }.getOrNull()
+        val clockSnapshot = clockSynchronizer.observe(
+            rawClock?.clockText,
+            rawClock?.countdownText,
+            frameElapsed
+        )
+        val utcConfirmed = SignalStateStore.isQuotexUtcConfirmed(this)
+
         val vision = CandleVision.extract(bitmap, ChartRegionStore.read(this))
         if (vision.candles.size < FiveStrategyCoordinator.MIN_CANDLES + 1) {
             lastProcessedFingerprint = ""
@@ -295,7 +308,10 @@ class ChartCaptureService : Service() {
                 mode = currentMode,
                 guardStatus = lockedGuardStatus,
                 entryTimingTitle = "وقت الدخول: لا توجد إشارة",
-                entryTimingDetail = "لا تتوفر شموع مكتملة كافية لتحديد توقيت دخول.",
+                entryTimingDetail = "لا تتوفر شموع مكتملة كافية. " + clockSnapshot.reason,
+                platformClockText = clockSnapshot.platformClockText,
+                clockSyncStatus = clockSnapshot.statusLabel +
+                    if (utcConfirmed) " • UTC مؤكد" else " • UTC غير مؤكد",
                 updatedAt = System.currentTimeMillis(),
                 lastSignalAt = lastSignalAt
             ))
@@ -324,7 +340,7 @@ class ChartCaptureService : Service() {
             lockedGuardStatus = guarded.status.label
             // Lock the entry window once per new closed-candle fingerprint.
             // Repeated frames only count down; they cannot reopen an expired setup.
-            lockedEntryTiming = M1EntryTiming.lock(visibleDecision.direction, now)
+            lockedEntryTiming = M1EntryTiming.lock(visibleDecision.direction, clockSnapshot, frameElapsed, utcConfirmed)
             if (visibleDecision.hasSignal) lastSignalAt = now
 
             // Run pairwise overlap diagnostics on historical closed bars only.
@@ -351,7 +367,17 @@ class ChartCaptureService : Service() {
             lockedBarDecision = visibleDecision
         }
 
-        val timing = M1EntryTiming.present(lockedEntryTiming, visibleDecision.direction, now)
+        val timingNeedsRetry = lockedEntryTiming?.status == EntryWindowStatus.CLOCK_UNSYNCED ||
+            (lockedEntryTiming?.status == EntryWindowStatus.UTC_UNCONFIRMED && utcConfirmed)
+        if (visibleDecision.hasSignal && timingNeedsRetry && clockSnapshot.isSynchronized) {
+            lockedEntryTiming = M1EntryTiming.lock(
+                visibleDecision.direction, clockSnapshot, frameElapsed, utcConfirmed
+            )
+        }
+
+        val timing = M1EntryTiming.present(
+            lockedEntryTiming, visibleDecision.direction, frameElapsed, clockSnapshot, utcConfirmed
+        )
 
         updateState(SignalUiState(
             active = true,
@@ -362,6 +388,9 @@ class ChartCaptureService : Service() {
             reason = visibleDecision.reason,
             candleCount = closed.size,
             detectedCandleCount = vision.candles.size,
+            platformClockText = clockSnapshot.platformClockText,
+            clockSyncStatus = clockSnapshot.statusLabel +
+                if (utcConfirmed) " • UTC مؤكد" else " • UTC غير مؤكد",
             mode = currentMode,
             updatedAt = now,
             lastSignalAt = lastSignalAt,
@@ -383,9 +412,9 @@ class ChartCaptureService : Service() {
         val view = TextView(this).apply {
             text = "15 ENGINES  •  WAIT"
             setTextColor(android.graphics.Color.WHITE)
-            textSize = 12f
-            maxLines = 4
-            maxWidth = 520
+            textSize = 11f
+            maxLines = 5
+            maxWidth = 620
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setPadding(16, 11, 16, 11)
             background = GradientDrawable().apply {
@@ -430,8 +459,9 @@ class ChartCaptureService : Service() {
         } else {
             state.entryTimingTitle
         }
+        val clockLine = "QUOTEX UTC: " + state.platformClockText + " • " + state.clockSyncStatus
         view.text = "15 ENGINES  •  " + direction + "  •  " + state.score + "/100\n" +
-            candleLine + "\n" + detailLine
+            candleLine + "\n" + clockLine + "\n" + detailLine
         val color = when (state.direction) {
             SignalDirection.CALL -> android.graphics.Color.rgb(45, 205, 143)
             SignalDirection.PUT -> android.graphics.Color.rgb(255, 91, 107)
@@ -455,6 +485,9 @@ class ChartCaptureService : Service() {
             mainHandler.post { try { windowManager?.removeView(oldOverlay) } catch (_: Exception) { } }
         }
         try { worker?.quitSafely() } catch (_: Exception) { }
+        try { screenClockReader?.close() } catch (_: Exception) { }
+        screenClockReader = null
+        clockSynchronizer.reset()
         worker = null
         handler = null
         lastAnalysisElapsed = 0L
@@ -466,6 +499,8 @@ class ChartCaptureService : Service() {
                 score = 0,
                 candleCount = 0,
                 detectedCandleCount = 0,
+                platformClockText = "غير مقروءة",
+                clockSyncStatus = "أوقف التحليل",
                 pattern = "",
                 reason = "تم إيقاف تحليل الشاشة.",
                 entryTimingTitle = "وقت الدخول: لا توجد إشارة",

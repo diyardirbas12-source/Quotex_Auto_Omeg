@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.LaunchedEffect
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             var state by remember { mutableStateOf(SignalStateStore.read(context)) }
             var mode by remember { mutableStateOf(state.mode) }
+            var utcConfirmed by remember { mutableStateOf(SignalStateStore.isQuotexUtcConfirmed(context)) }
             var chartLeft by remember { mutableFloatStateOf(ChartRegionStore.read(context).leftPercent * 100f) }
             var chartRight by remember { mutableFloatStateOf(ChartRegionStore.read(context).rightPercent * 100f) }
             var chartTop by remember { mutableFloatStateOf(ChartRegionStore.read(context).topPercent * 100f) }
@@ -83,6 +85,7 @@ class MainActivity : ComponentActivity() {
                 while (true) {
                     state = SignalStateStore.read(context)
                     mode = state.mode
+                    utcConfirmed = SignalStateStore.isQuotexUtcConfirmed(context)
                     delay(600L)
                 }
             }
@@ -191,6 +194,8 @@ class MainActivity : ComponentActivity() {
                                 Text("حارس منع التكرار والتعارض: " + state.guardStatus, color = accent, fontSize = 11.sp)
                                 Text("التدقيق التاريخي: " + state.overlapAuditSummary, color = Color.LightGray, fontSize = 10.sp)
                                 Text("الشموع المكتشفة: " + state.detectedCandleCount + " • المكتملة: " + state.candleCount, color = Color.LightGray, fontSize = 11.sp)
+                                Text("ساعة Quotex: " + state.platformClockText, color = Color.White, fontSize = 12.sp)
+                                Text("مزامنة الساعة: " + state.clockSyncStatus, color = accent, fontSize = 11.sp)
                                 Text("آخر تحديث: " + updateText, color = Color.LightGray, fontSize = 10.sp)
                                 Surface(
                                     color = Color(0xFF0D1520),
@@ -281,6 +286,37 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("مزامنة ساعة Quotex مع UTC", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("أؤكد أن منطقة زمن Quotex مضبوطة على UTC", color = Color.White, fontSize = 12.sp)
+                                        Text("غيّرها من Profile > Time zone داخل Quotex أولاً.", color = Color.LightGray, fontSize = 10.sp)
+                                    }
+                                    Switch(
+                                        checked = utcConfirmed,
+                                        onCheckedChange = {
+                                            utcConfirmed = it
+                                            SignalStateStore.setQuotexUtcConfirmed(context, it)
+                                        }
+                                    )
+                                }
+                                Text(
+                                    "التطبيق يقرأ HH:mm:ss وعداد شمعة M1 من الشاشة، ويتحقق من توافقهما في قراءتين متتاليتين. إذا غابت القراءة أو تعارضت، يمنع عرض توقيت دخول.",
+                                    color = Color.LightGray,
+                                    fontSize = 10.sp
+                                )
                             }
                         }
 

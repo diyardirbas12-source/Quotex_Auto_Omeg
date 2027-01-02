@@ -15,9 +15,9 @@ data class CandleVisionResult(
 
 data class ChartRegion(
     val leftPercent: Float = 0.12f,
-    val topPercent: Float = 0.28f,
-    val rightPercent: Float = 0.75f,
-    val bottomPercent: Float = 0.94f
+    val topPercent: Float = 0.19f,
+    val rightPercent: Float = 0.60f,
+    val bottomPercent: Float = 0.89f
 ) {
     fun normalized(): ChartRegion {
         val left = leftPercent.coerceIn(0f, 0.30f)
@@ -193,9 +193,12 @@ object CandleVision {
         val candidates = clusters.mapNotNull { cluster ->
             val supportRows = cluster.map(CandleBodyVote::row).distinct().size
             if (supportRows < minimumSupportRows) return@mapNotNull null
+            val greenVotes = cluster.count { it.color > 0 }
+            val redVotes = cluster.count { it.color < 0 }
+            if (greenVotes == redVotes) return@mapNotNull null
             CandleBodyCandidate(
                 centerX = median(cluster.map(CandleBodyVote::centerX)),
-                color = if (cluster.count { it.color > 0 } >= cluster.count { it.color < 0 }) 1 else -1,
+                color = if (greenVotes > redVotes) 1 else -1,
                 bodyWidth = median(cluster.map { it.width.toDouble() }).coerceIn(2.0, 20.0),
                 supportRows = supportRows
             )
@@ -213,12 +216,16 @@ object CandleVision {
 
             for (y in 0 until height) {
                 var sameColourPixels = 0
+                var oppositeColourPixels = 0
                 for (x in bodyLeft..bodyRight) {
-                    if (candleColor(pixels[y * width + x]) == candidate.color) {
-                        sameColourPixels++
+                    when (candleColor(pixels[y * width + x])) {
+                        candidate.color -> sameColourPixels++
+                        -candidate.color -> oppositeColourPixels++
                     }
                 }
-                if (sameColourPixels >= bodyThreshold) bodyRows.add(y)
+                if (sameColourPixels >= bodyThreshold &&
+                    sameColourPixels >= oppositeColourPixels * 2
+                ) bodyRows.add(y)
             }
 
             if (bodyRows.isEmpty()) continue
