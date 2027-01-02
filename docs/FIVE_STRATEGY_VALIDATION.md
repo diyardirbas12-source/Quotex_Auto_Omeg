@@ -1,12 +1,26 @@
-# Five-strategy validation gates
+# Validation gates for the five independent strategy engines
 
-This independent build is expected to pass all of these gates before APK distribution:
+## Required automated checks
 
-- Android debug APK assembly.
-- JVM unit tests for insufficient history, regime selection, Donchian close confirmation, false-breakout close-back-inside confirmation, and no-trade behavior.
-- Android lint.
-- Manual demo verification on the target device: screen sharing permission, chart crop, visible candle count, floating overlay, screen rotation, and stop/restart lifecycle.
+- Assemble the Android debug APK.
+- Run JVM unit tests for the five-strategy catalogue, insufficient history, invalid OHLC, flat-market no-trade behavior, standalone support/resistance rejection, false-breakout close-back-inside confirmation, and the MTF history gate.
+- Run Android lint.
 
-A passing build verifies compilation and the automated tests only. It does not establish a profitable strategy or a live-market win rate. Screenshot-derived candles remain estimates and must be checked against the chart before use.
+## Strategy inventory
 
-Additional classifier guard: a high sweep must close bearish, and a low sweep must close bullish. A wick alone does not switch the market regime.
+The app contains only these five engines:
+1. Trend Following + Pullback.
+2. Support & Resistance Rejection.
+3. False Breakout / Liquidity Sweep.
+4. Bollinger Bands Squeeze.
+5. Multi-Timeframe Analysis.
+
+Entry patterns are isolated inside their owning engine. No Alligator, old EMA-only, Bollinger reversal, or Donchian strategy remains in the app source, tests, manifest, or build workflow.
+
+## Multi-timeframe data constraint
+
+M1 candles are read from the chart's visible pixels. M5 and M15 are aggregated from the same latest complete 15-minute-aligned M1 window. At least 75 completed M1 candles are required. These are derived timeframes, not independent broker OHLC feeds.
+
+## What a successful build proves
+
+Build, tests and lint prove compile-time integration and the covered synthetic rule cases only. They do not prove profitability, execution accuracy, real-time signal quality, or any win rate. Manual demo testing must still verify screen capture, chart crop, candle extraction, overlay behavior, and the M1/M5/M15 aggregation assumptions on the target device.
