@@ -56,7 +56,7 @@ class ProfessionalStrategyQualityGateTest {
     fun differentFamiliesApplyDifferentConfluenceRequirements() {
         val bars = trendBars(80)
         val last = bars.last()
-        val trigger = candle(81, last.close, last.close + 0.025, last.close + 0.07, last.close - 0.07)
+        val trigger = candle(81, last.close, last.close + 0.0010, last.close + 0.0014, last.close - 0.0069)
         val trend = ProfessionalStrategyQualityGate.evaluate(
             "T01", bars, trigger, decision("UP", "Donchian Trend Continuation")
         )
@@ -67,6 +67,19 @@ class ProfessionalStrategyQualityGateTest {
         assertFalse(reversal.accepted)
         assertEquals(IndependentStrategyFamily.TREND, trend.family)
         assertEquals(IndependentStrategyFamily.REVERSAL, reversal.family)
+    }
+
+    @Test
+    fun unknownIdsAndMismatchedStrategyNamesCannotBorrowAnotherProfile() {
+        assertEquals(null, ProfessionalStrategyQualityGate.familyFor("T99_UNKNOWN"))
+        val bars = trendBars(80)
+        val last = bars.last()
+        val trigger = candle(81, last.close, last.close + 0.0010, last.close + 0.0014, last.close - 0.0069)
+        val mismatch = ProfessionalStrategyQualityGate.evaluate(
+            "T01", bars, trigger, decision("UP", "Bollinger Bands Reversal")
+        )
+        assertFalse(mismatch.accepted)
+        assertTrue(mismatch.blockers.any { it.contains("اسم") })
     }
 
     @Test

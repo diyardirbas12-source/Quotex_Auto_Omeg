@@ -39,14 +39,7 @@ object ProfessionalStrategyQualityGate {
             "ALLIGATOR", "SUPERTREND", "MOVING_AVERAGE" -> IndependentStrategyFamily.TREND
             "MACD_HISTOGRAM" -> IndependentStrategyFamily.MOMENTUM
             "BOLLINGER" -> IndependentStrategyFamily.RANGE
-            else -> when {
-                strategyId.startsWith("T", ignoreCase = true) -> IndependentStrategyFamily.TREND
-                strategyId.startsWith("R", ignoreCase = true) -> IndependentStrategyFamily.RANGE
-                strategyId.startsWith("B", ignoreCase = true) -> IndependentStrategyFamily.BREAKOUT
-                strategyId.startsWith("V", ignoreCase = true) -> IndependentStrategyFamily.REVERSAL
-                strategyId.startsWith("M", ignoreCase = true) -> IndependentStrategyFamily.MOMENTUM
-                else -> null
-            }
+            else -> null
         }
     }
 
@@ -68,6 +61,11 @@ object ProfessionalStrategyQualityGate {
     ): ProfessionalStrategyAssessment {
         val family = familyFor(strategyId)
         if (family == null) return reject(strategyId, null, "لم يُربط المحرك بملف مهني معروف.")
+        val option = AtlasStrategyCatalogue.find(strategyId)
+            ?: return reject(strategyId, family, "معرّف الاستراتيجية غير موجود في الكتالوج النشط.")
+        if (candidate.strategyName.isNotBlank() && candidate.strategyName != option.name) {
+            return reject(strategyId, family, "اسم الإشارة لا يطابق هوية الاستراتيجية المختارة.")
+        }
         val direction = candidate.signal
         if (direction != "UP" && direction != "DOWN") {
             return reject(strategyId, family, "الاستراتيجية لم تنتج اتجاهًا صالحًا.")
@@ -327,7 +325,7 @@ object ProfessionalStrategyQualityGate {
     }
 
     private fun roomPoints(room: Double?): Int = when {
-        room == null -> 10
+        room == null -> 5
         room >= 0.45 -> 10
         room >= 0.20 -> 6
         else -> 2

@@ -41,6 +41,7 @@ internal enum class IndependentRule {
  * A registry entry is one standalone strategy. The market router selects at most
  * one entry; no signals are voted, blended, or averaged across entries.
  */
+@ConsistentCopyVisibility
 data class StandaloneM1Strategy internal constructor(
     val id: String,
     val name: String,
