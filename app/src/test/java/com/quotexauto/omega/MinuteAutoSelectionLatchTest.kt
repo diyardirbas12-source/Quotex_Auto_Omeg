@@ -46,30 +46,55 @@ class MinuteAutoSelectionLatchTest {
     }
 
     @Test
-    fun preCloseSelectionIsReusedWhenItsTargetMinuteOpens() {
+    fun targetSelectionRemainsLockedThroughPublicationTailAndMinuteRollover() {
         val latch = MinuteAutoSelectionLatch()
         val prepared = selection("ALLIGATOR", "Alligator")
 
-        val publicationInterval = StrategySelectionInterval.forFrame(
+        val targetInterval = StrategySelectionInterval.forFrame(
             currentIntervalId = 100L,
-            isInPublishWindow = true
+            remainingMillisToBoundary = 5_800L
         )
-        assertEquals(101L, publicationInterval)
-        assertSame(prepared, latch.lock("EURUSD", publicationInterval, prepared))
+        assertEquals(101L, targetInterval)
+        assertSame(prepared, latch.lock("EURUSD", targetInterval, prepared))
 
+        // The publish window has closed, but the finalization tail is still
+        // inside the target-selection window.
+        val finalizationTailInterval = StrategySelectionInterval.forFrame(
+            currentIntervalId = 100L,
+            remainingMillisToBoundary = 2_000L
+        )
+        assertEquals(targetInterval, finalizationTailInterval)
+        assertSame(prepared, latch.current("EURUSD", finalizationTailInterval))
+
+        // At the next minute open, target interval 101 becomes current interval 101.
         val openingInterval = StrategySelectionInterval.forFrame(
             currentIntervalId = 101L,
-            isInPublishWindow = false
+            remainingMillisToBoundary = 60_000L
         )
-        assertEquals(publicationInterval, openingInterval)
+        assertEquals(targetInterval, openingInterval)
         assertSame(prepared, latch.current("EURUSD", openingInterval))
     }
 
     @Test
-    fun ordinaryFramesKeepTheCurrentMinuteAsTheSelectionKey() {
+    fun framesOutsideTheFinalSixSecondsKeepTheCurrentMinuteKey() {
         assertEquals(
             100L,
-            StrategySelectionInterval.forFrame(100L, isInPublishWindow = false)
+            StrategySelectionInterval.forFrame(
+                currentIntervalId = 100L,
+                remainingMillisToBoundary = 7_000L
+            )
+        )
+    }
+
+    @Test
+    fun finalBoundaryMillisecondsStillUseTheNextTargetMinute() {
+        assertEquals(
+            101L,
+            StrategySelectionInterval.forFrame(100L, remainingMillisToBoundary = 1L)
+        )
+        assertEquals(
+            101L,
+            StrategySelectionInterval.forFrame(100L, remainingMillisToBoundary = 4_500L)
         )
     }
 

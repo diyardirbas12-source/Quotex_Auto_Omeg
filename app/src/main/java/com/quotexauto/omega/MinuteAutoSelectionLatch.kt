@@ -9,8 +9,14 @@ import java.util.Locale
  * interval becomes current and the existing lock is reused.
  */
 internal object StrategySelectionInterval {
-    fun forFrame(currentIntervalId: Long, isInPublishWindow: Boolean): Long =
-        if (isInPublishWindow) currentIntervalId + 1L else currentIntervalId
+    const val TARGET_SELECTION_WINDOW_MS = 6_000L
+
+    fun forFrame(currentIntervalId: Long, remainingMillisToBoundary: Long): Long =
+        if (remainingMillisToBoundary in 0L..TARGET_SELECTION_WINDOW_MS) {
+            currentIntervalId + 1L
+        } else {
+            currentIntervalId
+        }
 }
 
 /**

@@ -545,7 +545,7 @@ class ScreenAnalyzerService : Service() {
                 val nextIntervalId = intervalId + 1L
                 val strategySelectionIntervalId = StrategySelectionInterval.forFrame(
                     currentIntervalId = intervalId,
-                    isInPublishWindow = inSignalWindow
+                    remainingMillisToBoundary = signalTimingGate.remainingMillis(now)
                 )
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
                 val selectedDecision = when {
