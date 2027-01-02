@@ -1,7 +1,7 @@
-name: Five Independent Strategy Engines Android
+name: Fifteen Independent Strategy Engines Android
 on:
   push:
-    branches: [ "five-independent-engines-20270102" ]
+    branches: [ "five-independent-engines-20270102", "fifteen-independent-engines-20270102" ]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +27,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: Five-Independent-Strategies-debug-apk
+          name: Fifteen-Independent-Strategies-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

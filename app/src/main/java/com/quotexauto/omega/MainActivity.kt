@@ -116,18 +116,18 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            "SEVEN INDEPENDENT ENGINES",
+                            "15 INDEPENDENT ENGINES",
                             color = accent,
                             fontSize = 25.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "7 INDEPENDENT ENGINES  •  REGIME-FIRST ROUTER  •  M1",
+                            "15 INDEPENDENT ENGINES  •  REGIME-FIRST ROUTER  •  M1",
                             color = Color.LightGray,
                             fontSize = 10.sp
                         )
                         Text(
-                            "سبعة محركات مستقلة؛ يصنّف النظام حالة السوق أولاً ثم يفعّل محركاً واحداً فقط دون تصويت أو دمج.",
+                            "خمسة عشر محركاً مستقلاً؛ يصنّف النظام حالة السوق أولاً ثم يفعّل محركاً واحداً فقط دون تصويت أو دمج.",
                             color = Color.White,
                             fontSize = 12.sp
                         )

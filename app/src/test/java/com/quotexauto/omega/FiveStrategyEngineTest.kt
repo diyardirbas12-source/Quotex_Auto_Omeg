@@ -11,7 +11,7 @@ class FiveStrategyEngineTest {
         MutableList(count) { MarketCandle(100.0, 100.20, 99.80, 100.0) }
 
     @Test
-    fun catalogueContainsOnlyTheSevenRequestedStrategies() {
+    fun catalogueContainsTheFifteenRequestedStrategies() {
         assertEquals(
             listOf(
                 "Trend Following + Pullback",
@@ -20,7 +20,15 @@ class FiveStrategyEngineTest {
                 "Bollinger Bands Squeeze",
                 "Multi-Timeframe Analysis",
                 "Range Mean Reversion",
-                "Momentum Breakout"
+                "Momentum Breakout",
+                "RSI Divergence Reversal",
+                "Stochastic Oscillator Reversal",
+                "MACD Momentum Shift",
+                "Ichimoku Cloud Structure",
+                "Parabolic SAR Trend Flip",
+                "Donchian Channel Breakout",
+                "Keltner Channel Breakout",
+                "Heikin-Ashi Trend Transition"
             ),
             FiveStrategyCoordinator.STRATEGY_NAMES
         )

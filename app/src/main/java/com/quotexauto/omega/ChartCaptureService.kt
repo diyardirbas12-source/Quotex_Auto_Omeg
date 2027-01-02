@@ -88,7 +88,7 @@ class ChartCaptureService : Service() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Seven Independent Strategies Quotex", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "Fifteen Independent Strategies Quotex", NotificationManager.IMPORTANCE_LOW)
             )
         }
         val openApp = PendingIntent.getActivity(
@@ -98,7 +98,7 @@ class ChartCaptureService : Service() {
         )
         val notification: Notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("Seven Independent Strategies Quotex يعمل")
+                .setContentTitle("Fifteen Independent Strategies Quotex يعمل")
                 .setContentText("تحليل محلي لشاشة مخطط M1")
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentIntent(openApp)
@@ -147,7 +147,7 @@ class ChartCaptureService : Service() {
 
         try {
             currentMode = SignalStateStore.read(this).mode
-            worker = HandlerThread("seven-strategy-screen-reader").also { it.start() }
+            worker = HandlerThread("fifteen-strategy-screen-reader").also { it.start() }
             handler = Handler(worker!!.looper)
             val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projection = projectionManager.getMediaProjection(resultCode, data)
@@ -321,7 +321,7 @@ class ChartCaptureService : Service() {
         if (!Settings.canDrawOverlays(this) || overlay != null) return
         val manager = windowManager ?: return
         val view = TextView(this).apply {
-            text = "7 ENGINES  •  WAIT"
+            text = "15 ENGINES  •  WAIT"
             setTextColor(android.graphics.Color.WHITE)
             textSize = 13f
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
@@ -360,7 +360,7 @@ class ChartCaptureService : Service() {
             SignalDirection.PUT -> "PUT  ↓"
             SignalDirection.WAIT -> "WAIT"
         }
-        view.text = "SEVEN  •  " + state.pattern.substringBefore(" • ") + "  •  " + direction + "  •  " + state.score + "/100"
+        view.text = "15 ENGINES  •  " + state.pattern.substringBefore(" • ") + "  •  " + direction + "  •  " + state.score + "/100"
         val color = when (state.direction) {
             SignalDirection.CALL -> android.graphics.Color.rgb(45, 205, 143)
             SignalDirection.PUT -> android.graphics.Color.rgb(255, 91, 107)
