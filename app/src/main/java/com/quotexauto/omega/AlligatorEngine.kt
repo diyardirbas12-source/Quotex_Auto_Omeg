@@ -47,8 +47,8 @@ data class AlligatorDecision(
 /**
  * Williams Alligator only. No RSI, MACD, EMA, Bollinger, voting or secondary
  * strategy is involved. Decisions use causal SMMA values at the candle close.
- * The indicator's visual forward offsets (8/5/3) are display offsets only and
- * are intentionally NOT used as future data in this decision engine.
+ * The visual forward offsets (8/5/3) are display offsets only and are not
+ * used as future data in this decision engine.
  */
 object AlligatorEngine {
     const val JAW_PERIOD = 13
@@ -58,7 +58,6 @@ object AlligatorEngine {
     const val TEETH_SHIFT = 5
     const val LIPS_SHIFT = 3
     const val MIN_CANDLES = 36
-
     private const val ATR_PERIOD = 14
 
     fun evaluate(
@@ -72,27 +71,24 @@ object AlligatorEngine {
             return wait("بيانات OHLC غير متسقة؛ أوقفت الإشارة.")
         }
 
-        val candles = source
-        val median = candles.map { (it.high + it.low) / 2.0 }
+        val median = source.map { (it.high + it.low) / 2.0 }
         val jaw = smma(median, JAW_PERIOD)
         val teeth = smma(median, TEETH_PERIOD)
         val lips = smma(median, LIPS_PERIOD)
-        val last = candles.last()
-        val previous = candles[candles.lastIndex - 1]
-        val atr = averageTrueRange(candles, ATR_PERIOD)
+        val last = source.last()
+        val previous = source[source.lastIndex - 1]
+        val atr = averageTrueRange(source, ATR_PERIOD)
         if (!atr.isFinite() || atr <= 1e-9) {
             return wait("التذبذب غير كافٍ أو بيانات السعر ثابتة.", "فم مغلق")
         }
 
-        val i = candles.lastIndex
+        val i = source.lastIndex
         val j = jaw[i]
         val t = teeth[i]
         val l = lips[i]
-        val prevJ = jaw[i - 1]
-        val prevT = teeth[i - 1]
         val prevL = lips[i - 1]
         val spread = abs(l - j) / atr
-        val previousSpread = abs(prevL - prevJ) / atr
+        val previousSpread = abs(prevL - jaw[i - 1]) / atr
         val widthDelta = spread - previousSpread
 
         val bullishOrder = l > t && t > j
@@ -113,7 +109,6 @@ object AlligatorEngine {
             return wait("ترتيب الخطوط لم يتأكد بميل متوافق بعد.", "اتجاه غير ناضج", j, t, l, atr)
         }
 
-        val direction = if (bullish) AlligatorDirection.CALL else AlligatorDirection.PUT
         val favorableBody = if (bullish) last.close > last.open else last.close < last.open
         val closeBeyondLips = if (bullish) last.close > l else last.close < l
         val closeBeyondPrevious = if (bullish) last.close > previous.close else last.close < previous.close
@@ -134,12 +129,11 @@ object AlligatorEngine {
                 last.close < t && favorableBody && closeBeyondPrevious
         }
 
-        val recentInsideMouth = candles.subList(max(0, i - 4), i).any { candle ->
+        val recentInsideMouth = source.subList(max(0, i - 4), i).any { candle ->
             candle.close >= min(j, l) - atr * 0.12 &&
                 candle.close <= max(j, l) + atr * 0.12
         }
         val reentry = recentInsideMouth && closeBeyondLips && favorableBody && closeBeyondPrevious
-
         val continuation = closeBeyondLips && favorableBody &&
             closeBeyondPrevious && bodyAtr >= 0.16 && notOverextended
 
@@ -160,7 +154,6 @@ object AlligatorEngine {
             return wait(reason, "مفتوح " + if (bullish) "صاعد" else "هابط", j, t, l, atr)
         }
 
-        val alignmentPoints = 20.0
         val spreadPoints = clamp((spread - 0.10) / 1.35) * 18.0
         val slopeAtr = (
             abs(l - lips[i - 3]) +
@@ -188,7 +181,7 @@ object AlligatorEngine {
             AlligatorPattern.REENTRY -> 4.0
             AlligatorPattern.CONTINUATION -> 2.0
         }
-        val score = (alignmentPoints + spreadPoints + slopePoints + expansionPoints +
+        val score = (20.0 + spreadPoints + slopePoints + expansionPoints +
             triggerPoints + distancePoints + patternPoints).toInt().coerceIn(0, 100)
 
         if (score < mode.minimumScore) {
@@ -201,7 +194,7 @@ object AlligatorEngine {
         }
 
         return AlligatorDecision(
-            direction = direction,
+            direction = if (bullish) AlligatorDirection.CALL else AlligatorDirection.PUT,
             score = score,
             pattern = pattern,
             mouthState = "مفتوح " + if (bullish) "صاعد" else "هابط",

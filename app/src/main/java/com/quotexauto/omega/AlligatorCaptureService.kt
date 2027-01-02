@@ -23,6 +23,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.DisplayMetrics
@@ -41,6 +42,7 @@ class AlligatorCaptureService : Service() {
         private const val NOTIFICATION_ID = 7401
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
@@ -250,7 +252,6 @@ class AlligatorCaptureService : Service() {
         if (vision.candles.size < AlligatorEngine.MIN_CANDLES + 1) {
             updateState(AlligatorUiState(
                 active = true,
-                direction = AlligatorDirection.WAIT,
                 reason = vision.reason,
                 candleCount = vision.candles.size,
                 mode = currentMode,
@@ -259,8 +260,7 @@ class AlligatorCaptureService : Service() {
             return
         }
 
-        // Quotex shows the newest candle as live. The rightmost visual candle
-        // is excluded; the model sees closed bars only.
+        // Exclude the rightmost candle because it may still be forming.
         val closed = vision.candles.dropLast(1)
         val decision = AlligatorEngine.evaluate(closed, currentMode)
         val now = System.currentTimeMillis()
@@ -306,7 +306,7 @@ class AlligatorCaptureService : Service() {
 
     private fun updateState(state: AlligatorUiState) {
         AlligatorStateStore.write(this, state)
-        handler?.post { updateOverlay(state) }
+        mainHandler.post { updateOverlay(state) }
     }
 
     private fun addOverlayIfAllowed() {
@@ -370,8 +370,11 @@ class AlligatorCaptureService : Service() {
         try { projection?.unregisterCallback(projectionCallback) } catch (_: Exception) { }
         try { projection?.stop() } catch (_: Exception) { }
         projection = null
-        try { overlay?.let { windowManager?.removeView(it) } } catch (_: Exception) { }
+        val oldOverlay = overlay
         overlay = null
+        if (oldOverlay != null) {
+            mainHandler.post { try { windowManager?.removeView(oldOverlay) } catch (_: Exception) { } }
+        }
         try { worker?.quitSafely() } catch (_: Exception) { }
         worker = null
         handler = null

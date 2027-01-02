@@ -1,7 +1,4 @@
 name: Q-ENGINE PRO MAX 1.0.0 · 105 Independent Engines
-concurrency:
-  group: q-engine-pro-max-android-\${{ github.ref }}
-  cancel-in-progress: true
 on:
   push:
     branches: [ "professional-market-filter-20270101" ]
@@ -26,31 +23,8 @@ jobs:
           gradle-version: "8.9"
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug
-      - name: Run unit tests (retry transient dependency resolution failures)
-        shell: bash
-        run: |
-          for attempt in 1 2 3; do
-            log_file="$RUNNER_TEMP/gradle-test-$attempt.log"
-            set +e
-            if [ "$attempt" -eq 1 ]; then
-              gradle --no-daemon :app:testDebugUnitTest 2>&1 | tee "$log_file"
-              result=\${PIPESTATUS[0]}
-            else
-              gradle --no-daemon --refresh-dependencies :app:testDebugUnitTest 2>&1 | tee "$log_file"
-              result=\${PIPESTATUS[0]}
-            fi
-            set -e
-            if [ "$result" -eq 0 ]; then
-              exit 0
-            fi
-            if ! grep -Eq 'HTTP 429|status code 429|Too Many Requests|Could not find .*|Could not resolve all files for configuration|Could not GET|Could not HEAD|UnknownHostException|Temporary failure in name resolution|timed out|502 Bad Gateway|503 Service Unavailable|504 Gateway Timeout' "$log_file"; then
-              exit "$result"
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              exit "$result"
-            fi
-            sleep $((attempt * 15))
-          done
+      - name: Run unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
       - name: Run Android lint
         run: gradle --no-daemon :app:lintDebug
       - uses: actions/upload-artifact@v4

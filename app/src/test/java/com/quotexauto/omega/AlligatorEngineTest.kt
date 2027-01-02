@@ -2,7 +2,6 @@ package com.quotexauto.omega
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.sin
@@ -10,7 +9,7 @@ import kotlin.math.sin
 class AlligatorEngineTest {
     private fun trend(count: Int, rising: Boolean): List<AlligatorCandle> =
         (0 until count).map { index ->
-            val base = if (rising) 100.0 + index * 0.42 else 150.0 - index * 0.42
+            val base = if (rising) 100.0 + index * 0.22 else 150.0 - index * 0.22
             val wave = sin(index * 0.7) * 0.12
             val close = base + wave
             val open = if (rising) close - 0.30 else close + 0.30
@@ -63,7 +62,7 @@ class AlligatorEngineTest {
         assertEquals(prefixResult.direction, repeatedPrefixResult.direction)
         assertEquals(prefixResult.score, repeatedPrefixResult.score)
         val fullResult = AlligatorEngine.evaluate(history, AlligatorMode.FREQUENT)
-        assertNotEquals(-1, fullResult.score)
+        assertTrue(fullResult.score >= 0)
     }
 
     @Test

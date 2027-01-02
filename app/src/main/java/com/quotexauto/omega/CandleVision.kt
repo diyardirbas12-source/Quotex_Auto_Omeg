@@ -12,7 +12,7 @@ data class CandleVisionResult(
 data class ChartRegion(
     val leftPercent: Float = 0.04f,
     val topPercent: Float = 0.16f,
-    val rightPercent: Float = 0.96f,
+    val rightPercent: Float = 0.92f,
     val bottomPercent: Float = 0.78f
 ) {
     fun normalized(): ChartRegion {
@@ -25,9 +25,8 @@ data class ChartRegion(
 }
 
 /**
- * Lightweight on-device color/geometry reader for Quotex chart screenshots.
- * It estimates relative OHLC from visible candle bodies and wicks. It is not
- * a broker feed and cannot recover exact traded prices, volume or order flow.
+ * On-device Quotex candle estimator. It derives relative OHLC from screenshot
+ * colors and geometry, not from an authoritative broker price feed.
  */
 object CandleVision {
     fun extract(bitmap: Bitmap, suppliedRegion: ChartRegion = ChartRegion()): CandleVisionResult {

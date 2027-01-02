@@ -35,23 +35,6 @@ android {
         }
     }
 
-    sourceSets {
-        getByName("main") {
-            java.setSrcDirs(listOf("src/main/java"))
-            java.include(
-                "com/quotexauto/omega/MainActivity.kt",
-                "com/quotexauto/omega/AlligatorEngine.kt",
-                "com/quotexauto/omega/CandleVision.kt",
-                "com/quotexauto/omega/AlligatorStateStore.kt",
-                "com/quotexauto/omega/AlligatorCaptureService.kt"
-            )
-        }
-        getByName("test") {
-            java.setSrcDirs(listOf("src/test/java"))
-            java.include("com/quotexauto/omega/AlligatorEngineTest.kt")
-        }
-    }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
