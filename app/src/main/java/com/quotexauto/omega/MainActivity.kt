@@ -55,15 +55,15 @@ class MainActivity : ComponentActivity() {
     private val captureLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-                val serviceIntent = Intent(this, AlligatorCaptureService::class.java).apply {
-                    action = AlligatorCaptureService.ACTION_START
-                    putExtra(AlligatorCaptureService.EXTRA_RESULT_CODE, result.resultCode)
-                    putExtra(AlligatorCaptureService.EXTRA_DATA, result.data)
+                val serviceIntent = Intent(this, ChartCaptureService::class.java).apply {
+                    action = ChartCaptureService.ACTION_START
+                    putExtra(ChartCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                    putExtra(ChartCaptureService.EXTRA_DATA, result.data)
                 }
                 ContextCompat.startForegroundService(this, serviceIntent)
                 Toast.makeText(this, "بدأ تحليل شاشة Quotex", Toast.LENGTH_SHORT).show()
             } else {
-                AlligatorStateStore.reset(this, "لم توافق على مشاركة الشاشة؛ لم يبدأ التحليل.")
+                SignalStateStore.reset(this, "لم توافق على مشاركة الشاشة؛ لم يبدأ التحليل.")
             }
         }
 
@@ -72,14 +72,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val context = LocalContext.current
-            var state by remember { mutableStateOf(AlligatorStateStore.read(context)) }
+            var state by remember { mutableStateOf(SignalStateStore.read(context)) }
             var mode by remember { mutableStateOf(state.mode) }
             var chartTop by remember { mutableFloatStateOf(ChartRegionStore.read(context).topPercent * 100f) }
             var chartBottom by remember { mutableFloatStateOf(ChartRegionStore.read(context).bottomPercent * 100f) }
 
             LaunchedEffect(Unit) {
                 while (true) {
-                    state = AlligatorStateStore.read(context)
+                    state = SignalStateStore.read(context)
                     mode = state.mode
                     delay(600L)
                 }
@@ -89,14 +89,14 @@ class MainActivity : ComponentActivity() {
             val panel = Color(0xFF141F2C)
             val accent = Color(0xFF39D5BD)
             val signalColor = when (state.direction) {
-                AlligatorDirection.CALL -> Color(0xFF32D69A)
-                AlligatorDirection.PUT -> Color(0xFFFF6978)
-                AlligatorDirection.WAIT -> Color(0xFFFFC56B)
+                SignalDirection.CALL -> Color(0xFF32D69A)
+                SignalDirection.PUT -> Color(0xFFFF6978)
+                SignalDirection.WAIT -> Color(0xFFFFC56B)
             }
             val signalText = when (state.direction) {
-                AlligatorDirection.CALL -> "CALL  ↑"
-                AlligatorDirection.PUT -> "PUT  ↓"
-                AlligatorDirection.WAIT -> "WAIT"
+                SignalDirection.CALL -> "CALL  ↑"
+                SignalDirection.PUT -> "PUT  ↓"
+                SignalDirection.WAIT -> "WAIT"
             }
             val fresh = state.updatedAt > 0L &&
                 System.currentTimeMillis() - state.updatedAt < 5_000L
@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            "FIVE STRATEGY QUOTEX",
+                            "FIVE INDEPENDENT ENGINES",
                             color = accent,
                             fontSize = 25.sp,
                             fontWeight = FontWeight.Bold
@@ -197,16 +197,16 @@ class MainActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
                                 Text("المحركات الخمسة المستقلة", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("1. Williams Alligator", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("استيقاظ • ارتداد الأسنان • استعادة • اختراق الفك • تقاطع الشفاه/الأسنان • استمرار", color = Color.LightGray, fontSize = 9.sp)
-                                Text("2. EMA Pullback", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("ارتداد EMA20 • استعادة EMA50 • إعادة اختبار تقاطع EMA20/50", color = Color.LightGray, fontSize = 9.sp)
-                                Text("3. Bollinger Bands", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("رفض الحد الخارجي • استعادة الوسط • انفراج بعد ضغط النطاق", color = Color.LightGray, fontSize = 9.sp)
-                                Text("4. Donchian Channel", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("اختراق وإغلاق • إعادة اختبار • توسع قناة ضيقة", color = Color.LightGray, fontSize = 9.sp)
-                                Text("5. False Breakout / Swing Sweep", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("فشل اختراق قمة/قاع • سحب مستويات متساوية • تأكيد على شمعتين", color = Color.LightGray, fontSize = 9.sp)
+                                Text("1. Trend Following + Pullback", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("تصحيح EMA20 • تصحيح EMA50 • اختراق وإعادة اختبار • توقف ثم استمرار", color = Color.LightGray, fontSize = 9.sp)
+                                Text("2. Multi-Timeframe Analysis", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("توافق M1 وM5 وM15 • تصحيح M1 • إعادة اختبار • استمرار بعد توقف", color = Color.LightGray, fontSize = 9.sp)
+                                Text("3. Bollinger Bands Squeeze", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("اختراق بعد انكماش • إعادة اختبار • توسع Bandwidth", color = Color.LightGray, fontSize = 9.sp)
+                                Text("4. Support & Resistance Rejection", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("رفض قمة/قاع محوري • مستويات متساوية • تبدل الدور • حافة النطاق", color = Color.LightGray, fontSize = 9.sp)
+                                Text("5. False Breakout / Liquidity Sweep", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("سحب قمة/قاع • سيولة متساوية • تأكيد شمعتين • اختراق فاشل", color = Color.LightGray, fontSize = 9.sp)
                                 Text("كل نمط يُفحص منفرداً داخل محركه. المصنّف لا يصوّت ولا يدمج المحركات؛ قد تظهر WAIT عند رفض الإعداد.", color = Color.LightGray, fontSize = 10.sp)
                             }
                         }
@@ -223,12 +223,12 @@ class MainActivity : ComponentActivity() {
                                     fontSize = 11.sp
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    listOf(AlligatorMode.FREQUENT, AlligatorMode.BALANCED, AlligatorMode.STRICT).forEach { option ->
+                                    listOf(SignalMode.ACTIVE, SignalMode.BALANCED, SignalMode.SELECTIVE).forEach { option ->
                                         val selected = mode == option
                                         OutlinedButton(
                                             onClick = {
                                                 mode = option
-                                                AlligatorStateStore.setMode(context, option)
+                                                SignalStateStore.setMode(context, option)
                                             },
                                             modifier = Modifier.weight(1f),
                                             shape = RoundedCornerShape(10.dp),
@@ -285,8 +285,8 @@ class MainActivity : ComponentActivity() {
                         }
                         OutlinedButton(
                             onClick = {
-                                startService(Intent(this@MainActivity, AlligatorCaptureService::class.java).apply {
-                                    action = AlligatorCaptureService.ACTION_STOP
+                                startService(Intent(this@MainActivity, ChartCaptureService::class.java).apply {
+                                    action = ChartCaptureService.ACTION_STOP
                                 })
                             },
                             modifier = Modifier.fillMaxWidth().height(48.dp)
@@ -296,7 +296,7 @@ class MainActivity : ComponentActivity() {
 
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "طريقة الاستخدام: افتح Quotex على مخطط شموع M1، أظهر 56 شمعة أو أكثر، اضبط منطقة الرسم، ثم ابدأ مشاركة الشاشة واسمح بالنافذة العائمة.",
+                            "طريقة الاستخدام: افتح Quotex على مخطط شموع M1، أظهر 56 شمعة M1 على الأقل؛ يلزم 75 شمعة لتفعيل تحليل MTF، اضبط منطقة الرسم، ثم ابدأ مشاركة الشاشة واسمح بالنافذة العائمة.",
                             color = Color.LightGray,
                             fontSize = 11.sp
                         )
