@@ -136,27 +136,31 @@ object AlligatorEngine {
                 candle.close <= max(j, l) + atr * 0.12
         }
         val reentry = recentInsideMouth && closeBeyondLips && favorableBody && closeBeyondPrevious
-        val jawBreakout = if (bullish) {
-            previous.close <= jaw[i - 1] + atr * 0.08 &&
-                last.close > j + atr * 0.08 &&
-                last.low > t - atr * 0.20 &&
-                favorableBody && closeBeyondPrevious && notOverextended
-        } else {
-            previous.close >= jaw[i - 1] - atr * 0.08 &&
-                last.close < j - atr * 0.08 &&
-                last.high < t + atr * 0.20 &&
-                favorableBody && closeBeyondPrevious && notOverextended
-        }
+        val jawBreakout = isJawBreakout(
+            previousClose = previous.close,
+            currentClose = last.close,
+            previousJaw = jaw[i - 1],
+            jaw = j,
+            atr = atr,
+            bullish = bullish,
+            favorableBody = favorableBody,
+            closeBeyondPrevious = closeBeyondPrevious,
+            withinTeethBuffer = if (bullish) last.low > t - atr * 0.20 else last.high < t + atr * 0.20,
+            notOverextended = notOverextended
+        )
 
-        val lipsTeethCross = if (bullish) {
-            lips[i - 1] <= teeth[i - 1] &&
-                l > t && t > j && favorableBody && closeBeyondLips &&
-                closeBeyondPrevious && notOverextended
-        } else {
-            lips[i - 1] >= teeth[i - 1] &&
-                l < t && t < j && favorableBody && closeBeyondLips &&
-                closeBeyondPrevious && notOverextended
-        }
+        val lipsTeethCross = isLipsTeethCross(
+            previousLips = lips[i - 1],
+            previousTeeth = teeth[i - 1],
+            lips = l,
+            teeth = t,
+            jaw = j,
+            bullish = bullish,
+            favorableBody = favorableBody,
+            closeBeyondLips = closeBeyondLips,
+            closeBeyondPrevious = closeBeyondPrevious,
+            notOverextended = notOverextended
+        )
 
         val continuation = closeBeyondLips && favorableBody &&
             closeBeyondPrevious && bodyAtr >= 0.16 && notOverextended
@@ -232,6 +236,53 @@ object AlligatorEngine {
             lips = l,
             atr = atr
         )
+    }
+
+    /** Pure, independently testable jaw-breakout trigger used by this engine only. */
+    fun isJawBreakout(
+        previousClose: Double,
+        currentClose: Double,
+        previousJaw: Double,
+        jaw: Double,
+        atr: Double,
+        bullish: Boolean,
+        favorableBody: Boolean,
+        closeBeyondPrevious: Boolean,
+        withinTeethBuffer: Boolean,
+        notOverextended: Boolean
+    ): Boolean {
+        if (!atr.isFinite() || atr <= 1e-9) return false
+        val crossed = if (bullish) {
+            previousClose <= previousJaw + atr * 0.08 &&
+                currentClose > jaw + atr * 0.08
+        } else {
+            previousClose >= previousJaw - atr * 0.08 &&
+                currentClose < jaw - atr * 0.08
+        }
+        return crossed && favorableBody && closeBeyondPrevious &&
+            withinTeethBuffer && notOverextended
+    }
+
+    /** Pure, independently testable lips/teeth crossover confirmation. */
+    fun isLipsTeethCross(
+        previousLips: Double,
+        previousTeeth: Double,
+        lips: Double,
+        teeth: Double,
+        jaw: Double,
+        bullish: Boolean,
+        favorableBody: Boolean,
+        closeBeyondLips: Boolean,
+        closeBeyondPrevious: Boolean,
+        notOverextended: Boolean
+    ): Boolean {
+        val crossedAndAligned = if (bullish) {
+            previousLips <= previousTeeth && lips > teeth && teeth > jaw
+        } else {
+            previousLips >= previousTeeth && lips < teeth && teeth < jaw
+        }
+        return crossedAndAligned && favorableBody && closeBeyondLips &&
+            closeBeyondPrevious && notOverextended
     }
 
     private fun smma(values: List<Double>, period: Int): DoubleArray {
