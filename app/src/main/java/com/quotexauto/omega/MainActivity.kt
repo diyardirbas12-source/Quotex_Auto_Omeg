@@ -176,6 +176,7 @@ class MainActivity : ComponentActivity() {
                                 )
                                 Text("حالة السوق: " + state.mouthState, color = Color.White, fontSize = 13.sp)
                                 Text("حارس منع التكرار والتعارض: " + state.guardStatus, color = accent, fontSize = 11.sp)
+                                Text("التدقيق التاريخي: " + state.overlapAuditSummary, color = Color.LightGray, fontSize = 10.sp)
                                 Text("الشموع المرئية: " + state.candleCount, color = Color.LightGray, fontSize = 11.sp)
                                 Text("آخر تحديث: " + updateText, color = Color.LightGray, fontSize = 10.sp)
                                 Surface(

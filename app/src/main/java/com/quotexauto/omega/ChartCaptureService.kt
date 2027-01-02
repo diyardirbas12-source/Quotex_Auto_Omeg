@@ -54,6 +54,8 @@ class ChartCaptureService : Service() {
     private var lastProcessedFingerprint = ""
     private var lockedBarDecision: FiveStrategyDecision? = null
     private var lockedGuardStatus = "بانتظار تقييم الفرصة"
+    private var overlapAuditSummary = "لم ينفذ التدقيق التاريخي بعد"
+    private var lastOverlapAuditElapsed = 0L
     private var lastSignalAt = 0L
     private var currentMode = SignalMode.ACTIVE
 
@@ -150,6 +152,8 @@ class ChartCaptureService : Service() {
             val savedState = SignalStateStore.read(this)
             currentMode = savedState.mode
             lastSignalAt = savedState.lastSignalAt
+            overlapAuditSummary = savedState.overlapAuditSummary
+            lastOverlapAuditElapsed = 0L
             lastProcessedFingerprint = ""
             lockedBarDecision = null
             lockedGuardStatus = "تم تشغيل حارس منع التكرار والتعارض."
@@ -304,6 +308,27 @@ class ChartCaptureService : Service() {
             visibleDecision = guarded.decision
             lockedGuardStatus = guarded.status.label
             if (visibleDecision.hasSignal) lastSignalAt = now
+
+            // Run pairwise overlap diagnostics on historical closed bars only.
+            // Throttle to once per 10 minutes to protect mid-range phone resources.
+            val elapsed = SystemClock.elapsedRealtime()
+            if (lastOverlapAuditElapsed == 0L ||
+                elapsed - lastOverlapAuditElapsed >= 10 * 60 * 1000L
+            ) {
+                val report = StrategyOverlapAudit.audit(closed.takeLast(120), maximumBars = 120)
+                val strongestPair = report.pairwise.firstOrNull()
+                val pairText = strongestPair?.let {
+                    it.firstEngine + " / " + it.secondEngine + " (" +
+                        (it.jaccard * 100.0).toInt() + "%)"
+                } ?: "لا يوجد تداخل مرصود"
+                overlapAuditSummary =
+                    "فحص " + report.barsAnalyzed + " شمعة تاريخية؛ " +
+                        report.totalSignals + " إشارة مستقلة؛ " +
+                        report.barsWithMultipleSignals + " شمعة بتكرار؛ " +
+                        report.barsWithDirectionConflict + " تعارض اتجاه؛ أعلى تداخل: " + pairText
+                lastOverlapAuditElapsed = elapsed
+            }
+
             lastProcessedFingerprint = fingerprint
             lockedBarDecision = visibleDecision
         }
@@ -319,7 +344,8 @@ class ChartCaptureService : Service() {
             mode = currentMode,
             updatedAt = now,
             lastSignalAt = lastSignalAt,
-            guardStatus = lockedGuardStatus
+            guardStatus = lockedGuardStatus,
+            overlapAuditSummary = overlapAuditSummary
         ))
     }
 

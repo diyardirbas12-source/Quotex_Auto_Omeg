@@ -13,7 +13,8 @@ data class SignalUiState(
     val mode: SignalMode = SignalMode.ACTIVE,
     val updatedAt: Long = 0L,
     val lastSignalAt: Long = 0L,
-    val guardStatus: String = "بانتظار تقييم الفرصة"
+    val guardStatus: String = "بانتظار تقييم الفرصة",
+    val overlapAuditSummary: String = "لم ينفذ التدقيق التاريخي بعد"
 )
 
 object SignalStateStore {
@@ -32,6 +33,7 @@ object SignalStateStore {
             .putLong("updated", state.updatedAt)
             .putLong("signal_at", state.lastSignalAt)
             .putString("guard_status", state.guardStatus)
+            .putString("overlap_audit", state.overlapAuditSummary)
             .apply()
     }
 
@@ -56,7 +58,9 @@ object SignalStateStore {
             updatedAt = p.getLong("updated", 0L),
             lastSignalAt = p.getLong("signal_at", 0L),
             guardStatus = p.getString("guard_status", "بانتظار تقييم الفرصة")
-                ?: "بانتظار تقييم الفرصة"
+                ?: "بانتظار تقييم الفرصة",
+            overlapAuditSummary = p.getString("overlap_audit", "لم ينفذ التدقيق التاريخي بعد")
+                ?: "لم ينفذ التدقيق التاريخي بعد"
         )
     }
 

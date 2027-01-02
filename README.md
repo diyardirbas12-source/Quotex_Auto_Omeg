@@ -50,6 +50,8 @@ The live classifier assigns every closed-candle snapshot to one deterministic ma
 
 The live **StrategyOverlapGuard** sees only the selected engine's decision. It checks route identity, then compares it with the last accepted signal in the same collision domain and nearby ATR-normalized price area. It suppresses same-direction repeats for 75 seconds and rapid opposite-direction flips for 35 seconds. This is a conservative same-opportunity deduplicator, not a signal predictor. The memory is stored locally so restarting screen capture does not immediately repeat the same setup.
 
+The app also runs a throttled historical overlap audit on at most the last 120 completed visible candles, no more than once every 10 minutes. Its compact UI summary reports the number of replayed bars, independent-engine historical signals, bars with multiple engine triggers, directional conflicts, and the highest pairwise Jaccard co-occurrence. This diagnostic is not fed back into the live signal decision and must not be interpreted as a winning-probability estimate.
+
 The historical **StrategyOverlapAudit** is separate and is not called in the live loop. It can replay engines independently over past closed bars, reporting pairwise Jaccard signal co-occurrence and same/opposite-direction collisions. Co-occurrence is only a proxy for similar entry timing; it is not a return correlation, win-rate estimate, or proof that two strategies are economically identical. Audit out-of-sample data before deciding whether any pair should be merged or retired.
 
 ## Signal rules and limits
