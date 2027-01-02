@@ -114,6 +114,10 @@ object MarketRegimeClassifier {
             trendDirection > 0.0
         ) return MarketRegime.STRONG_TREND
 
+        // A recent confirmed EMA20/EMA50 crossover followed by a pullback
+        // belongs to the EMA engine even before the longer trend thresholds mature.
+        if (EmaPullbackEngine.hasRecentCross(candles)) return MarketRegime.ORDERLY_TREND
+
         if (efficiency >= 0.29 && separation >= 0.18 && slope >= 0.045 &&
             trendDirection > 0.0
         ) return MarketRegime.ORDERLY_TREND
