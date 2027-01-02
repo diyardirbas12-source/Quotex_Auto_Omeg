@@ -4,7 +4,7 @@ Standalone Android companion for visual analysis of the visible Quotex M1 chart.
 
 ## Screenshot candle segmentation and calibration
 
-The live reader now segments same-colour horizontal candle-body runs row by row instead of merging every coloured pixel in a full-height x-column. Long runs are split using the observed body-width mode, then candidate centres are consolidated across rows and each wick is sampled in a narrow centre window. The Android bitmap is cropped before analysis to reduce unrelated interface pixels.
+The live reader detects two-dimensional candle-body components after removing thin wick/noise pixels, then samples each wick in a narrow centre window. It also rejoins same-colour body fragments when the visible horizontal price line cuts through a candle, but only when their X-centres and vertical gap identify the same candle. The Android bitmap is cropped before analysis to reduce unrelated interface pixels.
 
 The default crop is tuned to the supplied Quotex landscape layout: left 12%, top 28%, right 60%, bottom 89% of the captured screen. This keeps the candle plot and excludes more of the trading panel, axes and lower time labels. All four edges are adjustable in the app. These are starting coordinates for this layout, not universal screen coordinates; re-calibrate after changing orientation, zoom, chart layout, or device scale.
 

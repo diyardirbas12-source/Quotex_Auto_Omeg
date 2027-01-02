@@ -293,7 +293,39 @@ object CandleVision {
                 )
             )
         }
-        return result
+        // A horizontal price line or crosshair may cover pixels through a
+        // candle body and split it into upper/lower components. Rejoin only
+        // same-colour fragments with near-identical X-centres and a small gap.
+        val merged = ArrayList<CandleBodyCandidate>()
+        for (candidate in result.sortedBy { it.pixelIndices.map { index -> index % width }.average() }) {
+            val centerX = candidate.pixelIndices.map { it % width }.average()
+            val mergeIndex = merged.indexOfLast { previous ->
+                val previousCenter = previous.pixelIndices.map { it % width }.average()
+                val verticalGap = max(
+                    0,
+                    max(previous.minY, candidate.minY) - min(previous.maxY, candidate.maxY) - 1
+                )
+                previous.color == candidate.color &&
+                    abs(previousCenter - centerX) <= 2.5 &&
+                    verticalGap <= 8 &&
+                    candidate.minX <= previous.maxX + 1 &&
+                    candidate.maxX >= previous.minX - 1
+            }
+            if (mergeIndex >= 0) {
+                val previous = merged[mergeIndex]
+                merged[mergeIndex] = CandleBodyCandidate(
+                    color = previous.color,
+                    pixelIndices = previous.pixelIndices + candidate.pixelIndices,
+                    minX = min(previous.minX, candidate.minX),
+                    maxX = max(previous.maxX, candidate.maxX),
+                    minY = min(previous.minY, candidate.minY),
+                    maxY = max(previous.maxY, candidate.maxY)
+                )
+            } else {
+                merged.add(candidate)
+            }
+        }
+        return merged
     }
 
     private fun candleColor(pixel: Int): Int {

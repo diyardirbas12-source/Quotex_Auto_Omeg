@@ -15,7 +15,8 @@ class CandleVisionTest {
         height: Int,
         spacing: Int,
         bodyWidth: Int,
-        sameColourPairs: Boolean = true
+        sameColourPairs: Boolean = true,
+        priceLineY: Int? = null
     ): IntArray {
         val pixels = IntArray(width * height) { background }
         for (index in 0 until count) {
@@ -36,6 +37,11 @@ class CandleVisionTest {
                 for (x in left..right) {
                     pixels[y * width + x] = candleColour
                 }
+            }
+        }
+        if (priceLineY != null && priceLineY in 0 until height) {
+            for (x in 0 until width) {
+                pixels[priceLineY * width + x] = 0xFF858A95.toInt()
             }
         }
         return pixels
@@ -60,6 +66,40 @@ class CandleVisionTest {
             result.candles.size >= 55)
         assertTrue(result.candles.all { it.isValid() })
         assertTrue(result.reason.contains("60") || result.reason.contains("شمعة"))
+    }
+
+
+    @Test
+    fun horizontalPriceLineDoesNotSplitOneCandleIntoTwoBodies() {
+        val width = 560
+        val height = 220
+        val cleanPixels = syntheticChart(
+            count = 60,
+            width = width,
+            height = height,
+            spacing = 8,
+            bodyWidth = 7,
+            sameColourPairs = true
+        )
+        val linePixels = syntheticChart(
+            count = 60,
+            width = width,
+            height = height,
+            spacing = 8,
+            bodyWidth = 7,
+            sameColourPairs = true,
+            priceLineY = 100
+        )
+
+        val clean = CandleVision.analyzePixels(width, height, cleanPixels)
+        val withLine = CandleVision.analyzePixels(width, height, linePixels)
+
+        assertEquals(clean.candles.size, withLine.candles.size)
+        assertTrue(withLine.candles.size >= 55)
+        clean.candles.zip(withLine.candles).forEach { (expected, actual) ->
+            assertEquals(expected.open, actual.open, 0.5)
+            assertEquals(expected.close, actual.close, 0.5)
+        }
     }
 
     @Test
