@@ -2,7 +2,6 @@ package com.quotexauto.omega
 
 import android.graphics.Bitmap
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -15,7 +14,7 @@ data class CandleVisionResult(
 
 data class ChartRegion(
     val leftPercent: Float = 0.12f,
-    val topPercent: Float = 0.19f,
+    val topPercent: Float = 0.28f,
     val rightPercent: Float = 0.60f,
     val bottomPercent: Float = 0.89f
 ) {
@@ -28,29 +27,21 @@ data class ChartRegion(
     }
 }
 
-private data class CandleBodyVote(
-    val centerX: Double,
-    val color: Int,
-    val width: Int,
-    val row: Int
-)
-
 private data class CandleBodyCandidate(
-    val centerX: Double,
     val color: Int,
-    val bodyWidth: Double,
-    val supportRows: Int
+    val pixelIndices: List<Int>,
+    val minX: Int,
+    val maxX: Int,
+    val minY: Int,
+    val maxY: Int
 )
 
 /**
  * Screenshot candle estimator.
  *
- * It detects repeated horizontal body runs row-by-row, rather than joining every
- * coloured pixel in a whole vertical column. Long same-colour runs are divided
- * using the observed body-width mode, which prevents touching candles from
- * becoming one oversized pseudo-candle.
- *
- * OHLC values remain relative image geometry, not broker-native prices.
+ * The detector first builds colour masks, removes thin one-pixel wicks/noise
+ * with a 3x3 morphological opening, and labels two-dimensional body components.
+ * It no longer derives candles from continuous full-height x-column groups.
  */
 object CandleVision {
     fun extract(
@@ -70,10 +61,7 @@ object CandleVision {
         val height = bottom - top
 
         if (width < 80 || height < 80) {
-            return CandleVisionResult(
-                emptyList(),
-                "إطار الرسم ضيق جداً للتحليل؛ وسّع حدود القص الأفقية والرأسية."
-            )
+            return CandleVisionResult(emptyList(), "إطار الرسم ضيق جداً للتحليل؛ وسّع حدود القص.")
         }
 
         val pixels = IntArray(width * height)
@@ -81,10 +69,7 @@ object CandleVision {
         return analyzePixels(width, height, pixels)
     }
 
-    /**
-     * Pure pixel-array entry point so segmentation can be unit-tested without
-     * Android bitmap mocks or a live screen-capture session.
-     */
+    /** Pure pixel-array method for deterministic connected-component tests. */
     internal fun analyzePixels(
         width: Int,
         height: Int,
@@ -94,160 +79,48 @@ object CandleVision {
             return CandleVisionResult(emptyList(), "مساحة البكسلات غير كافية لتحليل الشموع.")
         }
 
-        // Estimate the typical filled candle-body width from repeated same-colour
-        // horizontal runs. The 3..16 range covers narrow bodies and normal zoom.
-        val widthHistogram = IntArray(17)
-        for (y in 0 until height) {
-            var x = 0
-            while (x < width) {
-                val color = candleColor(pixels[y * width + x])
-                if (color == 0) {
-                    x++
-                    continue
-                }
-                var end = x + 1
-                while (end < width && candleColor(pixels[y * width + end]) == color) end++
-                val runWidth = end - x
-                if (runWidth in 3..16) widthHistogram[runWidth]++
-                x = end
-            }
+        val sourceMask = ByteArray(width * height)
+        for (index in sourceMask.indices) {
+            sourceMask[index] = candleColor(pixels[index]).toByte()
         }
 
-        var typicalBodyWidth = 8
-        var strongestWidthCount = 0
-        for (candidateWidth in 3..16) {
-            if (widthHistogram[candidateWidth] > strongestWidthCount) {
-                strongestWidthCount = widthHistogram[candidateWidth]
-                typicalBodyWidth = candidateWidth
-            }
-        }
+        val openedMask = openBodyMask(width, height, sourceMask)
+        val candidates = extractComponents(width, height, openedMask)
 
-        val votes = ArrayList<CandleBodyVote>()
-        val maxRunWidth = min(width, max(48, typicalBodyWidth * 10))
-
-        // Each row is segmented independently. A touching run of two or more
-        // same-colour bodies is split into estimated individual body-width slices.
-        for (y in 0 until height) {
-            var x = 0
-            while (x < width) {
-                val color = candleColor(pixels[y * width + x])
-                if (color == 0) {
-                    x++
-                    continue
-                }
-
-                var end = x + 1
-                while (end < width && candleColor(pixels[y * width + end]) == color) end++
-                val runWidth = end - x
-
-                if (runWidth in 2..maxRunWidth) {
-                    val pieces = if (runWidth <= typicalBodyWidth * 1.55) {
-                        1
-                    } else {
-                        max(2, (runWidth.toDouble() / typicalBodyWidth).roundToInt())
-                    }
-
-                    for (piece in 0 until pieces) {
-                        val segmentStart = x + (piece * runWidth) / pieces
-                        val segmentEnd = x + ((piece + 1) * runWidth) / pieces - 1
-                        if (segmentEnd >= segmentStart) {
-                            votes.add(
-                                CandleBodyVote(
-                                    centerX = (segmentStart + segmentEnd) / 2.0,
-                                    color = color,
-                                    width = segmentEnd - segmentStart + 1,
-                                    row = y
-                                )
-                            )
-                        }
-                    }
-                }
-                x = end
-            }
-        }
-
-        if (votes.isEmpty()) {
+        if (candidates.isEmpty()) {
             return CandleVisionResult(
                 emptyList(),
-                "لم تُكتشف أجسام شموع حمراء أو خضراء داخل إطار الرسم. عدّل حدود القص وتأكد من ظهور الشموع."
+                "لم أجد أجسام شموع واضحة داخل حدود القص. تأكد أن الإطار يشمل الشموع فقط وأن تكبير الرسم مناسب.",
+                0
             )
         }
 
-        val sortedVotes = votes.sortedBy { it.centerX }
-        val tolerance = max(2.0, typicalBodyWidth * 0.35)
-        val clusters = ArrayList<MutableList<CandleBodyVote>>()
-
-        for (vote in sortedVotes) {
-            val current = clusters.lastOrNull()
-            val currentCenter = current?.let { median(it.map(CandleBodyVote::centerX)) }
-            if (current == null || currentCenter == null ||
-                abs(vote.centerX - currentCenter) > tolerance
-            ) {
-                clusters.add(mutableListOf(vote))
-            } else {
-                current.add(vote)
-            }
-        }
-
-        val minimumSupportRows = max(3, height / 180)
-        val candidates = clusters.mapNotNull { cluster ->
-            val supportRows = cluster.map(CandleBodyVote::row).distinct().size
-            if (supportRows < minimumSupportRows) return@mapNotNull null
-            val greenVotes = cluster.count { it.color > 0 }
-            val redVotes = cluster.count { it.color < 0 }
-            if (greenVotes == redVotes) return@mapNotNull null
-            CandleBodyCandidate(
-                centerX = median(cluster.map(CandleBodyVote::centerX)),
-                color = if (greenVotes > redVotes) 1 else -1,
-                bodyWidth = median(cluster.map { it.width.toDouble() }).coerceIn(2.0, 20.0),
-                supportRows = supportRows
-            )
-        }.sortedBy { it.centerX }
-
-        val extracted = ArrayList<Pair<Int, MarketCandle>>()
+        val extracted = ArrayList<Pair<Int, MarketCandle>>(candidates.size)
         for (candidate in candidates) {
-            val center = candidate.centerX.roundToInt().coerceIn(0, width - 1)
-            val halfBody = max(1, (candidate.bodyWidth / 2.0).roundToInt())
-            val bodyLeft = (center - halfBody).coerceAtLeast(0)
-            val bodyRight = (center + halfBody).coerceAtMost(width - 1)
-            val sampleWidth = bodyRight - bodyLeft + 1
-            val bodyThreshold = max(2, ceil(sampleWidth * 0.42).toInt())
-            val bodyRows = ArrayList<Int>()
+            val centerX = candidate.pixelIndices
+                .map { it % width }
+                .average()
+                .roundToInt()
+                .coerceIn(0, width - 1)
 
-            for (y in 0 until height) {
-                var sameColourPixels = 0
-                var oppositeColourPixels = 0
-                for (x in bodyLeft..bodyRight) {
-                    when (candleColor(pixels[y * width + x])) {
-                        candidate.color -> sameColourPixels++
-                        -candidate.color -> oppositeColourPixels++
-                    }
-                }
-                if (sameColourPixels >= bodyThreshold &&
-                    sameColourPixels >= oppositeColourPixels * 2
-                ) bodyRows.add(y)
-            }
+            val bodyTop = candidate.minY
+            val bodyBottom = candidate.maxY
+            val wickRadius = max(1, ((candidate.maxX - candidate.minX + 1) / 4))
+                .coerceAtMost(2)
+            val wickLeft = (centerX - wickRadius).coerceAtLeast(0)
+            val wickRight = (centerX + wickRadius).coerceAtMost(width - 1)
 
-            if (bodyRows.isEmpty()) continue
-            val bodyTop = bodyRows.first()
-            val bodyBottom = bodyRows.last()
-
-            // The wick is normally one or two pixels around the body's centre.
-            // A narrow window avoids borrowing a neighbouring candle's high/low.
-            val wickRadius = max(1, (halfBody * 0.45).roundToInt()).coerceAtMost(2)
-            val wickLeft = (center - wickRadius).coerceAtLeast(0)
-            val wickRight = (center + wickRadius).coerceAtMost(width - 1)
             var highY = bodyTop
             var lowY = bodyBottom
             for (y in 0 until height) {
-                var found = false
+                var hit = false
                 for (x in wickLeft..wickRight) {
-                    if (candleColor(pixels[y * width + x]) == candidate.color) {
-                        found = true
+                    if (sourceMask[y * width + x].toInt() == candidate.color) {
+                        hit = true
                         break
                     }
                 }
-                if (found) {
+                if (hit) {
                     highY = min(highY, y)
                     lowY = max(lowY, y)
                 }
@@ -271,16 +144,13 @@ object CandleVision {
                 low = min(low, min(open, close)),
                 close = close
             )
-
-            if (candle.isValid()) extracted.add(center to candle)
+            if (candle.isValid()) extracted.add(centerX to candle)
         }
 
-        // Remove only near-identical centre detections. Normal neighbouring
-        // candles at this zoom are farther apart than this narrow tolerance.
         val ordered = ArrayList<Pair<Int, MarketCandle>>()
         for (item in extracted.sortedBy { it.first }) {
             val previous = ordered.lastOrNull()
-            if (previous == null || item.first - previous.first > max(3.0, tolerance).roundToInt()) {
+            if (previous == null || item.first - previous.first > 2) {
                 ordered.add(item)
             } else {
                 val previousRange = previous.second.high - previous.second.low
@@ -289,16 +159,17 @@ object CandleVision {
             }
         }
 
+        val count = ordered.size
         val required = FiveStrategyCoordinator.MIN_CANDLES + 1
         val reason = when {
-            ordered.isEmpty() ->
-                "لم تُستخرج شموع صالحة بعد فصل الأجسام؛ حرّك حدود القص لتشمل الرسم فقط."
-            ordered.size < required ->
-                "اكتُشفت " + ordered.size + " شمعة بعد فصل الأجسام؛ المطلوب " + required +
-                    " (30 مغلقة + الحالية). وسّع منطقة الرسم أو أظهر شموعاً أكثر."
+            count == 0 ->
+                "لم تُستخرج شموع صالحة بعد تنقية أجسام الشموع."
+            count < required ->
+                "اكتُشفت " + count + " شمعة فقط بعد تنقية الأجسام؛ المطلوب " + required +
+                    " (30 مغلقة + الحالية). كبّر الرسم أو وسّع مساحة الشموع."
             else ->
-                "اكتُشفت " + ordered.size + " شمعة؛ " + (ordered.size - 1) +
-                    " مغلقة وواحدة قيد التكوين استُبعدت من القرار."
+                "اكتُشفت " + count + " شمعة؛ " + (count - 1) +
+                    " مكتملة وواحدة قيد التكوين استُبعدت من القرار."
         }
 
         return CandleVisionResult(
@@ -306,6 +177,124 @@ object CandleVision {
             reason = reason,
             bodyCandidates = candidates.size
         )
+    }
+
+    /**
+     * Morphological opening by a 3x3 structuring element. Thin vertical wicks
+     * are removed for body detection, then the eroded body is expanded only
+     * through pixels of the same original colour.
+     */
+    private fun openBodyMask(
+        width: Int,
+        height: Int,
+        source: ByteArray
+    ): ByteArray {
+        val eroded = ByteArray(source.size)
+        for (y in 1 until height - 1) {
+            for (x in 1 until width - 1) {
+                val index = y * width + x
+                val color = source[index].toInt()
+                if (color == 0) continue
+                var allSame = true
+                loop@ for (dy in -1..1) {
+                    for (dx in -1..1) {
+                        if (source[(y + dy) * width + x + dx].toInt() != color) {
+                            allSame = false
+                            break@loop
+                        }
+                    }
+                }
+                if (allSame) eroded[index] = color.toByte()
+            }
+        }
+
+        val opened = ByteArray(source.size)
+        for (y in 1 until height - 1) {
+            for (x in 1 until width - 1) {
+                val index = y * width + x
+                val color = eroded[index].toInt()
+                if (color == 0) continue
+                for (dy in -1..1) {
+                    for (dx in -1..1) {
+                        val target = (y + dy) * width + x + dx
+                        if (source[target].toInt() == color) opened[target] = color.toByte()
+                    }
+                }
+            }
+        }
+        return opened
+    }
+
+    private fun extractComponents(
+        width: Int,
+        height: Int,
+        mask: ByteArray
+    ): List<CandleBodyCandidate> {
+        val visited = BooleanArray(mask.size)
+        val stack = IntArray(mask.size)
+        val result = ArrayList<CandleBodyCandidate>()
+        val minimumArea = 12
+        val maximumBodyWidth = 18
+        val minimumBodyHeight = 4
+        val maximumBodyHeight = min(height, 180)
+
+        for (seed in mask.indices) {
+            val color = mask[seed].toInt()
+            if (color == 0 || visited[seed]) continue
+
+            var stackSize = 0
+            stack[stackSize++] = seed
+            visited[seed] = true
+            val points = ArrayList<Int>()
+            var minX = width
+            var maxX = -1
+            var minY = height
+            var maxY = -1
+
+            while (stackSize > 0) {
+                val index = stack[--stackSize]
+                points.add(index)
+                val x = index % width
+                val y = index / width
+                minX = min(minX, x)
+                maxX = max(maxX, x)
+                minY = min(minY, y)
+                maxY = max(maxY, y)
+
+                for (dy in -1..1) {
+                    for (dx in -1..1) {
+                        if (dx == 0 && dy == 0) continue
+                        val nx = x + dx
+                        val ny = y + dy
+                        if (nx !in 0 until width || ny !in 0 until height) continue
+                        val next = ny * width + nx
+                        if (!visited[next] && mask[next].toInt() == color) {
+                            visited[next] = true
+                            stack[stackSize++] = next
+                        }
+                    }
+                }
+            }
+
+            val boxWidth = maxX - minX + 1
+            val boxHeight = maxY - minY + 1
+            if (points.size < minimumArea ||
+                boxWidth !in 3..maximumBodyWidth ||
+                boxHeight !in minimumBodyHeight..maximumBodyHeight
+            ) continue
+
+            result.add(
+                CandleBodyCandidate(
+                    color = color,
+                    pixelIndices = points,
+                    minX = minX,
+                    maxX = maxX,
+                    minY = minY,
+                    maxY = maxY
+                )
+            )
+        }
+        return result
     }
 
     private fun candleColor(pixel: Int): Int {
@@ -318,17 +307,6 @@ object CandleVision {
             isGreen -> 1
             isRed -> -1
             else -> 0
-        }
-    }
-
-    private fun median(values: List<Double>): Double {
-        if (values.isEmpty()) return 0.0
-        val sorted = values.sorted()
-        val middle = sorted.size / 2
-        return if (sorted.size % 2 == 0) {
-            (sorted[middle - 1] + sorted[middle]) / 2.0
-        } else {
-            sorted[middle]
         }
     }
 }

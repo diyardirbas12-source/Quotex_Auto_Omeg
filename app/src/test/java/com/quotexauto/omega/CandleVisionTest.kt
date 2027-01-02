@@ -87,7 +87,7 @@ class CandleVisionTest {
         val region = ChartRegion()
 
         assertEquals(0.12f, region.leftPercent, 0.0001f)
-        assertEquals(0.19f, region.topPercent, 0.0001f)
+        assertEquals(0.28f, region.topPercent, 0.0001f)
         assertEquals(0.60f, region.rightPercent, 0.0001f)
         assertEquals(0.89f, region.bottomPercent, 0.0001f)
     }

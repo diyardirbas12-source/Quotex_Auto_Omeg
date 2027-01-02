@@ -28,6 +28,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.widget.TextView
@@ -49,6 +50,7 @@ class ChartCaptureService : Service() {
     private var worker: HandlerThread? = null
     private var handler: Handler? = null
     private var overlay: TextView? = null
+    private var overlayParams: LayoutParams? = null
     private var windowManager: WindowManager? = null
     private var lastAnalysisElapsed = 0L
     private var lastProcessedFingerprint = ""
@@ -424,6 +426,7 @@ class ChartCaptureService : Service() {
             }
             isClickable = false
         }
+        val positionPrefs = getSharedPreferences("floating_signal_window", Context.MODE_PRIVATE)
         val params = LayoutParams(
             LayoutParams.WRAP_CONTENT,
             LayoutParams.WRAP_CONTENT,
@@ -433,14 +436,49 @@ class ChartCaptureService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.END
-            x = 14
-            y = 110
+            x = positionPrefs.getInt("x", 14).coerceAtLeast(0)
+            y = positionPrefs.getInt("y", 110).coerceAtLeast(0)
         }
+
+        var downRawX = 0f
+        var downRawY = 0f
+        var downWindowX = params.x
+        var downWindowY = params.y
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    downWindowX = params.x
+                    downWindowY = params.y
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - downRawX).toInt()
+                    val dy = (event.rawY - downRawY).toInt()
+                    // With TOP|END gravity, a larger X offset moves the view left.
+                    val maxX = (resources.displayMetrics.widthPixels - view.width).coerceAtLeast(0)
+                    val maxY = (resources.displayMetrics.heightPixels - view.height).coerceAtLeast(0)
+                    params.x = (downWindowX - dx).coerceIn(0, maxX)
+                    params.y = (downWindowY + dy).coerceIn(0, maxY)
+                    runCatching { manager.updateViewLayout(view, params) }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    positionPrefs.edit().putInt("x", params.x).putInt("y", params.y).apply()
+                    true
+                }
+                else -> false
+            }
+        }
+
         try {
             manager.addView(view, params)
             overlay = view
+            overlayParams = params
         } catch (_: Exception) {
             overlay = null
+            overlayParams = null
         }
     }
 
@@ -481,6 +519,7 @@ class ChartCaptureService : Service() {
         projection = null
         val oldOverlay = overlay
         overlay = null
+        overlayParams = null
         if (oldOverlay != null) {
             mainHandler.post { try { windowManager?.removeView(oldOverlay) } catch (_: Exception) { } }
         }

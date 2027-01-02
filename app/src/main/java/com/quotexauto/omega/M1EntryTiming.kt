@@ -34,7 +34,9 @@ object M1EntryTiming {
         utcConfirmed: Boolean
     ): EntryTimingSnapshot {
         if (direction == SignalDirection.WAIT) return EntryTimingSnapshot(EntryWindowStatus.NO_SIGNAL)
-        if (!clock.isSynchronized || clock.minuteLabel == null || clock.second == null) {
+        val minuteLabel = clock.minuteLabel
+        val second = clock.second
+        if (!clock.isSynchronized || minuteLabel == null || second == null) {
             return EntryTimingSnapshot(
                 status = EntryWindowStatus.CLOCK_UNSYNCED,
                 reason = clock.reason
@@ -43,14 +45,14 @@ object M1EntryTiming {
         if (!utcConfirmed) {
             return EntryTimingSnapshot(
                 status = EntryWindowStatus.UTC_UNCONFIRMED,
-                minuteLabel = clock.minuteLabel,
+                minuteLabel = minuteLabel,
                 reason = "اضبط Quotex على UTC من Profile ثم أكّد ذلك في التطبيق."
             )
         }
 
-        val deadline = nowElapsedMs + ((10 - clock.second).coerceAtLeast(0) * 1_000L)
-        val status = if (clock.second < 10) EntryWindowStatus.OPEN else EntryWindowStatus.EXPIRED
-        return EntryTimingSnapshot(status, clock.minuteLabel, deadline)
+        val deadline = nowElapsedMs + ((10 - second).coerceAtLeast(0) * 1_000L)
+        val status = if (second < 10) EntryWindowStatus.OPEN else EntryWindowStatus.EXPIRED
+        return EntryTimingSnapshot(status, minuteLabel, deadline)
     }
 
     fun present(

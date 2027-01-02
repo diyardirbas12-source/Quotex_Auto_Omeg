@@ -113,11 +113,21 @@ object ChartRegionStore {
 
     fun read(context: Context): ChartRegion {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (p.getInt("crop_version", 0) < 2) {
+            val edit = p.edit()
+            if (!p.contains("left")) edit.putFloat("left", 0.12f)
+            if (!p.contains("right")) edit.putFloat("right", 0.60f)
+            val oldTop = p.getFloat("top", 0.16f)
+            val oldBottom = p.getFloat("bottom", 0.78f)
+            if (kotlin.math.abs(oldTop - 0.16f) < 0.001f) edit.putFloat("top", 0.28f)
+            if (kotlin.math.abs(oldBottom - 0.78f) < 0.001f) edit.putFloat("bottom", 0.89f)
+            edit.putInt("crop_version", 2).apply()
+        }
         return ChartRegion(
             leftPercent = p.getFloat("left", 0.12f),
             topPercent = p.getFloat("top", 0.28f),
-            rightPercent = p.getFloat("right", 0.75f),
-            bottomPercent = p.getFloat("bottom", 0.94f)
+            rightPercent = p.getFloat("right", 0.60f),
+            bottomPercent = p.getFloat("bottom", 0.89f)
         ).normalized()
     }
 
