@@ -46,7 +46,7 @@ This is deterministic routing, not a vote: after a regime is selected, only its 
 
 ## Signal rules and limits
 
-- Only closed candles are evaluated; the rightmost forming candle is excluded. The general minimum is 30 closed candles; individual engines require their own history, including 40 for RSI divergence, 52 for Ichimoku, 55 for Trend Following, and 75 for Multi-Timeframe.
+- Only closed candles are evaluated; the rightmost forming candle is excluded. The general minimum is 30 closed candles; individual engines require their own history, including 40 for RSI divergence, 53 for Ichimoku, 55 for Trend Following, and 75 for Multi-Timeframe.
 - A CALL/PUT decision is locked to the latest closed-bar fingerprint so repeated screen frames do not change its direction. A new closed candle permits a new analysis.
 - OHLC is estimated locally from screen pixels and candle colors. It is not broker-native data and may be inaccurate.
 - M5 and M15 are aggregated from consecutive visible M1 candles. They are not independent broker feeds; gaps or missing candles can reduce their validity.

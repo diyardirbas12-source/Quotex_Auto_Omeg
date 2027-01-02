@@ -365,7 +365,7 @@ object IchimokuCloudEngine {
     }
 
     fun hasContext(candles: List<MarketCandle>): Boolean {
-        if (candles.size < 52 || candles.any { !it.isValid() }) return false
+        if (candles.size < 53 || candles.any { !it.isValid() }) return false
         val i = candles.lastIndex
         val now = cloud(candles, i) ?: return false
         val before = cloud(candles, i - 1) ?: return false
@@ -394,7 +394,7 @@ object IchimokuCloudEngine {
     }
 
     fun evaluatePattern(candles: List<MarketCandle>, pattern: IchimokuPattern): FiveStrategyDecision? {
-        if (candles.size < 52 || candles.any { !it.isValid() }) return null
+        if (candles.size < 53 || candles.any { !it.isValid() }) return null
         val i = candles.lastIndex
         val last = candles[i]
         val previous = candles[i - 1]
@@ -512,8 +512,11 @@ object ParabolicSarEngine {
         val atr = a15Atr(candles)
         if (!atr.isFinite()) return false
         val flip = s.previousTrend != s.trend
-        val touch = if (s.trend > 0) last.low <= s.sar + atr * 0.32 && last.close > s.sar
-            else last.high >= s.sar - atr * 0.32 && last.close < s.sar
+        val touch = if (s.trend > 0) {
+            last.low <= s.sar + atr * 0.32 && last.close > s.sar && last.close > last.open
+        } else {
+            last.high >= s.sar - atr * 0.32 && last.close < s.sar && last.close < last.open
+        }
         return flip || touch
     }
 
