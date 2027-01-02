@@ -74,6 +74,8 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             var state by remember { mutableStateOf(SignalStateStore.read(context)) }
             var mode by remember { mutableStateOf(state.mode) }
+            var chartLeft by remember { mutableFloatStateOf(ChartRegionStore.read(context).leftPercent * 100f) }
+            var chartRight by remember { mutableFloatStateOf(ChartRegionStore.read(context).rightPercent * 100f) }
             var chartTop by remember { mutableFloatStateOf(ChartRegionStore.read(context).topPercent * 100f) }
             var chartBottom by remember { mutableFloatStateOf(ChartRegionStore.read(context).bottomPercent * 100f) }
 
@@ -188,7 +190,7 @@ class MainActivity : ComponentActivity() {
                                 Text("حالة السوق: " + state.mouthState, color = Color.White, fontSize = 13.sp)
                                 Text("حارس منع التكرار والتعارض: " + state.guardStatus, color = accent, fontSize = 11.sp)
                                 Text("التدقيق التاريخي: " + state.overlapAuditSummary, color = Color.LightGray, fontSize = 10.sp)
-                                Text("الشموع المرئية: " + state.candleCount, color = Color.LightGray, fontSize = 11.sp)
+                                Text("الشموع المكتشفة: " + state.detectedCandleCount + " • المكتملة: " + state.candleCount, color = Color.LightGray, fontSize = 11.sp)
                                 Text("آخر تحديث: " + updateText, color = Color.LightGray, fontSize = 10.sp)
                                 Surface(
                                     color = Color(0xFF0D1520),
@@ -288,17 +290,35 @@ class MainActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
                                 Text("معايرة منطقة مخطط Quotex", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("عدّل الحدين الرأسيين حتى تشمل المنطقة الشموع فقط، دون شريط الأدوات أو أزرار التداول.", color = Color.LightGray, fontSize = 11.sp)
-                                Text("بداية المنطقة: " + chartTop.toInt() + "%", color = Color.White, fontSize = 11.sp)
+                                Text("الإعداد الافتراضي مضبوط على مخطط Quotex الأفقي. اجعل الإطار يشمل الشموع وذيولها فقط، واستبعد القوائم وأزرار التداول.", color = Color.LightGray, fontSize = 11.sp)
+                                Text("الحد الأفقي الأيسر: " + chartLeft.toInt() + "%", color = Color.White, fontSize = 11.sp)
+                                Slider(
+                                    value = chartLeft,
+                                    onValueChange = {
+                                        chartLeft = it.coerceAtMost(chartRight - 40f)
+                                        ChartRegionStore.saveHorizontal(context, chartLeft / 100f, chartRight / 100f)
+                                    },
+                                    valueRange = 0f..30f
+                                )
+                                Text("الحد الأفقي الأيمن: " + chartRight.toInt() + "%", color = Color.White, fontSize = 11.sp)
+                                Slider(
+                                    value = chartRight,
+                                    onValueChange = {
+                                        chartRight = it.coerceAtLeast(chartLeft + 40f)
+                                        ChartRegionStore.saveHorizontal(context, chartLeft / 100f, chartRight / 100f)
+                                    },
+                                    valueRange = 40f..100f
+                                )
+                                Text("الحد الرأسي العلوي: " + chartTop.toInt() + "%", color = Color.White, fontSize = 11.sp)
                                 Slider(
                                     value = chartTop,
                                     onValueChange = {
                                         chartTop = it.coerceAtMost(chartBottom - 20f)
                                         ChartRegionStore.saveVertical(context, chartTop / 100f, chartBottom / 100f)
                                     },
-                                    valueRange = 5f..60f
+                                    valueRange = 5f..65f
                                 )
-                                Text("نهاية المنطقة: " + chartBottom.toInt() + "%", color = Color.White, fontSize = 11.sp)
+                                Text("الحد الرأسي السفلي: " + chartBottom.toInt() + "%", color = Color.White, fontSize = 11.sp)
                                 Slider(
                                     value = chartBottom,
                                     onValueChange = {

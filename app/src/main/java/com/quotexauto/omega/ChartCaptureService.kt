@@ -290,7 +290,8 @@ class ChartCaptureService : Service() {
             updateState(SignalUiState(
                 active = true,
                 reason = vision.reason,
-                candleCount = vision.candles.size,
+                candleCount = (vision.candles.size - 1).coerceAtLeast(0),
+                detectedCandleCount = vision.candles.size,
                 mode = currentMode,
                 guardStatus = lockedGuardStatus,
                 entryTimingTitle = "وقت الدخول: لا توجد إشارة",
@@ -360,6 +361,7 @@ class ChartCaptureService : Service() {
             mouthState = visibleDecision.regime.label,
             reason = visibleDecision.reason,
             candleCount = closed.size,
+            detectedCandleCount = vision.candles.size,
             mode = currentMode,
             updatedAt = now,
             lastSignalAt = lastSignalAt,
@@ -381,7 +383,9 @@ class ChartCaptureService : Service() {
         val view = TextView(this).apply {
             text = "15 ENGINES  •  WAIT"
             setTextColor(android.graphics.Color.WHITE)
-            textSize = 13f
+            textSize = 12f
+            maxLines = 4
+            maxWidth = 520
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setPadding(16, 11, 16, 11)
             background = GradientDrawable().apply {
@@ -418,7 +422,16 @@ class ChartCaptureService : Service() {
             SignalDirection.PUT -> "PUT  ↓"
             SignalDirection.WAIT -> "WAIT"
         }
-        view.text = "15 ENGINES  •  " + direction + "  •  " + state.score + "/100\n" + state.entryTimingTitle
+        val candleLine = "الشموع: " + state.detectedCandleCount +
+            " مكتشفة • " + state.candleCount + " مكتملة"
+        val detailLine = if (state.direction == SignalDirection.WAIT) {
+            val reason = state.reason.trim()
+            "سبب WAIT: " + if (reason.length > 58) reason.take(55) + "…" else reason
+        } else {
+            state.entryTimingTitle
+        }
+        view.text = "15 ENGINES  •  " + direction + "  •  " + state.score + "/100\n" +
+            candleLine + "\n" + detailLine
         val color = when (state.direction) {
             SignalDirection.CALL -> android.graphics.Color.rgb(45, 205, 143)
             SignalDirection.PUT -> android.graphics.Color.rgb(255, 91, 107)
@@ -451,6 +464,8 @@ class ChartCaptureService : Service() {
                 active = false,
                 direction = SignalDirection.WAIT,
                 score = 0,
+                candleCount = 0,
+                detectedCandleCount = 0,
                 pattern = "",
                 reason = "تم إيقاف تحليل الشاشة.",
                 entryTimingTitle = "وقت الدخول: لا توجد إشارة",

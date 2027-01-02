@@ -10,6 +10,7 @@ data class SignalUiState(
     val mouthState: String = "في انتظار البيانات",
     val reason: String = "ابدأ مشاركة شاشة Quotex على مخطط M1.",
     val candleCount: Int = 0,
+    val detectedCandleCount: Int = 0,
     val mode: SignalMode = SignalMode.ACTIVE,
     val updatedAt: Long = 0L,
     val lastSignalAt: Long = 0L,
@@ -31,6 +32,7 @@ object SignalStateStore {
             .putString("mouth", state.mouthState)
             .putString("reason", state.reason)
             .putInt("candles", state.candleCount)
+            .putInt("detected_candles", state.detectedCandleCount)
             .putString("mode", state.mode.name)
             .putLong("updated", state.updatedAt)
             .putLong("signal_at", state.lastSignalAt)
@@ -58,6 +60,7 @@ object SignalStateStore {
             reason = p.getString("reason", "ابدأ مشاركة شاشة Quotex على مخطط M1.")
                 ?: "ابدأ مشاركة شاشة Quotex على مخطط M1.",
             candleCount = p.getInt("candles", 0),
+            detectedCandleCount = p.getInt("detected_candles", p.getInt("candles", 0)),
             mode = mode,
             updatedAt = p.getLong("updated", 0L),
             lastSignalAt = p.getLong("signal_at", 0L),
@@ -93,11 +96,20 @@ object ChartRegionStore {
     fun read(context: Context): ChartRegion {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return ChartRegion(
-            leftPercent = p.getFloat("left", 0.04f),
-            topPercent = p.getFloat("top", 0.16f),
-            rightPercent = p.getFloat("right", 0.92f),
-            bottomPercent = p.getFloat("bottom", 0.78f)
+            leftPercent = p.getFloat("left", 0.12f),
+            topPercent = p.getFloat("top", 0.28f),
+            rightPercent = p.getFloat("right", 0.75f),
+            bottomPercent = p.getFloat("bottom", 0.94f)
         ).normalized()
+    }
+
+    fun saveHorizontal(context: Context, left: Float, right: Float) {
+        val safeLeft = left.coerceIn(0f, 0.30f)
+        val safeRight = right.coerceIn(safeLeft + 0.40f, 1f)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putFloat("left", safeLeft)
+            .putFloat("right", safeRight)
+            .apply()
     }
 
     fun saveVertical(context: Context, top: Float, bottom: Float) {

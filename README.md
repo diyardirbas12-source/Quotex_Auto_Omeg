@@ -2,6 +2,14 @@
 
 Standalone Android companion for visual analysis of the visible Quotex M1 chart.
 
+## Screenshot candle segmentation and calibration
+
+The live reader now segments same-colour horizontal candle-body runs row by row instead of merging every coloured pixel in a full-height x-column. Long runs are split using the observed body-width mode, then candidate centres are consolidated across rows and each wick is sampled in a narrow centre window. The Android bitmap is cropped before analysis to reduce unrelated interface pixels.
+
+The default crop is tuned to the supplied Quotex landscape layout: left 12%, top 28%, right 75%, bottom 94% of the captured screen. All four edges are adjustable in the app. These are starting coordinates for this layout, not universal screen coordinates; re-calibrate after changing orientation, zoom, chart layout, or device scale.
+
+The diagnostics distinguish discovered candles from completed candles (the latest detected candle is excluded from signal evaluation). WAIT explanations are shown in the floating overlay and the main status panel. Segmentation unit tests include adjacent same-colour bodies so that a merged run cannot silently count several candles as one.
+
 ## Fifteen independent strategy engines
 
 The original seven engines remain, with eight additional engines. Each engine has a separate pattern family and evaluates entries only after the market-regime router selects that engine.
@@ -65,7 +73,7 @@ Important limitation: CandleVision extracts OHLC geometry from pixels and does n
 - Only closed candles are evaluated; the rightmost forming candle is excluded.
 - Entry timing is shown as a first-10-seconds M1 window aligned to the device clock, with a stale-signal cutoff. It is not broker-clock synchronized. The general minimum is 30 closed candles; individual engines require their own history, including 40 for RSI divergence, 53 for Ichimoku, 55 for Trend Following, and 75 for Multi-Timeframe.
 - A CALL/PUT decision is locked to the latest closed-bar fingerprint so repeated screen frames do not change its direction. A new closed candle permits a new analysis.
-- OHLC is estimated locally from screen pixels and candle colors. It is not broker-native data and may be inaccurate.
+- OHLC is estimated locally from row-segmented candle bodies and narrow wick samples. It is still derived from screenshot pixels, not broker-native data, and can be inaccurate if the chart crop, zoom, theme or screen scaling changes.
 - M5 and M15 are aggregated from consecutive visible M1 candles. They are not independent broker feeds; gaps or missing candles can reduce their validity.
 - A quality score is a rule-based setup score, not a probability of winning.
 - The 62/68/75 score levels are admission thresholds, not verified accuracy rates.
