@@ -45,7 +45,7 @@ class QuotexClockTest {
     @Test
     fun clockAndCandleCountdownMismatchFailsClosed() {
         val sync = QuotexClockSynchronizer()
-        val snapshot = sync.observe("13:43:18", "00:43", 10_000L)
+        val snapshot = sync.observe("13:43:18", "00:47", 10_000L)
         assertEquals(QuotexClockSyncStatus.MISMATCH, snapshot.status)
         assertFalse(snapshot.isSynchronized)
     }

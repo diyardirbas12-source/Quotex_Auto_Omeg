@@ -497,7 +497,9 @@ class ChartCaptureService : Service() {
         } else {
             state.entryTimingTitle
         }
-        val clockLine = "QUOTEX UTC: " + state.platformClockText + " • " + state.clockSyncStatus
+        val confirmedUtc = state.clockSyncStatus.contains("UTC مؤكد")
+        val clockLabel = if (confirmedUtc) "QUOTEX UTC: " else "QUOTEX CLOCK: "
+        val clockLine = clockLabel + state.platformClockText + " • " + state.clockSyncStatus
         view.text = "15 ENGINES  •  " + direction + "  •  " + state.score + "/100\n" +
             candleLine + "\n" + clockLine + "\n" + detailLine
         val color = when (state.direction) {

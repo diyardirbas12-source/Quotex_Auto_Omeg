@@ -6,7 +6,7 @@ Standalone Android companion for visual analysis of the visible Quotex M1 chart.
 
 The live reader now segments same-colour horizontal candle-body runs row by row instead of merging every coloured pixel in a full-height x-column. Long runs are split using the observed body-width mode, then candidate centres are consolidated across rows and each wick is sampled in a narrow centre window. The Android bitmap is cropped before analysis to reduce unrelated interface pixels.
 
-The default crop is tuned to the supplied Quotex landscape layout: left 12%, top 19%, right 60%, bottom 89% of the captured screen. This keeps the candle plot and excludes more of the trading panel, axes and lower time labels. All four edges are adjustable in the app. These are starting coordinates for this layout, not universal screen coordinates; re-calibrate after changing orientation, zoom, chart layout, or device scale.
+The default crop is tuned to the supplied Quotex landscape layout: left 12%, top 28%, right 60%, bottom 89% of the captured screen. This keeps the candle plot and excludes more of the trading panel, axes and lower time labels. All four edges are adjustable in the app. These are starting coordinates for this layout, not universal screen coordinates; re-calibrate after changing orientation, zoom, chart layout, or device scale.
 
 The diagnostics distinguish discovered candles from completed candles (the latest detected candle is excluded from signal evaluation). WAIT explanations are shown in the floating overlay and the main status panel. Segmentation unit tests include adjacent same-colour bodies so that a merged run cannot silently count several candles as one.
 
@@ -70,7 +70,7 @@ The first 10 seconds of an M1 candle remain the operational entry window, but it
 
 Quotex exposes a profile-level time-zone setting. Before enabling the in-app UTC confirmation, set `Profile > Time zone > UTC` inside Quotex. The companion app cannot read or change that profile setting itself, so UTC status depends on the operator's confirmation. The OCR reads pixels only; it is not a private broker API or a server-authenticated clock feed. If the screen layout moves the clock or countdown outside the reader's small capture regions, synchronization remains blocked until the layout is restored.
 
-The OCR model is bundled and runs on-device; the model is available immediately and adds roughly 4 MB to the app. No screenshot is uploaded to a remote OCR service. The app does not click or execute trades.
+The OCR model is bundled and runs on-device, so screen text is processed offline; the bundled model increases the APK size. No screenshot is uploaded to a remote OCR service. The floating signal panel can be dragged with one finger and its position is saved locally. The app does not click or execute trades.
 
 ## Signal rules and limits
 

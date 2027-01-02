@@ -1,7 +1,6 @@
 package com.quotexauto.omega
 
 import android.graphics.Bitmap
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
