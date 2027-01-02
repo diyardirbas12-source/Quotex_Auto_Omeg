@@ -1045,7 +1045,7 @@ object MomentumBreakoutEngine {
                     last.close < last.open && bodyAtr >= 0.50 &&
                     PriceMath.candlePosition(last) <= 0.28
             MomentumBreakoutPattern.BREAKOUT_RETEST -> {
-                if (candles.size < 56) false else {
+                if (candles.size < 22) false else {
                     val breakout = candles[i - 1]
                     val level = candles.dropLast(2).takeLast(20).minOf { it.low }
                     breakout.close < level - atr * 0.04 &&
@@ -1136,7 +1136,7 @@ object MarketRegimeClassifier {
             last.close > last.open && lower >= max(body * 0.60, atr * 0.10)
         if (bearishSweep || bullishSweep) return true
 
-        if (candles.size >= 56) {
+        if (candles.size >= 14) {
             val sweepBar = candles[candles.lastIndex - 1]
             val before = candles.dropLast(2).takeLast(12)
             val priorHigh = before.maxOf { it.high }

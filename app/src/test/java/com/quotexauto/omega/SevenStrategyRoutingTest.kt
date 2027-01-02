@@ -143,6 +143,23 @@ class SevenStrategyRoutingTest {
     }
 
     @Test
+    fun bearishMomentumBreakoutRetestWorksWithThirtyTwoCandles() {
+        val candles = flatCandles(30)
+        // Close below the preceding 20-bar support, then retest that level from underneath.
+        candles += MarketCandle(100.00, 100.02, 98.75, 98.85)
+        candles += MarketCandle(99.00, 99.75, 98.80, 98.90)
+        assertEquals(MarketRegime.MOMENTUM_BREAKOUT, MarketRegimeClassifier.classify(candles))
+        val pattern = MomentumBreakoutEngine.evaluatePattern(
+            candles, MomentumBreakoutPattern.BREAKOUT_RETEST
+        )
+        assertNotNull(pattern)
+        assertEquals(SignalDirection.PUT, pattern!!.direction)
+        val routed = FiveStrategyCoordinator.evaluate(candles)
+        assertEquals("Momentum Breakout", routed.strategyName)
+        assertEquals(SignalDirection.PUT, routed.direction)
+    }
+
+    @Test
     fun newEnginesRejectInsufficientOrInvalidHistory() {
         val short = flatCandles(40)
         assertNull(RangeMeanReversionEngine.evaluatePattern(
