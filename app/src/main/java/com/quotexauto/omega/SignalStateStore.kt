@@ -11,32 +11,15 @@ data class SignalUiState(
     val reason: String = "ابدأ مشاركة شاشة Quotex على مخطط M1.",
     val candleCount: Int = 0,
     val detectedCandleCount: Int = 0,
-    val platformClockText: String = "غير مقروءة",
-    val clockSyncStatus: String = "لم تتم المزامنة بعد",
     val mode: SignalMode = SignalMode.ACTIVE,
     val updatedAt: Long = 0L,
     val lastSignalAt: Long = 0L,
     val guardStatus: String = "بانتظار تقييم الفرصة",
-    val overlapAuditSummary: String = "لم ينفذ التدقيق التاريخي بعد",
-    val entryTimingTitle: String = "ساعة UTC غير متزامنة",
-    val entryTimingDetail: String = "انتظر مزامنة ساعة Quotex قبل بدء تحليل الاستراتيجيات."
+    val overlapAuditSummary: String = "لم ينفذ التدقيق التاريخي بعد"
 )
 
 object SignalStateStore {
     private const val PREFS = "five_strategy_state"
-    private const val CLOCK_PREFS = "quotex_clock_preferences"
-    private const val KEY_UTC_CONFIRMED = "quotex_profile_utc_confirmed"
-
-    fun isQuotexUtcConfirmed(context: Context): Boolean =
-        context.getSharedPreferences(CLOCK_PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_UTC_CONFIRMED, false)
-
-    fun setQuotexUtcConfirmed(context: Context, confirmed: Boolean) {
-        context.getSharedPreferences(CLOCK_PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_UTC_CONFIRMED, confirmed)
-            .apply()
-    }
-
     fun write(context: Context, state: SignalUiState) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean("active", state.active)
@@ -47,15 +30,11 @@ object SignalStateStore {
             .putString("reason", state.reason)
             .putInt("candles", state.candleCount)
             .putInt("detected_candles", state.detectedCandleCount)
-            .putString("platform_clock", state.platformClockText)
-            .putString("clock_sync_status", state.clockSyncStatus)
             .putString("mode", state.mode.name)
             .putLong("updated", state.updatedAt)
             .putLong("signal_at", state.lastSignalAt)
             .putString("guard_status", state.guardStatus)
             .putString("overlap_audit", state.overlapAuditSummary)
-            .putString("entry_timing_title", state.entryTimingTitle)
-            .putString("entry_timing_detail", state.entryTimingDetail)
             .apply()
     }
 
@@ -77,8 +56,6 @@ object SignalStateStore {
                 ?: "ابدأ مشاركة شاشة Quotex على مخطط M1.",
             candleCount = p.getInt("candles", 0),
             detectedCandleCount = p.getInt("detected_candles", p.getInt("candles", 0)),
-            platformClockText = p.getString("platform_clock", "غير مقروءة") ?: "غير مقروءة",
-            clockSyncStatus = p.getString("clock_sync_status", "لم تتم المزامنة بعد") ?: "لم تتم المزامنة بعد",
             mode = mode,
             updatedAt = p.getLong("updated", 0L),
             lastSignalAt = p.getLong("signal_at", 0L),
@@ -86,10 +63,6 @@ object SignalStateStore {
                 ?: "بانتظار تقييم الفرصة",
             overlapAuditSummary = p.getString("overlap_audit", "لم ينفذ التدقيق التاريخي بعد")
                 ?: "لم ينفذ التدقيق التاريخي بعد",
-            entryTimingTitle = p.getString("entry_timing_title", "ساعة UTC غير متزامنة")
-                ?: "ساعة UTC غير متزامنة",
-            entryTimingDetail = p.getString("entry_timing_detail", "انتظر مزامنة ساعة Quotex قبل بدء تحليل الاستراتيجيات.")
-                ?: "انتظر مزامنة ساعة Quotex قبل بدء تحليل الاستراتيجيات."
         )
     }
 
@@ -102,8 +75,6 @@ object SignalStateStore {
         write(context, current.copy(mode = mode, direction = SignalDirection.WAIT,
             score = 0, pattern = "", reason = "تغير نمط الحساسية؛ انتظر إغلاق الشمعة التالية.",
             guardStatus = "أعيد ضبط تحليل الحساسية؛ حارس التكرار محفوظ.",
-            entryTimingTitle = "وقت الدخول: لا توجد إشارة",
-            entryTimingDetail = "تغير نمط الحساسية؛ انتظر إشارة جديدة.",
             updatedAt = System.currentTimeMillis()))
     }
 }
