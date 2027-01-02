@@ -2,85 +2,78 @@ package com.quotexauto.omega
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.sin
 
 class FiveStrategyEngineTest {
-    private fun flat(count: Int): List<AlligatorCandle> =
-        (0 until count).map { AlligatorCandle(100.0, 100.18, 99.82, 100.0) }
+    private fun flat(count: Int): MutableList<MarketCandle> =
+        MutableList(count) { MarketCandle(100.0, 100.20, 99.80, 100.0) }
 
-    private fun trend(count: Int, rising: Boolean): List<AlligatorCandle> =
-        (0 until count).map { i ->
-            val close = (if (rising) 100.0 + i * 0.22 else 150.0 - i * 0.22) + sin(i * 0.7) * 0.12
-            val open = if (rising) close - 0.30 else close + 0.30
-            AlligatorCandle(open, maxOf(open, close) + 0.48, minOf(open, close) - 0.48, close)
-        }
+    @Test
+    fun catalogueContainsOnlyTheFiveRequestedStrategies() {
+        assertEquals(
+            listOf(
+                "Trend Following + Pullback",
+                "Support & Resistance Rejection",
+                "False Breakout / Liquidity Sweep",
+                "Bollinger Bands Squeeze",
+                "Multi-Timeframe Analysis"
+            ),
+            FiveStrategyCoordinator.STRATEGY_NAMES
+        )
+    }
 
     @Test
     fun insufficientHistoryNeverProducesASignal() {
-        val result = FiveStrategyCoordinator.evaluate(trend(30, true))
-        assertEquals(AlligatorDirection.WAIT, result.direction)
+        val result = FiveStrategyCoordinator.evaluate(flat(54))
+        assertEquals(SignalDirection.WAIT, result.direction)
         assertEquals(MarketRegime.INSUFFICIENT, result.regime)
     }
 
     @Test
-    fun strongBullTrendSelectsAlligatorOnly() {
-        val result = FiveStrategyCoordinator.evaluate(trend(90, true))
-        assertEquals(MarketRegime.STRONG_TREND, result.regime)
-        assertEquals("Williams Alligator", result.strategyName)
-        assertTrue(result.direction == AlligatorDirection.CALL || result.direction == AlligatorDirection.WAIT)
+    fun invalidOhlcDataIsRejected() {
+        val candles = flat(80)
+        candles[candles.lastIndex] = MarketCandle(100.0, 99.0, 101.0, 100.0)
+        val result = FiveStrategyCoordinator.evaluate(candles)
+        assertEquals(SignalDirection.WAIT, result.direction)
+        assertEquals(MarketRegime.UNSTABLE, result.regime)
     }
 
     @Test
-    fun strongBearTrendSelectsAlligatorOnly() {
-        val result = FiveStrategyCoordinator.evaluate(trend(90, false))
-        assertEquals(MarketRegime.STRONG_TREND, result.regime)
-        assertEquals("Williams Alligator", result.strategyName)
-        assertTrue(result.direction == AlligatorDirection.PUT || result.direction == AlligatorDirection.WAIT)
-    }
-
-    @Test
-    fun flatMarketIsNotForcedIntoAnyDirection() {
-        val result = FiveStrategyCoordinator.evaluate(flat(80))
-        assertEquals(MarketRegime.RANGE, result.regime)
-        assertEquals("Bollinger Bands", result.strategyName)
-        assertEquals(AlligatorDirection.WAIT, result.direction)
+    fun flatMarketDoesNotForceAnEntry() {
+        val result = FiveStrategyCoordinator.evaluate(flat(100))
+        assertEquals(SignalDirection.WAIT, result.direction)
         assertFalse(result.hasSignal)
     }
 
     @Test
-    fun donchianUsesOnlyPriorTwentyCandleLevels() {
-        val base = (0 until 70).map { i ->
-            val close = 100.0 + sin(i * 0.8) * 0.18
-            AlligatorCandle(close - 0.02, close + 0.13, close - 0.13, close)
-        }.toMutableList()
-        base += AlligatorCandle(100.10, 100.52, 100.08, 100.48)
-        assertEquals(MarketRegime.BREAKOUT, MarketRegimeClassifier.classify(base))
-        val decision = DonchianBreakoutEngine.evaluate(base, AlligatorMode.FREQUENT)
-        assertEquals(AlligatorDirection.CALL, decision.direction)
+    fun falseBreakoutRejectsAnIntrabarHighThatClosesBackBelowResistance() {
+        val candles = flat(70)
+        candles += MarketCandle(100.08, 100.72, 99.98, 100.04)
+        val result = FalseBreakoutEngine.evaluatePattern(
+            candles, FalseBreakoutPattern.SWING_FAILURE
+        )
+        assertNotNull(result)
+        assertEquals(SignalDirection.PUT, result!!.direction)
+        assertEquals("False Breakout / Liquidity Sweep", result.strategyName)
     }
 
     @Test
-    fun swingSweepRequiresCloseBackInsidePriorLevel() {
-        val base = (0 until 70).map { i ->
-            val close = 100.0 + sin(i * 0.8) * 0.12
-            AlligatorCandle(close - 0.01, close + 0.10, close - 0.10, close)
-        }.toMutableList()
-        base += AlligatorCandle(100.08, 100.72, 99.98, 100.04)
-        assertEquals(MarketRegime.SWEEP, MarketRegimeClassifier.classify(base))
-        val decision = FalseBreakoutEngine.evaluate(base, AlligatorMode.FREQUENT)
-        assertEquals(AlligatorDirection.PUT, decision.direction)
+    fun supportRejectionIsDetectedAsItsOwnIndependentPattern() {
+        val candles = flat(70)
+        candles += MarketCandle(99.70, 100.00, 99.30, 99.95)
+        val result = SupportResistanceEngine.evaluatePattern(
+            candles, SupportResistancePattern.SWING_LEVEL_REJECTION
+        )
+        assertNotNull(result)
+        assertEquals(SignalDirection.CALL, result!!.direction)
     }
 
     @Test
-    fun breakoutIsNotAcceptedWhenTheCloseReturnsInsideTheChannel() {
-        val base = (0 until 70).map { i ->
-            val close = 100.0 + sin(i * 0.8) * 0.18
-            AlligatorCandle(close - 0.02, close + 0.13, close - 0.13, close)
-        }.toMutableList()
-        base += AlligatorCandle(100.10, 100.55, 100.05, 100.20)
-        val decision = DonchianBreakoutEngine.evaluate(base, AlligatorMode.FREQUENT)
-        assertEquals(AlligatorDirection.WAIT, decision.direction)
+    fun multiTimeframeEngineDoesNotInventMissingHigherTimeframeCandles() {
+        val result = MultiTimeframeEngine.evaluate(flat(74))
+        assertEquals(SignalDirection.WAIT, result.direction)
+        assertTrue(result.reason.contains("75"))
     }
 }
