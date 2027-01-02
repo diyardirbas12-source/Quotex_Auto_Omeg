@@ -44,7 +44,7 @@ class FiveStrategyEngineTest {
     fun flatMarketIsNotForcedIntoAnyDirection() {
         val result = FiveStrategyCoordinator.evaluate(flat(80))
         assertEquals(MarketRegime.RANGE, result.regime)
-        assertEquals("Bollinger Bands Reversal", result.strategyName)
+        assertEquals("Bollinger Bands", result.strategyName)
         assertEquals(AlligatorDirection.WAIT, result.direction)
         assertFalse(result.hasSignal)
     }
