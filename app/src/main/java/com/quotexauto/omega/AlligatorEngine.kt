@@ -27,6 +27,8 @@ enum class AlligatorPattern(val label: String) {
     AWAKENING("استيقاظ التمساح"),
     PULLBACK("ارتداد من الأسنان"),
     REENTRY("استعادة الاتجاه"),
+    JAW_BREAKOUT("اختراق خط الفك"),
+    LIPS_TEETH_CROSS("تقاطع الشفاه والأسنان"),
     CONTINUATION("استمرار الاتجاه")
 }
 
@@ -134,6 +136,28 @@ object AlligatorEngine {
                 candle.close <= max(j, l) + atr * 0.12
         }
         val reentry = recentInsideMouth && closeBeyondLips && favorableBody && closeBeyondPrevious
+        val jawBreakout = if (bullish) {
+            previous.close <= jaw[i - 1] + atr * 0.08 &&
+                last.close > j + atr * 0.08 &&
+                last.low > t - atr * 0.20 &&
+                favorableBody && closeBeyondPrevious && notOverextended
+        } else {
+            previous.close >= jaw[i - 1] - atr * 0.08 &&
+                last.close < j - atr * 0.08 &&
+                last.high < t + atr * 0.20 &&
+                favorableBody && closeBeyondPrevious && notOverextended
+        }
+
+        val lipsTeethCross = if (bullish) {
+            lips[i - 1] <= teeth[i - 1] &&
+                l > t && t > j && favorableBody && closeBeyondLips &&
+                closeBeyondPrevious && notOverextended
+        } else {
+            lips[i - 1] >= teeth[i - 1] &&
+                l < t && t < j && favorableBody && closeBeyondLips &&
+                closeBeyondPrevious && notOverextended
+        }
+
         val continuation = closeBeyondLips && favorableBody &&
             closeBeyondPrevious && bodyAtr >= 0.16 && notOverextended
 
@@ -141,6 +165,8 @@ object AlligatorEngine {
             awakening && notOverextended -> AlligatorPattern.AWAKENING
             pullback && notOverextended -> AlligatorPattern.PULLBACK
             reentry && notOverextended -> AlligatorPattern.REENTRY
+            jawBreakout -> AlligatorPattern.JAW_BREAKOUT
+            lipsTeethCross -> AlligatorPattern.LIPS_TEETH_CROSS
             continuation -> AlligatorPattern.CONTINUATION
             else -> null
         }
@@ -179,6 +205,8 @@ object AlligatorEngine {
             AlligatorPattern.AWAKENING -> 4.0
             AlligatorPattern.PULLBACK -> 5.0
             AlligatorPattern.REENTRY -> 4.0
+            AlligatorPattern.JAW_BREAKOUT -> 4.0
+            AlligatorPattern.LIPS_TEETH_CROSS -> 5.0
             AlligatorPattern.CONTINUATION -> 2.0
         }
         val score = (20.0 + spreadPoints + slopePoints + expansionPoints +
