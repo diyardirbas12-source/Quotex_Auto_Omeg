@@ -102,3 +102,12 @@ Each candidate is evaluated independently with its own native rules, calibrated 
 Historical signal fingerprints may suppress behavioral near-duplicates in the AUTO shortlist; this does not combine candidate directions or create a consensus. It only avoids selecting multiple nearly identical rule responses as if they were separate evidence.
 
 The existing pair-and-regime performance ranking is retained. The 60% figure is a validation target only: it is described as supported only when the sample count and conservative Wilson lower confidence bound meet the configured criterion. No target win rate is guaranteed.
+
+## AUTO target-minute ownership
+
+During the final six seconds before an M1 boundary, AUTO selection is keyed to the
+next target interval, not the candle that is about to expire. The selected engine
+therefore remains the same through the finalization tail and is reused when the
+target candle becomes current. Outside that window, selection is keyed to the
+current M1 interval. Unit tests cover the pre-close read, finalization tail,
+exact boundary, rollover, and normal-frame behavior.
