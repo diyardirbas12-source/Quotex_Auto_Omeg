@@ -271,7 +271,16 @@ class ChartCaptureService : Service() {
     }
 
     private fun analyzeFrame(bitmap: Bitmap) {
-        currentMode = SignalStateStore.read(this).mode
+        val requestedMode = SignalStateStore.read(this).mode
+        if (requestedMode != currentMode) {
+            currentMode = requestedMode
+            // A sensitivity change must force one fresh evaluation of the same
+            // closed candles; otherwise the prior locked signal/timing survives.
+            lastProcessedFingerprint = ""
+            lockedBarDecision = null
+            lockedEntryTiming = null
+            lockedGuardStatus = "تغير وضع الحساسية؛ أُعيد تقييم الشموع المغلقة."
+        }
         val vision = CandleVision.extract(bitmap, ChartRegionStore.read(this))
         if (vision.candles.size < FiveStrategyCoordinator.MIN_CANDLES + 1) {
             lastProcessedFingerprint = ""
