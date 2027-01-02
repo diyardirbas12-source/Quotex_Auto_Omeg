@@ -7,7 +7,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Five Strategy Quotex"
+        android:label="Five Independent Engines"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
         <activity
@@ -19,7 +19,7 @@
             </intent-filter>
         </activity>
         <service
-            android:name=".AlligatorCaptureService"
+            android:name=".ChartCaptureService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
     </application>
