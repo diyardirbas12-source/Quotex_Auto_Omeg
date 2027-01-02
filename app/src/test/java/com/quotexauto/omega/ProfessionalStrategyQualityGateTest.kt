@@ -70,6 +70,42 @@ class ProfessionalStrategyQualityGateTest {
     }
 
     @Test
+    fun trendRangeBreakoutReversalAndMomentumProfilesEachAcceptTheirOwnSetup() {
+        val trend = trendBars(80)
+        val trendLast = trend.last()
+        val trendTrigger = candle(
+            81, trendLast.close, trendLast.close + 0.0010,
+            trendLast.close + 0.0014, trendLast.close - 0.0069
+        )
+
+        val momentum = ProfessionalStrategyQualityGate.evaluate(
+            "M01", trend, trendTrigger, decision("UP", "ROC Zero-Cross Momentum")
+        )
+        val breakout = ProfessionalStrategyQualityGate.evaluate(
+            "B07", trend, trendTrigger, decision("UP", "Donchian 20-Bar Breakout")
+        )
+
+        val range = rangeBars(80)
+        val rangeLast = range.last()
+        val rangeTrigger = candle(
+            81, rangeLast.close, rangeLast.close + 0.03,
+            rangeLast.close + 0.05, rangeLast.close - 0.07
+        )
+        val meanReversion = ProfessionalStrategyQualityGate.evaluate(
+            "BOLLINGER", range, rangeTrigger,
+            decision("UP", BollingerBandsOnlyStrategy.NAME)
+        )
+        val reversal = ProfessionalStrategyQualityGate.evaluate(
+            "V06", range, rangeTrigger, decision("UP", "Liquidity-Sweep Reversal")
+        )
+
+        assertTrue("Momentum profile rejected: ${momentum.reason}", momentum.accepted)
+        assertTrue("Breakout profile rejected: ${breakout.reason}", breakout.accepted)
+        assertTrue("Range profile rejected: ${meanReversion.reason}", meanReversion.accepted)
+        assertTrue("Reversal profile rejected: ${reversal.reason}", reversal.accepted)
+    }
+
+    @Test
     fun manualStrategyCannotPassAnAbnormallyExpandedTriggerCandle() {
         val bars = trendBars(80)
         val last = bars.last()
@@ -134,6 +170,17 @@ class ProfessionalStrategyQualityGateTest {
         // Modest upper wick avoids manufacturing a repeated false-breakout pattern.
         // The lower rejection tail keeps ATR realistic without hiding the rising closes.
         candle(index, open, close, close + 0.0004, open - 0.0064)
+    }
+
+    private fun rangeBars(count: Int): List<VisualCandle> = (0 until count).map { index ->
+        val angle = (index - (count - 1)) * 0.45 - PI / 2.0
+        val close = 100.0 + sin(angle) * 0.20
+        val open = 100.0 + sin(angle - 0.45) * 0.20
+        candle(
+            index, open, close,
+            maxOf(open, close) + 0.04,
+            minOf(open, close) - 0.04
+        )
     }
 
     private fun candle(
