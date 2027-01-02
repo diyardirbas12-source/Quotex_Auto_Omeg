@@ -1,0 +1,254 @@
+package com.quotexauto.omega
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+data class AlligatorCandle(
+    val open: Double,
+    val high: Double,
+    val low: Double,
+    val close: Double
+) {
+    fun isValid(): Boolean =
+        open.isFinite() && high.isFinite() && low.isFinite() && close.isFinite() &&
+            high >= max(open, close) && low <= min(open, close) && high > low
+}
+
+enum class AlligatorMode(val label: String, val minimumScore: Int) {
+    FREQUENT("متوازن نشط", 64),
+    BALANCED("متوازن", 69),
+    STRICT("انتقائي", 76)
+}
+
+enum class AlligatorDirection { CALL, PUT, WAIT }
+
+enum class AlligatorPattern(val label: String) {
+    AWAKENING("استيقاظ التمساح"),
+    PULLBACK("ارتداد من الأسنان"),
+    REENTRY("استعادة الاتجاه"),
+    CONTINUATION("استمرار الاتجاه")
+}
+
+data class AlligatorDecision(
+    val direction: AlligatorDirection,
+    val score: Int,
+    val pattern: AlligatorPattern?,
+    val mouthState: String,
+    val reason: String,
+    val jaw: Double? = null,
+    val teeth: Double? = null,
+    val lips: Double? = null,
+    val atr: Double? = null
+) {
+    val hasSignal: Boolean get() = direction != AlligatorDirection.WAIT
+}
+
+/**
+ * Williams Alligator only. No RSI, MACD, EMA, Bollinger, voting or secondary
+ * strategy is involved. Decisions use causal SMMA values at the candle close.
+ * The indicator's visual forward offsets (8/5/3) are display offsets only and
+ * are intentionally NOT used as future data in this decision engine.
+ */
+object AlligatorEngine {
+    const val JAW_PERIOD = 13
+    const val TEETH_PERIOD = 8
+    const val LIPS_PERIOD = 5
+    const val JAW_SHIFT = 8
+    const val TEETH_SHIFT = 5
+    const val LIPS_SHIFT = 3
+    const val MIN_CANDLES = 36
+
+    private const val ATR_PERIOD = 14
+
+    fun evaluate(
+        source: List<AlligatorCandle>,
+        mode: AlligatorMode = AlligatorMode.BALANCED
+    ): AlligatorDecision {
+        if (source.size < MIN_CANDLES) {
+            return wait("يلزم ظهور 36 شمعة مغلقة على الأقل لحساب التمساح بثبات.")
+        }
+        if (source.any { !it.isValid() }) {
+            return wait("بيانات OHLC غير متسقة؛ أوقفت الإشارة.")
+        }
+
+        val candles = source
+        val median = candles.map { (it.high + it.low) / 2.0 }
+        val jaw = smma(median, JAW_PERIOD)
+        val teeth = smma(median, TEETH_PERIOD)
+        val lips = smma(median, LIPS_PERIOD)
+        val last = candles.last()
+        val previous = candles[candles.lastIndex - 1]
+        val atr = averageTrueRange(candles, ATR_PERIOD)
+        if (!atr.isFinite() || atr <= 1e-9) {
+            return wait("التذبذب غير كافٍ أو بيانات السعر ثابتة.", "فم مغلق")
+        }
+
+        val i = candles.lastIndex
+        val j = jaw[i]
+        val t = teeth[i]
+        val l = lips[i]
+        val prevJ = jaw[i - 1]
+        val prevT = teeth[i - 1]
+        val prevL = lips[i - 1]
+        val spread = abs(l - j) / atr
+        val previousSpread = abs(prevL - prevJ) / atr
+        val widthDelta = spread - previousSpread
+
+        val bullishOrder = l > t && t > j
+        val bearishOrder = l < t && t < j
+        val bullishSlope = l > lips[i - 3] && t >= teeth[i - 3] && j >= jaw[i - 3]
+        val bearishSlope = l < lips[i - 3] && t <= teeth[i - 3] && j <= jaw[i - 3]
+
+        if (spread < 0.13) {
+            return wait("التمساح نائم؛ الخطوط متقاربة ولا توجد بنية اتجاه كافية.", "نائم", j, t, l, atr)
+        }
+        if (!bullishOrder && !bearishOrder) {
+            return wait("خطوط الفك والأسنان والشفاه متشابكة؛ لا تدخل أثناء التشابك.", "متشابك", j, t, l, atr)
+        }
+
+        val bullish = bullishOrder && bullishSlope
+        val bearish = bearishOrder && bearishSlope
+        if (!bullish && !bearish) {
+            return wait("ترتيب الخطوط لم يتأكد بميل متوافق بعد.", "اتجاه غير ناضج", j, t, l, atr)
+        }
+
+        val direction = if (bullish) AlligatorDirection.CALL else AlligatorDirection.PUT
+        val favorableBody = if (bullish) last.close > last.open else last.close < last.open
+        val closeBeyondLips = if (bullish) last.close > l else last.close < l
+        val closeBeyondPrevious = if (bullish) last.close > previous.close else last.close < previous.close
+        val bodyAtr = abs(last.close - last.open) / atr
+        val distanceFromTeeth = abs(last.close - t) / atr
+        val distanceFromLips = abs(last.close - l) / atr
+        val notOverextended = distanceFromTeeth <= 1.75 && distanceFromLips <= 2.10
+
+        val awakening = previousSpread < 0.30 &&
+            spread >= max(0.30, previousSpread * 1.18) &&
+            widthDelta > 0.035 && closeBeyondLips && favorableBody
+
+        val pullback = if (bullish) {
+            last.low <= t + atr * 0.38 &&
+                last.close > t && favorableBody && closeBeyondPrevious
+        } else {
+            last.high >= t - atr * 0.38 &&
+                last.close < t && favorableBody && closeBeyondPrevious
+        }
+
+        val recentInsideMouth = candles.subList(max(0, i - 4), i).any { candle ->
+            candle.close >= min(j, l) - atr * 0.12 &&
+                candle.close <= max(j, l) + atr * 0.12
+        }
+        val reentry = recentInsideMouth && closeBeyondLips && favorableBody && closeBeyondPrevious
+
+        val continuation = closeBeyondLips && favorableBody &&
+            closeBeyondPrevious && bodyAtr >= 0.16 && notOverextended
+
+        val pattern = when {
+            awakening && notOverextended -> AlligatorPattern.AWAKENING
+            pullback && notOverextended -> AlligatorPattern.PULLBACK
+            reentry && notOverextended -> AlligatorPattern.REENTRY
+            continuation -> AlligatorPattern.CONTINUATION
+            else -> null
+        }
+        if (pattern == null) {
+            val reason = when {
+                !notOverextended -> "السعر ابتعد كثيراً عن فم التمساح؛ تجنب مطاردة الحركة."
+                !closeBeyondLips -> "الإغلاق لم يتجاوز خط الشفاه في اتجاه التمساح."
+                !favorableBody -> "شمعة التأكيد أغلقت بعكس اتجاه التمساح."
+                else -> "الاتجاه قائم، لكن لا توجد شمعة تفعيل مناسبة بعد."
+            }
+            return wait(reason, "مفتوح " + if (bullish) "صاعد" else "هابط", j, t, l, atr)
+        }
+
+        val alignmentPoints = 20.0
+        val spreadPoints = clamp((spread - 0.10) / 1.35) * 18.0
+        val slopeAtr = (
+            abs(l - lips[i - 3]) +
+                abs(t - teeth[i - 3]) +
+                abs(j - jaw[i - 3])
+            ) / (3.0 * atr)
+        val slopePoints = clamp(slopeAtr / 0.36) * 15.0
+        val expansionPoints = when {
+            widthDelta >= 0.12 -> 15.0
+            widthDelta >= 0.045 -> 11.0
+            widthDelta > 0.0 -> 7.0
+            else -> 3.0
+        }
+        val triggerPoints = clamp(bodyAtr / 0.48) * 17.0 +
+            (if (closeBeyondPrevious) 3.0 else 0.0)
+        val distancePoints = when {
+            distanceFromTeeth <= 0.55 -> 10.0
+            distanceFromTeeth <= 1.00 -> 8.0
+            distanceFromTeeth <= 1.45 -> 5.0
+            else -> 2.0
+        }
+        val patternPoints = when (pattern) {
+            AlligatorPattern.AWAKENING -> 4.0
+            AlligatorPattern.PULLBACK -> 5.0
+            AlligatorPattern.REENTRY -> 4.0
+            AlligatorPattern.CONTINUATION -> 2.0
+        }
+        val score = (alignmentPoints + spreadPoints + slopePoints + expansionPoints +
+            triggerPoints + distancePoints + patternPoints).toInt().coerceIn(0, 100)
+
+        if (score < mode.minimumScore) {
+            return wait(
+                "الإعداد صحيح مبدئياً لكن جودته " + score + "/100، والحد في وضع " +
+                    mode.label + " هو " + mode.minimumScore + ".",
+                "مفتوح " + if (bullish) "صاعد" else "هابط",
+                j, t, l, atr, score
+            )
+        }
+
+        return AlligatorDecision(
+            direction = direction,
+            score = score,
+            pattern = pattern,
+            mouthState = "مفتوح " + if (bullish) "صاعد" else "هابط",
+            reason = "ترتيب وميل التمساح متوافقان، وظهرت شمعة تفعيل عند الإغلاق.",
+            jaw = j,
+            teeth = t,
+            lips = l,
+            atr = atr
+        )
+    }
+
+    private fun smma(values: List<Double>, period: Int): DoubleArray {
+        val result = DoubleArray(values.size) { Double.NaN }
+        if (values.size < period) return result
+        var current = values.take(period).average()
+        result[period - 1] = current
+        for (index in period until values.size) {
+            current = (current * (period - 1) + values[index]) / period
+            result[index] = current
+        }
+        return result
+    }
+
+    private fun averageTrueRange(candles: List<AlligatorCandle>, period: Int): Double {
+        val start = max(1, candles.size - period)
+        val ranges = (start until candles.size).map { index ->
+            val current = candles[index]
+            val previousClose = candles[index - 1].close
+            max(
+                current.high - current.low,
+                max(abs(current.high - previousClose), abs(current.low - previousClose))
+            )
+        }
+        return ranges.average()
+    }
+
+    private fun clamp(value: Double): Double = value.coerceIn(0.0, 1.0)
+
+    private fun wait(
+        reason: String,
+        mouth: String = "غير محدد",
+        jaw: Double? = null,
+        teeth: Double? = null,
+        lips: Double? = null,
+        atr: Double? = null,
+        score: Int = 0
+    ) = AlligatorDecision(
+        AlligatorDirection.WAIT, score, null, mouth, reason, jaw, teeth, lips, atr
+    )
+}

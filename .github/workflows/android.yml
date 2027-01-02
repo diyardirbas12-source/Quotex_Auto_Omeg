@@ -1,10 +1,10 @@
 name: Q-ENGINE PRO MAX 1.0.0 · 105 Independent Engines
 concurrency:
-  group: q-engine-pro-max-android-${{ github.ref }}
+  group: q-engine-pro-max-android-\${{ github.ref }}
   cancel-in-progress: true
 on:
   push:
-    branches: [ "**" ]
+    branches: [ "professional-market-filter-20270101" ]
   pull_request:
     branches: [ "main" ]
     types: [ opened, synchronize, reopened ]
@@ -34,10 +34,10 @@ jobs:
             set +e
             if [ "$attempt" -eq 1 ]; then
               gradle --no-daemon :app:testDebugUnitTest 2>&1 | tee "$log_file"
-              result=${PIPESTATUS[0]}
+              result=\${PIPESTATUS[0]}
             else
               gradle --no-daemon --refresh-dependencies :app:testDebugUnitTest 2>&1 | tee "$log_file"
-              result=${PIPESTATUS[0]}
+              result=\${PIPESTATUS[0]}
             fi
             set -e
             if [ "$result" -eq 0 ]; then
