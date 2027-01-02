@@ -199,14 +199,14 @@ class MainActivity : ComponentActivity() {
                                 Text("المحركات الخمسة المستقلة", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Text("1. Trend Following + Pullback", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 Text("تصحيح EMA20 • تصحيح EMA50 • اختراق وإعادة اختبار • توقف ثم استمرار", color = Color.LightGray, fontSize = 9.sp)
-                                Text("2. Multi-Timeframe Analysis", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("توافق M1 وM5 وM15 • تصحيح M1 • إعادة اختبار • استمرار بعد توقف", color = Color.LightGray, fontSize = 9.sp)
-                                Text("3. Bollinger Bands Squeeze", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("اختراق بعد انكماش • إعادة اختبار • توسع Bandwidth", color = Color.LightGray, fontSize = 9.sp)
-                                Text("4. Support & Resistance Rejection", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("2. Support & Resistance Rejection", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 Text("رفض قمة/قاع محوري • مستويات متساوية • تبدل الدور • حافة النطاق", color = Color.LightGray, fontSize = 9.sp)
-                                Text("5. False Breakout / Liquidity Sweep", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("3. False Breakout / Liquidity Sweep", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 Text("سحب قمة/قاع • سيولة متساوية • تأكيد شمعتين • اختراق فاشل", color = Color.LightGray, fontSize = 9.sp)
+                                Text("4. Bollinger Bands Squeeze", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("اختراق بعد انكماش • إعادة اختبار • توسع Bandwidth", color = Color.LightGray, fontSize = 9.sp)
+                                Text("5. Multi-Timeframe Analysis", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("توافق M1 وM5 وM15 • تصحيح M1 • إعادة اختبار • استمرار بعد توقف", color = Color.LightGray, fontSize = 9.sp)
                                 Text("كل نمط يُفحص منفرداً داخل محركه. المصنّف لا يصوّت ولا يدمج المحركات؛ قد تظهر WAIT عند رفض الإعداد.", color = Color.LightGray, fontSize = 10.sp)
                             }
                         }
@@ -296,7 +296,7 @@ class MainActivity : ComponentActivity() {
 
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "طريقة الاستخدام: افتح Quotex على مخطط شموع M1، أظهر 56 شمعة M1 على الأقل؛ يلزم 75 شمعة لتفعيل تحليل MTF، اضبط منطقة الرسم، ثم ابدأ مشاركة الشاشة واسمح بالنافذة العائمة.",
+                            "طريقة الاستخدام: افتح Quotex على مخطط شموع M1، أظهر 56 شمعة M1 على الأقل؛ يلزم 75 شمعة M1 مغلقة لتفعيل محرك MTF، اضبط منطقة الرسم، ثم ابدأ مشاركة الشاشة واسمح بالنافذة العائمة.",
                             color = Color.LightGray,
                             fontSize = 11.sp
                         )
