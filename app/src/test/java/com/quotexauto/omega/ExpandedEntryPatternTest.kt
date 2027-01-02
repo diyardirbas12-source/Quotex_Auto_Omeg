@@ -93,10 +93,9 @@ class ExpandedEntryPatternTest {
 
     @Test
     fun ema20PullbackPatternCanBeTriggeredAlone() {
-        val candles = rising()
+        val candles = rising(slope = 0.05)
         val fast = ema(candles.map { it.close }, 20).last()
-        val atr = 0.60
-        val close = fast + 0.75 * atr
+        val close = candles.last().close
         candles[candles.lastIndex] = AlligatorCandle(
             close - 0.12, close + 0.18, fast + 0.05, close
         )
@@ -195,7 +194,7 @@ class ExpandedEntryPatternTest {
     @Test
     fun donchianCloseBreakoutPatternCanBeTriggeredAlone() {
         val candles = tight()
-        candles += AlligatorCandle(100.00, 100.28, 99.98, 100.22)
+        candles += AlligatorCandle(100.00, 100.22, 99.98, 100.17)
         val result = DonchianBreakoutEngine.evaluatePattern(candles, DonchianEntryPattern.CHANNEL_CLOSE_BREAKOUT)
         assertNotNull(result)
         assertEquals(AlligatorDirection.CALL, result!!.direction)
@@ -214,7 +213,7 @@ class ExpandedEntryPatternTest {
     @Test
     fun donchianSqueezeExpansionPatternCanBeTriggeredAlone() {
         val candles = tight()
-        candles += AlligatorCandle(100.00, 100.26, 99.98, 100.22)
+        candles += AlligatorCandle(100.00, 100.22, 99.98, 100.17)
         val result = DonchianBreakoutEngine.evaluatePattern(candles, DonchianEntryPattern.SQUEEZE_EXPANSION)
         assertNotNull(result)
         assertEquals(AlligatorDirection.CALL, result!!.direction)
