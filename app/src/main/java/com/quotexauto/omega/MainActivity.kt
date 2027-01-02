@@ -174,6 +174,17 @@ class MainActivity : ComponentActivity() {
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
+                                Text(
+                                    state.entryTimingTitle,
+                                    color = if (state.entryTimingTitle.startsWith("الدخول الآن")) Color(0xFF32D69A) else Color(0xFFFFC56B),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    state.entryTimingDetail,
+                                    color = Color.LightGray,
+                                    fontSize = 10.sp
+                                )
                                 Text("حالة السوق: " + state.mouthState, color = Color.White, fontSize = 13.sp)
                                 Text("حارس منع التكرار والتعارض: " + state.guardStatus, color = accent, fontSize = 11.sp)
                                 Text("التدقيق التاريخي: " + state.overlapAuditSummary, color = Color.LightGray, fontSize = 10.sp)

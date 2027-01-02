@@ -54,9 +54,16 @@ The app also runs a throttled historical overlap audit on at most the last 120 c
 
 The historical **StrategyOverlapAudit** is separate and is not called in the live loop. It can replay engines independently over past closed bars, reporting pairwise Jaccard signal co-occurrence and same/opposite-direction collisions. Co-occurrence is only a proxy for similar entry timing; it is not a return correlation, win-rate estimate, or proof that two strategies are economically identical. Audit out-of-sample data before deciding whether any pair should be merged or retired.
 
+## M1 entry timing
+
+When a new closed-candle fingerprint produces an accepted CALL/PUT, the app calculates a one-time entry window aligned to the current device-clock M1 minute boundary. The operational entry window is the first 10 seconds of that M1 candle. During that window the UI shows **الدخول الآن** with a live countdown and the local-time interval; after 10 seconds the signal becomes **لا تدخل — انتهت نافذة الإشارة** and cannot reopen on repeated screen frames. A WAIT decision has no entry time.
+
+Important limitation: CandleVision extracts OHLC geometry from pixels and does not read a broker-native timestamp or server clock. Therefore this entry time is explicitly estimated from the Android device clock, not verified against Quotex server time. The operator must compare the displayed interval to the chart's own countdown; if they do not agree, do not use the app's timing. The app does not click or execute a trade.
+
 ## Signal rules and limits
 
-- Only closed candles are evaluated; the rightmost forming candle is excluded. The general minimum is 30 closed candles; individual engines require their own history, including 40 for RSI divergence, 53 for Ichimoku, 55 for Trend Following, and 75 for Multi-Timeframe.
+- Only closed candles are evaluated; the rightmost forming candle is excluded.
+- Entry timing is shown as a first-10-seconds M1 window aligned to the device clock, with a stale-signal cutoff. It is not broker-clock synchronized. The general minimum is 30 closed candles; individual engines require their own history, including 40 for RSI divergence, 53 for Ichimoku, 55 for Trend Following, and 75 for Multi-Timeframe.
 - A CALL/PUT decision is locked to the latest closed-bar fingerprint so repeated screen frames do not change its direction. A new closed candle permits a new analysis.
 - OHLC is estimated locally from screen pixels and candle colors. It is not broker-native data and may be inaccurate.
 - M5 and M15 are aggregated from consecutive visible M1 candles. They are not independent broker feeds; gaps or missing candles can reduce their validity.

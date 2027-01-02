@@ -14,7 +14,9 @@ data class SignalUiState(
     val updatedAt: Long = 0L,
     val lastSignalAt: Long = 0L,
     val guardStatus: String = "بانتظار تقييم الفرصة",
-    val overlapAuditSummary: String = "لم ينفذ التدقيق التاريخي بعد"
+    val overlapAuditSummary: String = "لم ينفذ التدقيق التاريخي بعد",
+    val entryTimingTitle: String = "وقت الدخول: لا توجد إشارة",
+    val entryTimingDetail: String = "انتظر إشارة جديدة من محرك السوق المختار."
 )
 
 object SignalStateStore {
@@ -34,6 +36,8 @@ object SignalStateStore {
             .putLong("signal_at", state.lastSignalAt)
             .putString("guard_status", state.guardStatus)
             .putString("overlap_audit", state.overlapAuditSummary)
+            .putString("entry_timing_title", state.entryTimingTitle)
+            .putString("entry_timing_detail", state.entryTimingDetail)
             .apply()
     }
 
@@ -60,7 +64,11 @@ object SignalStateStore {
             guardStatus = p.getString("guard_status", "بانتظار تقييم الفرصة")
                 ?: "بانتظار تقييم الفرصة",
             overlapAuditSummary = p.getString("overlap_audit", "لم ينفذ التدقيق التاريخي بعد")
-                ?: "لم ينفذ التدقيق التاريخي بعد"
+                ?: "لم ينفذ التدقيق التاريخي بعد",
+            entryTimingTitle = p.getString("entry_timing_title", "وقت الدخول: لا توجد إشارة")
+                ?: "وقت الدخول: لا توجد إشارة",
+            entryTimingDetail = p.getString("entry_timing_detail", "انتظر إشارة جديدة من محرك السوق المختار.")
+                ?: "انتظر إشارة جديدة من محرك السوق المختار."
         )
     }
 

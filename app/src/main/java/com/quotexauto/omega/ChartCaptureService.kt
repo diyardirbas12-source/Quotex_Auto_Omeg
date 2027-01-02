@@ -53,6 +53,7 @@ class ChartCaptureService : Service() {
     private var lastAnalysisElapsed = 0L
     private var lastProcessedFingerprint = ""
     private var lockedBarDecision: FiveStrategyDecision? = null
+    private var lockedEntryTiming: EntryTimingSnapshot? = null
     private var lockedGuardStatus = "بانتظار تقييم الفرصة"
     private var overlapAuditSummary = "لم ينفذ التدقيق التاريخي بعد"
     private var lastOverlapAuditElapsed = 0L
@@ -156,6 +157,7 @@ class ChartCaptureService : Service() {
             lastOverlapAuditElapsed = 0L
             lastProcessedFingerprint = ""
             lockedBarDecision = null
+            lockedEntryTiming = null
             lockedGuardStatus = "تم تشغيل حارس منع التكرار والتعارض."
             worker = HandlerThread("fifteen-strategy-screen-reader").also { it.start() }
             handler = Handler(worker!!.looper)
@@ -274,6 +276,7 @@ class ChartCaptureService : Service() {
         if (vision.candles.size < FiveStrategyCoordinator.MIN_CANDLES + 1) {
             lastProcessedFingerprint = ""
             lockedBarDecision = null
+            lockedEntryTiming = null
             lockedGuardStatus = "الحارس ينتظر شموعاً كافية وصالحة."
             updateState(SignalUiState(
                 active = true,
@@ -307,6 +310,9 @@ class ChartCaptureService : Service() {
             val guarded = StrategyOverlapGuard.applyAndStore(this, rawDecision, closed, now)
             visibleDecision = guarded.decision
             lockedGuardStatus = guarded.status.label
+            // Lock the entry window once per new closed-candle fingerprint.
+            // Repeated frames only count down; they cannot reopen an expired setup.
+            lockedEntryTiming = M1EntryTiming.lock(visibleDecision.direction, now)
             if (visibleDecision.hasSignal) lastSignalAt = now
 
             // Run pairwise overlap diagnostics on historical closed bars only.
@@ -333,6 +339,8 @@ class ChartCaptureService : Service() {
             lockedBarDecision = visibleDecision
         }
 
+        val timing = M1EntryTiming.present(lockedEntryTiming, visibleDecision.direction, now)
+
         updateState(SignalUiState(
             active = true,
             direction = visibleDecision.direction,
@@ -345,7 +353,9 @@ class ChartCaptureService : Service() {
             updatedAt = now,
             lastSignalAt = lastSignalAt,
             guardStatus = lockedGuardStatus,
-            overlapAuditSummary = overlapAuditSummary
+            overlapAuditSummary = overlapAuditSummary,
+            entryTimingTitle = timing.title,
+            entryTimingDetail = timing.detail
         ))
     }
 
@@ -397,7 +407,7 @@ class ChartCaptureService : Service() {
             SignalDirection.PUT -> "PUT  ↓"
             SignalDirection.WAIT -> "WAIT"
         }
-        view.text = "15 ENGINES  •  " + state.pattern.substringBefore(" • ") + "  •  " + direction + "  •  " + state.score + "/100"
+        view.text = "15 ENGINES  •  " + direction + "  •  " + state.score + "/100\n" + state.entryTimingTitle
         val color = when (state.direction) {
             SignalDirection.CALL -> android.graphics.Color.rgb(45, 205, 143)
             SignalDirection.PUT -> android.graphics.Color.rgb(255, 91, 107)
