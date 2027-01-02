@@ -197,12 +197,17 @@ class MainActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
                                 Text("المحركات الخمسة المستقلة", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("1. Williams Alligator — الاتجاه القوي واستمراره", color = Color.White, fontSize = 11.sp)
-                                Text("2. EMA Pullback — رجوع السعر داخل اتجاه منتظم", color = Color.White, fontSize = 11.sp)
-                                Text("3. Bollinger Reversal — انعكاس السوق العرضي", color = Color.White, fontSize = 11.sp)
-                                Text("4. Donchian Breakout — اختراق إغلاق القناة السابقة", color = Color.White, fontSize = 11.sp)
-                                Text("5. False Breakout / Swing Sweep — اختراق كاذب وسحب سيولة", color = Color.White, fontSize = 11.sp)
-                                Text("المصنّف لا يجمع نتائجها: يختار واحداً فقط، وإذا لم يؤكد الإعداد تظهر WAIT.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("1. Williams Alligator", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("استيقاظ • ارتداد الأسنان • استعادة • اختراق الفك • تقاطع الشفاه/الأسنان • استمرار", color = Color.LightGray, fontSize = 9.sp)
+                                Text("2. EMA Pullback", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("ارتداد EMA20 • استعادة EMA50 • إعادة اختبار تقاطع EMA20/50", color = Color.LightGray, fontSize = 9.sp)
+                                Text("3. Bollinger Bands", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("رفض الحد الخارجي • استعادة الوسط • انفراج بعد ضغط النطاق", color = Color.LightGray, fontSize = 9.sp)
+                                Text("4. Donchian Channel", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("اختراق وإغلاق • إعادة اختبار • توسع قناة ضيقة", color = Color.LightGray, fontSize = 9.sp)
+                                Text("5. False Breakout / Swing Sweep", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("فشل اختراق قمة/قاع • سحب مستويات متساوية • تأكيد على شمعتين", color = Color.LightGray, fontSize = 9.sp)
+                                Text("كل نمط يُفحص منفرداً داخل محركه. المصنّف لا يصوّت ولا يدمج المحركات؛ قد تظهر WAIT عند رفض الإعداد.", color = Color.LightGray, fontSize = 10.sp)
                             }
                         }
 
