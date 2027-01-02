@@ -53,6 +53,7 @@ class ChartCaptureService : Service() {
     private var lastAnalysisElapsed = 0L
     private var lastProcessedFingerprint = ""
     private var lockedBarDecision: FiveStrategyDecision? = null
+    private var lockedGuardStatus = "بانتظار تقييم الفرصة"
     private var lastSignalAt = 0L
     private var currentMode = SignalMode.ACTIVE
 
@@ -146,7 +147,12 @@ class ChartCaptureService : Service() {
         }
 
         try {
-            currentMode = SignalStateStore.read(this).mode
+            val savedState = SignalStateStore.read(this)
+            currentMode = savedState.mode
+            lastSignalAt = savedState.lastSignalAt
+            lastProcessedFingerprint = ""
+            lockedBarDecision = null
+            lockedGuardStatus = "تم تشغيل حارس منع التكرار والتعارض."
             worker = HandlerThread("fifteen-strategy-screen-reader").also { it.start() }
             handler = Handler(worker!!.looper)
             val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -262,40 +268,44 @@ class ChartCaptureService : Service() {
         currentMode = SignalStateStore.read(this).mode
         val vision = CandleVision.extract(bitmap, ChartRegionStore.read(this))
         if (vision.candles.size < FiveStrategyCoordinator.MIN_CANDLES + 1) {
+            lastProcessedFingerprint = ""
+            lockedBarDecision = null
+            lockedGuardStatus = "الحارس ينتظر شموعاً كافية وصالحة."
             updateState(SignalUiState(
                 active = true,
                 reason = vision.reason,
                 candleCount = vision.candles.size,
                 mode = currentMode,
-                updatedAt = System.currentTimeMillis()
+                guardStatus = lockedGuardStatus,
+                updatedAt = System.currentTimeMillis(),
+                lastSignalAt = lastSignalAt
             ))
             return
         }
 
         // Exclude the rightmost candle because it may still be forming.
         val closed = vision.candles.dropLast(1)
-        val decision = FiveStrategyCoordinator.evaluate(closed, currentMode)
         val now = System.currentTimeMillis()
-        val fingerprint = closed.takeLast(4).joinToString("|") { candle ->
-            String.format(
-                java.util.Locale.US, "%.3f,%.3f,%.3f,%.3f",
-                candle.open, candle.high, candle.low, candle.close
-            )
+        // Bit-stable OHLC fingerprint: avoids the old three-decimal rounding
+        // collision when symbols have small price increments.
+        val fingerprint = closed.takeLast(6).joinToString("|") { candle ->
+            listOf(candle.open, candle.high, candle.low, candle.close)
+                .joinToString(",") { java.lang.Double.doubleToLongBits(it).toString() }
         }
 
-        // Lock the decision to the latest closed-bar fingerprint. Repeated screen
-        // frames cannot make a published CALL/PUT flicker into WAIT.
+        // Only this one routed engine decision reaches the live overlap guard.
+        // Other engines are never queried for entry signals on the live candle.
         val visibleDecision: FiveStrategyDecision
         if (fingerprint == lastProcessedFingerprint && lockedBarDecision != null) {
             visibleDecision = lockedBarDecision!!
         } else {
-            val nextDecision = decision
-            if (nextDecision.hasSignal) {
-                lastSignalAt = now
-            }
+            val rawDecision = FiveStrategyCoordinator.evaluate(closed, currentMode)
+            val guarded = StrategyOverlapGuard.applyAndStore(this, rawDecision, closed, now)
+            visibleDecision = guarded.decision
+            lockedGuardStatus = guarded.status.label
+            if (visibleDecision.hasSignal) lastSignalAt = now
             lastProcessedFingerprint = fingerprint
-            lockedBarDecision = nextDecision
-            visibleDecision = nextDecision
+            lockedBarDecision = visibleDecision
         }
 
         updateState(SignalUiState(
@@ -308,7 +318,8 @@ class ChartCaptureService : Service() {
             candleCount = closed.size,
             mode = currentMode,
             updatedAt = now,
-            lastSignalAt = lastSignalAt
+            lastSignalAt = lastSignalAt,
+            guardStatus = lockedGuardStatus
         ))
     }
 

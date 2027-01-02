@@ -1,4 +1,4 @@
-# Fifteen Independent Strategies — Quotex Android
+# Fifteen Independent Strategies + Overlap Guard — Quotex Android
 
 Standalone Android companion for visual analysis of the visible Quotex M1 chart.
 
@@ -44,6 +44,14 @@ The router uses a deterministic priority order to assign each closed-candle snap
 
 This is deterministic routing, not a vote: after a regime is selected, only its matching entry engine is evaluated. If that engine does not confirm an entry or the setup score is below the selected mode threshold, the result remains WAIT. The router does not fall through to a second engine on the same candle. This prevents signal merging and direction conflicts; it does not guarantee that the classifier will always identify a regime.
 
+## Overlap control and ownership
+
+The live classifier assigns every closed-candle snapshot to one deterministic market regime, then invokes exactly one entry engine. Regimes share three collision domains: REVERSAL (liquidity sweep, level rejection, range mean reversion, RSI and Stochastic), BREAKOUT (Bollinger, momentum, Donchian and Keltner), and TREND (Trend Following, MTF, MACD, Ichimoku, SAR and Heikin-Ashi). Within each domain, the stated classifier priority gives the snapshot to one owner. Donchian's direct breakout threshold is capped below the strong-impulse threshold owned by Momentum Breakout; Keltner receives only channel events not already claimed by Donchian.
+
+The live **StrategyOverlapGuard** sees only the selected engine's decision. It checks route identity, then compares it with the last accepted signal in the same collision domain and nearby ATR-normalized price area. It suppresses same-direction repeats for 75 seconds and rapid opposite-direction flips for 35 seconds. This is a conservative same-opportunity deduplicator, not a signal predictor. The memory is stored locally so restarting screen capture does not immediately repeat the same setup.
+
+The historical **StrategyOverlapAudit** is separate and is not called in the live loop. It can replay engines independently over past closed bars, reporting pairwise Jaccard signal co-occurrence and same/opposite-direction collisions. Co-occurrence is only a proxy for similar entry timing; it is not a return correlation, win-rate estimate, or proof that two strategies are economically identical. Audit out-of-sample data before deciding whether any pair should be merged or retired.
+
 ## Signal rules and limits
 
 - Only closed candles are evaluated; the rightmost forming candle is excluded. The general minimum is 30 closed candles; individual engines require their own history, including 40 for RSI divergence, 53 for Ichimoku, 55 for Trend Following, and 75 for Multi-Timeframe.
@@ -52,7 +60,7 @@ This is deterministic routing, not a vote: after a regime is selected, only its 
 - M5 and M15 are aggregated from consecutive visible M1 candles. They are not independent broker feeds; gaps or missing candles can reduce their validity.
 - A quality score is a rule-based setup score, not a probability of winning.
 - The 62/68/75 score levels are admission thresholds, not verified accuracy rates.
-- Unit tests use synthetic candles to validate isolated detectors and regime routing. They do not prove profitability, execution quality or live-market win rate.
+- Unit tests include isolated-engine routing, same-zone duplicate suppression, rapid direction conflict suppression, route-identity checks, and historical overlap metric checks on synthetic candles. They do not prove profitability, execution quality or live-market win rate.
 - No strategy guarantees profit or eliminates losses. Validate every engine on demo data and out-of-sample samples before risking funds.
 
 ## Build checks

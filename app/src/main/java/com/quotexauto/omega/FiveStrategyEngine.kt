@@ -7,24 +7,35 @@ import kotlin.math.sqrt
 
 private const val TREND_MIN_CANDLES = 55
 
-enum class MarketRegime(val label: String, val strategyName: String) {
-    SWEEP("سحب سيولة / اختراق كاذب", "False Breakout / Liquidity Sweep"),
-    SQUEEZE("ضغط ثم توسع تقلب", "Bollinger Bands Squeeze"),
-    SUPPORT_RESISTANCE("رفض دعم أو مقاومة", "Support & Resistance Rejection"),
-    MULTI_TIMEFRAME("توافق M1 وM5 وM15", "Multi-Timeframe Analysis"),
-    TREND("اتجاه مع تصحيح", "Trend Following + Pullback"),
-    RANGE("سوق عرضي / ارتداد إلى المتوسط", "Range Mean Reversion"),
-    MOMENTUM_BREAKOUT("اختراق بزخم", "Momentum Breakout"),
-    RSI_DIVERGENCE("دايفرجنس السعر وRSI", "RSI Divergence Reversal"),
-    STOCHASTIC_REVERSAL("انعكاس ستوكاستك من التشبع", "Stochastic Oscillator Reversal"),
-    MACD_SHIFT("تحول زخم MACD", "MACD Momentum Shift"),
-    ICHIMOKU("بنية سحابة إيشيموكو", "Ichimoku Cloud Structure"),
-    PARABOLIC_SAR("انقلاب Parabolic SAR", "Parabolic SAR Trend Flip"),
-    DONCHIAN("اختراق قناة Donchian", "Donchian Channel Breakout"),
-    KELTNER("اختراق قناة Keltner", "Keltner Channel Breakout"),
-    HEIKIN_ASHI("انتقال اتجاه Heikin-Ashi", "Heikin-Ashi Trend Transition"),
-    UNSTABLE("سوق غير واضح", "لا يوجد محرك مناسب"),
-    INSUFFICIENT("بيانات غير كافية", "لا يوجد محرك مناسب")
+enum class SignalOverlapCluster {
+    REVERSAL,
+    BREAKOUT,
+    TREND,
+    NONE
+}
+
+enum class MarketRegime(
+    val label: String,
+    val strategyName: String,
+    val overlapCluster: SignalOverlapCluster
+) {
+    SWEEP("سحب سيولة / اختراق كاذب", "False Breakout / Liquidity Sweep", SignalOverlapCluster.REVERSAL),
+    SQUEEZE("ضغط ثم توسع تقلب", "Bollinger Bands Squeeze", SignalOverlapCluster.BREAKOUT),
+    SUPPORT_RESISTANCE("رفض دعم أو مقاومة", "Support & Resistance Rejection", SignalOverlapCluster.REVERSAL),
+    MULTI_TIMEFRAME("توافق M1 وM5 وM15", "Multi-Timeframe Analysis", SignalOverlapCluster.TREND),
+    TREND("اتجاه مع تصحيح", "Trend Following + Pullback", SignalOverlapCluster.TREND),
+    RANGE("سوق عرضي / ارتداد إلى المتوسط", "Range Mean Reversion", SignalOverlapCluster.REVERSAL),
+    MOMENTUM_BREAKOUT("اختراق بزخم", "Momentum Breakout", SignalOverlapCluster.BREAKOUT),
+    RSI_DIVERGENCE("دايفرجنس السعر وRSI", "RSI Divergence Reversal", SignalOverlapCluster.REVERSAL),
+    STOCHASTIC_REVERSAL("انعكاس ستوكاستك من التشبع", "Stochastic Oscillator Reversal", SignalOverlapCluster.REVERSAL),
+    MACD_SHIFT("تحول زخم MACD", "MACD Momentum Shift", SignalOverlapCluster.TREND),
+    ICHIMOKU("بنية سحابة إيشيموكو", "Ichimoku Cloud Structure", SignalOverlapCluster.TREND),
+    PARABOLIC_SAR("انقلاب Parabolic SAR", "Parabolic SAR Trend Flip", SignalOverlapCluster.TREND),
+    DONCHIAN("اختراق قناة Donchian", "Donchian Channel Breakout", SignalOverlapCluster.BREAKOUT),
+    KELTNER("اختراق قناة Keltner", "Keltner Channel Breakout", SignalOverlapCluster.BREAKOUT),
+    HEIKIN_ASHI("انتقال اتجاه Heikin-Ashi", "Heikin-Ashi Trend Transition", SignalOverlapCluster.TREND),
+    UNSTABLE("سوق غير واضح", "لا يوجد محرك مناسب", SignalOverlapCluster.NONE),
+    INSUFFICIENT("بيانات غير كافية", "لا يوجد محرك مناسب", SignalOverlapCluster.NONE)
 }
 
 data class FiveStrategyDecision(
@@ -182,6 +193,13 @@ object FiveStrategyCoordinator {
 
         // Do not fall through to another strategy if the selected engine returns WAIT.
         if (!selected.hasSignal) return selected
+        if (selected.strategyName != regime.strategyName) {
+            return selected.copy(
+                direction = SignalDirection.WAIT,
+                score = 0,
+                reason = "رفض حارس المسار القرار لأن اسم المحرك لا يطابق حالة السوق المحددة."
+            )
+        }
         if (selected.score < mode.minimumScore) {
             return selected.copy(
                 direction = SignalDirection.WAIT,
@@ -1121,22 +1139,27 @@ object MarketRegimeClassifier {
     fun classify(candles: List<MarketCandle>): MarketRegime {
         if (candles.size < FiveStrategyCoordinator.MIN_CANDLES) return MarketRegime.INSUFFICIENT
         if (candles.any { !it.isValid() }) return MarketRegime.UNSTABLE
-        // Deterministic routing: first matching regime owns this closed-candle snapshot.
-        // Entry engines never vote, merge scores, or fall through to a second engine.
+        // First matching regime owns this closed-bar opportunity. Entry patterns are
+        // evaluated by exactly one engine after routing; this order resolves overlaps.
         if (BollingerSqueezeEngine.hasReleaseContext(candles)) return MarketRegime.SQUEEZE
         if (MomentumBreakoutEngine.hasImpulseContext(candles)) return MarketRegime.MOMENTUM_BREAKOUT
+        // Moderate channel breaks belong to Donchian; Keltner receives only
+        // channel-envelope events not already claimed by that playbook.
         if (DonchianChannelEngine.hasContext(candles)) return MarketRegime.DONCHIAN
         if (KeltnerChannelEngine.hasContext(candles)) return MarketRegime.KELTNER
-        // Stable sideways conditions own their edge failures before reversal engines.
+        // Reversal ownership order: stable range, then liquidity sweep, then
+        // level rejection, then oscillator-based divergence/overbought conditions.
         if (RangeMeanReversionEngine.isRangeMarket(candles)) return MarketRegime.RANGE
         if (hasSweepContext(candles)) return MarketRegime.SWEEP
+        if (hasSupportResistanceRejectionContext(candles)) return MarketRegime.SUPPORT_RESISTANCE
         if (RsiDivergenceEngine.hasContext(candles)) return MarketRegime.RSI_DIVERGENCE
         if (StochasticReversalEngine.hasContext(candles)) return MarketRegime.STOCHASTIC_REVERSAL
+        // Trend-state indicators share a collision domain; a single ordered owner
+        // gets the entry, rather than multiple indicators publishing the same move.
         if (MacdMomentumEngine.hasContext(candles)) return MarketRegime.MACD_SHIFT
         if (ParabolicSarEngine.hasContext(candles)) return MarketRegime.PARABOLIC_SAR
         if (IchimokuCloudEngine.hasContext(candles)) return MarketRegime.ICHIMOKU
         if (HeikinAshiEngine.hasContext(candles)) return MarketRegime.HEIKIN_ASHI
-        if (hasSupportResistanceRejectionContext(candles)) return MarketRegime.SUPPORT_RESISTANCE
         if (MultiTimeframeEngine.hasContextAlignment(candles)) return MarketRegime.MULTI_TIMEFRAME
         if (PriceMath.trend(candles) != 0) return MarketRegime.TREND
         return MarketRegime.UNSTABLE

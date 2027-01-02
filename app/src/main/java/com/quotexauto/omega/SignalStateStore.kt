@@ -12,7 +12,8 @@ data class SignalUiState(
     val candleCount: Int = 0,
     val mode: SignalMode = SignalMode.ACTIVE,
     val updatedAt: Long = 0L,
-    val lastSignalAt: Long = 0L
+    val lastSignalAt: Long = 0L,
+    val guardStatus: String = "بانتظار تقييم الفرصة"
 )
 
 object SignalStateStore {
@@ -30,6 +31,7 @@ object SignalStateStore {
             .putString("mode", state.mode.name)
             .putLong("updated", state.updatedAt)
             .putLong("signal_at", state.lastSignalAt)
+            .putString("guard_status", state.guardStatus)
             .apply()
     }
 
@@ -52,7 +54,9 @@ object SignalStateStore {
             candleCount = p.getInt("candles", 0),
             mode = mode,
             updatedAt = p.getLong("updated", 0L),
-            lastSignalAt = p.getLong("signal_at", 0L)
+            lastSignalAt = p.getLong("signal_at", 0L),
+            guardStatus = p.getString("guard_status", "بانتظار تقييم الفرصة")
+                ?: "بانتظار تقييم الفرصة"
         )
     }
 
@@ -64,6 +68,7 @@ object SignalStateStore {
         val current = read(context)
         write(context, current.copy(mode = mode, direction = SignalDirection.WAIT,
             score = 0, pattern = "", reason = "تغير نمط الحساسية؛ انتظر إغلاق الشمعة التالية.",
+            guardStatus = "أعيد ضبط تحليل الحساسية؛ حارس التكرار محفوظ.",
             updatedAt = System.currentTimeMillis()))
     }
 }

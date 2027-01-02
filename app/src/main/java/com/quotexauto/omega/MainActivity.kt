@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            "15 INDEPENDENT ENGINES",
+                            "15 INDEPENDENT ENGINES • OVERLAP GUARD",
                             color = accent,
                             fontSize = 25.sp,
                             fontWeight = FontWeight.Bold
@@ -175,6 +175,7 @@ class MainActivity : ComponentActivity() {
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text("حالة السوق: " + state.mouthState, color = Color.White, fontSize = 13.sp)
+                                Text("حارس منع التكرار والتعارض: " + state.guardStatus, color = accent, fontSize = 11.sp)
                                 Text("الشموع المرئية: " + state.candleCount, color = Color.LightGray, fontSize = 11.sp)
                                 Text("آخر تحديث: " + updateText, color = Color.LightGray, fontSize = 10.sp)
                                 Surface(
@@ -196,22 +197,40 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("المحركات السبعة المستقلة", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("المحركات الخمسة عشر مع منع التداخل", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Text("1. Trend Following + Pullback", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("تصحيح EMA20 • تصحيح EMA50 • اختراق وإعادة اختبار • توقف ثم استمرار", color = Color.LightGray, fontSize = 9.sp)
+                                Text("EMA20/EMA50 Pullback • Break-Retest • Pause Continuation", color = Color.LightGray, fontSize = 9.sp)
                                 Text("2. Support & Resistance Rejection", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("رفض قمة/قاع محوري • مستويات متساوية • تبدل الدور • حافة النطاق", color = Color.LightGray, fontSize = 9.sp)
+                                Text("Swing/Eq Levels • Role Reversal • Range Edge Rejection", color = Color.LightGray, fontSize = 9.sp)
                                 Text("3. False Breakout / Liquidity Sweep", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("سحب قمة/قاع • سيولة متساوية • تأكيد شمعتين • اختراق فاشل", color = Color.LightGray, fontSize = 9.sp)
+                                Text("Swing Failure • Equal High/Low Sweep • Two-Bar Confirmation", color = Color.LightGray, fontSize = 9.sp)
                                 Text("4. Bollinger Bands Squeeze", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("اختراق بعد انكماش • إعادة اختبار • توسع Bandwidth", color = Color.LightGray, fontSize = 9.sp)
+                                Text("Squeeze Release • Retest • Bandwidth Expansion", color = Color.LightGray, fontSize = 9.sp)
                                 Text("5. Multi-Timeframe Analysis", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("توافق M1 وM5 وM15 • تصحيح M1 • إعادة اختبار • استمرار بعد توقف", color = Color.LightGray, fontSize = 9.sp)
+                                Text("M1 Entry • Derived M5/M15 Alignment • Pullback/Retest", color = Color.LightGray, fontSize = 9.sp)
                                 Text("6. Range Mean Reversion", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("رفض الحد السفلي • رفض الحد العلوي • اختراق فاشل للنطاق • عودة نحو المتوسط", color = Color.LightGray, fontSize = 9.sp)
+                                Text("Lower/Upper Edge • Failed Range Break • Midline Reversion", color = Color.LightGray, fontSize = 9.sp)
                                 Text("7. Momentum Breakout", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text("اختراق بزخم • إعادة اختبار • اندفاع ثلاث شمعات • استمرار بعد توقف قصير", color = Color.LightGray, fontSize = 9.sp)
-                                Text("يُحدد المصنّف حالة السوق أولاً، ثم يفحص محركاً واحداً فقط. لا يوجد تصويت أو انتقال لمحرك آخر إذا كانت النتيجة WAIT.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("Range Expansion • Break-Retest • 3-Bar Impulse • Pause Continuation", color = Color.LightGray, fontSize = 9.sp)
+                                Text("8. RSI Divergence Reversal", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Regular Bull/Bear • Hidden Bull/Bear Divergence", color = Color.LightGray, fontSize = 9.sp)
+                                Text("9. Stochastic Oscillator Reversal", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("%K/%D Cross • Oversold Recovery • Overbought Roll-Down", color = Color.LightGray, fontSize = 9.sp)
+                                Text("10. MACD Momentum Shift", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Signal Cross • Zero Cross • Histogram Turn/Continuation", color = Color.LightGray, fontSize = 9.sp)
+                                Text("11. Ichimoku Cloud Structure", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Kumo Breakout/Retest • Tenkan-Kijun Cross • Kijun Reclaim", color = Color.LightGray, fontSize = 9.sp)
+                                Text("12. Parabolic SAR Trend Flip", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Bull/Bear Flip • SAR Retest", color = Color.LightGray, fontSize = 9.sp)
+                                Text("13. Donchian Channel Breakout", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Upper/Lower Channel Break • Retest; moderate impulse only", color = Color.LightGray, fontSize = 9.sp)
+                                Text("14. Keltner Channel Breakout", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("ATR Channel Expansion • Upper/Lower Channel Retest", color = Color.LightGray, fontSize = 9.sp)
+                                Text("15. Heikin-Ashi Trend Transition", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Color Flip • Doji Break • Three-Bar Alignment", color = Color.LightGray, fontSize = 9.sp)
+                                Text("التوجيه حصري: محرك واحد فقط يملك الفرصة على الشمعة المغلقة. المجموعات: انعكاس / اختراق / اتجاه. لا تصويت ولا دمج ولا انتقال احتياطي عند WAIT.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("حارس التداخل: " + state.guardStatus, color = accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("التدقيق التاريخي لتداخل المحركات منفصل عن التحليل اللحظي، ولا يشغّل كل المحركات على شمعة السوق الحالية.", color = Color.LightGray, fontSize = 9.sp)
                             }
                         }
 

@@ -591,8 +591,10 @@ object DonchianChannelEngine {
         val last = candles.last()
         val bodyAtr = abs(last.close - last.open) / ch.atr
         val previousChannel = channel(candles, 2)
+        // Strong impulses belong to Momentum Breakout and are claimed before
+        // this moderate Donchian continuation channel route.
         val breakout = ((last.close > ch.upper + ch.atr * 0.04) ||
-            (last.close < ch.lower - ch.atr * 0.04)) && bodyAtr in 0.12..0.72
+            (last.close < ch.lower - ch.atr * 0.04)) && bodyAtr in 0.12..0.49
         val retest = if (previousChannel == null) false else {
             val priorBar = candles[candles.lastIndex - 1]
             (priorBar.close > previousChannel.upper + ch.atr * 0.04 &&
