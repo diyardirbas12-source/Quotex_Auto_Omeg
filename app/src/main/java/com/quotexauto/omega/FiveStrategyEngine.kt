@@ -612,8 +612,11 @@ object MultiTimeframeEngine {
 
     fun evaluatePattern(candles: List<MarketCandle>, pattern: MultiTimeframePattern): FiveStrategyDecision? {
         if (candles.size < FiveStrategyCoordinator.MTF_MIN_CANDLES || candles.any { !it.isValid() }) return null
-        val m5 = aggregate(candles, 5)
-        val m15 = aggregate(candles, 15)
+        // Use the same latest complete 15-minute-aligned M1 window for both higher frames.
+        val alignedBaseSize = (candles.size / 15) * 15
+        val alignedBase = candles.takeLast(alignedBaseSize)
+        val m5 = aggregate(alignedBase, 5)
+        val m15 = aggregate(alignedBase, 15)
         if (m5.size < 12 || m15.size < 5) return null
         val m5Direction = higherTimeframeDirection(m5, 4, 8)
         val m15Direction = higherTimeframeDirection(m15, 3, 5)
@@ -673,10 +676,11 @@ object MultiTimeframeEngine {
     }
 
     private fun aggregate(candles: List<MarketCandle>, size: Int): List<MarketCandle> {
-        val usable = candles.size - candles.size % size
+        val usable = (candles.size / size) * size
         if (usable < size) return emptyList()
+        val aligned = candles.takeLast(usable)
         return (0 until usable step size).map { start ->
-            val group = candles.subList(start, start + size)
+            val group = aligned.subList(start, start + size)
             MarketCandle(
                 open = group.first().open,
                 high = group.maxOf { it.high },
