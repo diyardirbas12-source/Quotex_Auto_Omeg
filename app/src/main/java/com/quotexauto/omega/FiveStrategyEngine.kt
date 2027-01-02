@@ -582,8 +582,22 @@ object BollingerSqueezeEngine {
         val bodyAtr = abs(last.close - last.open) / atr
         val breakoutUp = last.close > bands.upper + atr * 0.025 && last.close > last.open
         val breakoutDown = last.close < bands.lower - atr * 0.025 && last.close < last.open
-        return isSqueezed(candles, i - 1) && bodyAtr >= 0.16 &&
-            (breakoutUp || breakoutDown)
+        val directRelease = isSqueezed(candles, i - 1) &&
+            bodyAtr >= 0.16 && (breakoutUp || breakoutDown)
+
+        // Keep the squeeze regime selected through the first pullback/retest bar.
+        val olderBands = bandsAt(candles, i - 2)
+        val breakoutBar = candles[i - 1]
+        val priorSqueeze = isSqueezed(candles, i - 2)
+        val retestUp = olderBands != null && priorSqueeze &&
+            breakoutBar.close > olderBands.upper + atr * 0.02 &&
+            last.low <= olderBands.upper + atr * 0.25 &&
+            last.close > olderBands.upper && last.close > last.open
+        val retestDown = olderBands != null && priorSqueeze &&
+            breakoutBar.close < olderBands.lower - atr * 0.02 &&
+            last.high >= olderBands.lower - atr * 0.25 &&
+            last.close < olderBands.lower && last.close < last.open
+        return directRelease || retestUp || retestDown
     }
 
     private fun bandsAt(candles: List<MarketCandle>, end: Int): Bands? {
@@ -924,29 +938,62 @@ object MomentumBreakoutEngine {
         if (candles.size < 55 || candles.any { !it.isValid() }) return false
         val atr = PriceMath.atr(candles)
         if (!atr.isFinite() || atr <= 1e-9) return false
-        val last = candles.last()
-        val prior = candles.dropLast(1).takeLast(20)
+        val i = candles.lastIndex
+        val last = candles[i]
+        val prior20 = candles.dropLast(1).takeLast(20)
         val bodyAtr = abs(last.close - last.open) / atr
-        val upBreak = last.close > prior.maxOf { it.high } + atr * 0.05 &&
+        val upBreak = last.close > prior20.maxOf { it.high } + atr * 0.05 &&
             bodyAtr >= 0.50 && PriceMath.candlePosition(last) >= 0.72
-        val downBreak = last.close < prior.minOf { it.low } - atr * 0.05 &&
+        val downBreak = last.close < prior20.minOf { it.low } - atr * 0.05 &&
             bodyAtr >= 0.50 && PriceMath.candlePosition(last) <= 0.28
         if (upBreak || downBreak) return true
-        if (candles.size < 56) return false
-        val breakout = candles[candles.lastIndex - 1]
-        val levelCandles = candles.dropLast(2).takeLast(20)
-        val levelHigh = levelCandles.maxOf { it.high }
-        val levelLow = levelCandles.minOf { it.low }
-        val breakoutBody = abs(breakout.close - breakout.open)
-        val upRetest = breakout.close > levelHigh + atr * 0.04 &&
-            breakout.close > breakout.open && breakoutBody >= atr * 0.40 &&
-            last.low <= levelHigh + atr * 0.30 && last.close > levelHigh &&
-            last.close > last.open
-        val downRetest = breakout.close < levelLow - atr * 0.04 &&
-            breakout.close < breakout.open && breakoutBody >= atr * 0.40 &&
-            last.high >= levelLow - atr * 0.30 && last.close < levelLow &&
-            last.close < last.open
-        return upRetest || downRetest
+
+        if (candles.size >= 56) {
+            val breakout = candles[i - 1]
+            val levels = candles.dropLast(2).takeLast(20)
+            val levelHigh = levels.maxOf { it.high }
+            val levelLow = levels.minOf { it.low }
+            val upRetest = breakout.close > levelHigh + atr * 0.04 &&
+                breakout.close > breakout.open &&
+                abs(breakout.close - breakout.open) >= atr * 0.40 &&
+                last.low <= levelHigh + atr * 0.30 &&
+                last.close > levelHigh && last.close > last.open
+            val downRetest = breakout.close < levelLow - atr * 0.04 &&
+                breakout.close < breakout.open &&
+                abs(breakout.close - breakout.open) >= atr * 0.40 &&
+                last.high >= levelLow - atr * 0.30 &&
+                last.close < levelLow && last.close < last.open
+            if (upRetest || downRetest) return true
+        }
+
+        // The classifier must recognize all four momentum patterns, not only
+        // the one-candle breakout and retest variants.
+        val lastThree = candles.takeLast(3)
+        val priorToThree = candles.dropLast(3).takeLast(10)
+        if (priorToThree.isNotEmpty()) {
+            val threeUp = lastThree.all { it.close > it.open } &&
+                last.close - lastThree.first().open >= atr * 0.90 &&
+                last.close > priorToThree.maxOf { it.high }
+            val threeDown = lastThree.all { it.close < it.open } &&
+                lastThree.first().open - last.close >= atr * 0.90 &&
+                last.close < priorToThree.minOf { it.low }
+            if (threeUp || threeDown) return true
+        }
+        val pauseBars = candles.dropLast(1).takeLast(6)
+        if (pauseBars.size == 6) {
+            val priorOne = candles[i - 1]
+            val priorTwo = candles[i - 2]
+            val pauseUp = bodyAtr >= 0.50 && last.close > last.open &&
+                last.close > pauseBars.maxOf { it.high } &&
+                abs(priorOne.close - priorOne.open) <= atr * 0.40 &&
+                abs(priorTwo.close - priorTwo.open) <= atr * 0.50
+            val pauseDown = bodyAtr >= 0.50 && last.close < last.open &&
+                last.close < pauseBars.minOf { it.low } &&
+                abs(priorOne.close - priorOne.open) <= atr * 0.40 &&
+                abs(priorTwo.close - priorTwo.open) <= atr * 0.50
+            if (pauseUp || pauseDown) return true
+        }
+        return false
     }
 
     fun evaluatePattern(
@@ -980,9 +1027,10 @@ object MomentumBreakoutEngine {
             }
             MomentumBreakoutPattern.THREE_CANDLE_IMPULSE -> {
                 val lastThree = candles.takeLast(3)
-                lastThree.all { it.close > it.open } &&
+                val beforeImpulse = candles.dropLast(3).takeLast(10)
+                beforeImpulse.isNotEmpty() && lastThree.all { it.close > it.open } &&
                     last.close - lastThree.first().open >= atr * 0.90 &&
-                    last.close > prior10.maxOf { it.high }
+                    last.close > beforeImpulse.maxOf { it.high }
             }
             MomentumBreakoutPattern.PAUSE_CONTINUATION ->
                 bodyAtr >= 0.50 && last.close > last.open &&
@@ -1009,9 +1057,10 @@ object MomentumBreakoutEngine {
             }
             MomentumBreakoutPattern.THREE_CANDLE_IMPULSE -> {
                 val lastThree = candles.takeLast(3)
-                lastThree.all { it.close < it.open } &&
+                val beforeImpulse = candles.dropLast(3).takeLast(10)
+                beforeImpulse.isNotEmpty() && lastThree.all { it.close < it.open } &&
                     lastThree.first().open - last.close >= atr * 0.90 &&
-                    last.close < prior10.minOf { it.low }
+                    last.close < beforeImpulse.minOf { it.low }
             }
             MomentumBreakoutPattern.PAUSE_CONTINUATION ->
                 bodyAtr >= 0.50 && last.close < last.open &&
@@ -1069,6 +1118,16 @@ object MarketRegimeClassifier {
         val prior = candles.dropLast(1).takeLast(20)
         val high = prior.maxOf { it.high }
         val low = prior.minOf { it.low }
+        val shortPrior = candles.dropLast(1).takeLast(12)
+        val shortHigh = shortPrior.maxOf { it.high }
+        val shortLow = shortPrior.minOf { it.low }
+        val shortBearSweep = last.high > shortHigh + atr * 0.06 &&
+            last.close < shortHigh && last.close < last.open &&
+            upper >= max(body * 0.65, atr * 0.12)
+        val shortBullSweep = last.low < shortLow - atr * 0.06 &&
+            last.close > shortLow && last.close > last.open &&
+            lower >= max(body * 0.65, atr * 0.12)
+        if (shortBearSweep || shortBullSweep) return true
         val bearishSweep = last.high > high + atr * 0.04 && last.close < high &&
             last.close < last.open && upper >= max(body * 0.60, atr * 0.10)
         val bullishSweep = last.low < low - atr * 0.04 && last.close > low &&
@@ -1108,6 +1167,20 @@ object MarketRegimeClassifier {
             last.close > last.open && lowerWick >= max(body * 0.55, atr * 0.10)
         val bear = last.high >= resistance - atr * 0.20 && last.close < resistance &&
             last.close < last.open && upperWick >= max(body * 0.55, atr * 0.10)
+
+        if (candles.size >= 23) {
+            val levelBars = candles.dropLast(2).takeLast(20)
+            val priorBar = candles[candles.lastIndex - 1]
+            val levelHigh = levelBars.maxOf { it.high }
+            val levelLow = levelBars.minOf { it.low }
+            val bullRoleReversal = priorBar.close > levelHigh + atr * 0.05 &&
+                last.low <= levelHigh + atr * 0.25 &&
+                last.close > levelHigh && last.close > last.open
+            val bearRoleReversal = priorBar.close < levelLow - atr * 0.05 &&
+                last.high >= levelLow - atr * 0.25 &&
+                last.close < levelLow && last.close < last.open
+            if (bullRoleReversal || bearRoleReversal) return true
+        }
         return bull || bear
     }
 }

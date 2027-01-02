@@ -66,6 +66,23 @@ class SevenStrategyRoutingTest {
     }
 
     @Test
+    fun threeCandleImpulsePatternIsReachableThroughRegimeRouting() {
+        val candles = flatCandles(80)
+        candles += MarketCandle(100.00, 100.42, 99.98, 100.35)
+        candles += MarketCandle(100.35, 100.82, 100.30, 100.75)
+        candles += MarketCandle(100.75, 101.38, 100.70, 101.30)
+        assertEquals(MarketRegime.MOMENTUM_BREAKOUT, MarketRegimeClassifier.classify(candles))
+        val pattern = MomentumBreakoutEngine.evaluatePattern(
+            candles, MomentumBreakoutPattern.THREE_CANDLE_IMPULSE
+        )
+        assertNotNull(pattern)
+        assertEquals(SignalDirection.CALL, pattern!!.direction)
+        val routed = FiveStrategyCoordinator.evaluate(candles)
+        assertEquals("Momentum Breakout", routed.strategyName)
+        assertEquals(SignalDirection.CALL, routed.direction)
+    }
+
+    @Test
     fun chosenEngineWaitDoesNotFallThroughToAnotherEngine() {
         val candles = rangeCandles()
         assertEquals(MarketRegime.RANGE, MarketRegimeClassifier.classify(candles))
