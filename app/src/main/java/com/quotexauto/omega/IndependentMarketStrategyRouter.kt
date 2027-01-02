@@ -316,7 +316,7 @@ object IndependentMarketStrategyRouter {
         formingCandle: VisualCandle? = null,
         tuningForSetup: (String) -> BollingerMaAdaptiveLearner.Tuning = {
             BollingerMaAdaptiveLearner.Tuning(
-                minimumScore = 72,
+                minimumScore = BollingerMaAdaptiveLearner.baseMinimumScore(it),
                 minimumBodyRatio = 0.22,
                 pullbackToleranceAtr = 0.36,
                 maximumExtensionAtr = 1.80,

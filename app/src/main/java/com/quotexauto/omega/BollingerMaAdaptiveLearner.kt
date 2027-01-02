@@ -22,19 +22,29 @@ object BollingerMaAdaptiveLearner {
         val winRate: Double?
     )
 
+    internal fun baseMinimumScore(setup: String): Int = when (setup) {
+        MovingAverageOnlyStrategy.SETUP_KEY ->
+            ProfessionalStrategyQualityGate.baseEngineScore("MOVING_AVERAGE")
+        BollingerBandsOnlyStrategy.SETUP_KEY ->
+            ProfessionalStrategyQualityGate.baseEngineScore("BOLLINGER")
+        M1AlligatorStrategy.SETUP_KEY -> M1AlligatorStrategy.MIN_SCORE
+        else -> 56
+    }
+
     fun tuning(context: Context, setup: String, pair: String): Tuning {
+        val baseMinimum = baseMinimumScore(setup)
         val history = readHistory(context, setup, pair)
         val decisive = history.length
         val wins = history.count { it == 'W' }
         val rate = if (decisive > 0) wins.toDouble() / decisive else null
 
         if (decisive < MIN_SAMPLES_FOR_ADAPTATION || rate == null) {
-            return Tuning(56, 0.08, 0.50, 2.70, decisive, rate)
+            return Tuning(baseMinimum, 0.08, 0.50, 2.70, decisive, rate)
         }
 
         return when {
             rate < 0.47 -> Tuning(64, 0.12, 0.44, 2.30, decisive, rate)
-            rate >= 0.62 -> Tuning(56, 0.08, 0.50, 2.70, decisive, rate)
+            rate >= 0.62 -> Tuning(baseMinimum, 0.08, 0.50, 2.70, decisive, rate)
             else -> Tuning(59, 0.10, 0.46, 2.50, decisive, rate)
         }
     }
