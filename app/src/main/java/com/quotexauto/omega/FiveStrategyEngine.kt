@@ -95,10 +95,10 @@ object MarketRegimeClassifier {
         val closePosition = if (range > 1e-9) (last.close - last.low) / range else 0.5
 
         val sweptHigh = last.high > priorHigh + atr * 0.06 &&
-            last.close < priorHigh &&
+            last.close < priorHigh && last.close < last.open &&
             upperWick >= max(body * 0.70, atr * 0.12) && closePosition < 0.66
         val sweptLow = last.low < priorLow - atr * 0.06 &&
-            last.close > priorLow &&
+            last.close > priorLow && last.close > last.open &&
             lowerWick >= max(body * 0.70, atr * 0.12) && closePosition > 0.34
         if (sweptHigh || sweptLow) return MarketRegime.SWEEP
 
