@@ -119,23 +119,22 @@ object AlligatorEngine {
         val distanceFromLips = abs(last.close - l) / atr
         val notOverextended = distanceFromTeeth <= 1.75 && distanceFromLips <= 2.10
 
-        val awakening = previousSpread < 0.30 &&
-            spread >= max(0.30, previousSpread * 1.18) &&
-            widthDelta > 0.035 && closeBeyondLips && favorableBody
-
-        val pullback = if (bullish) {
-            last.low <= t + atr * 0.38 &&
-                last.close > t && favorableBody && closeBeyondPrevious
-        } else {
-            last.high >= t - atr * 0.38 &&
-                last.close < t && favorableBody && closeBeyondPrevious
-        }
-
         val recentInsideMouth = source.subList(max(0, i - 4), i).any { candle ->
             candle.close >= min(j, l) - atr * 0.12 &&
                 candle.close <= max(j, l) + atr * 0.12
         }
-        val reentry = recentInsideMouth && closeBeyondLips && favorableBody && closeBeyondPrevious
+        val awakening = isAwakening(
+            previousSpread, spread, widthDelta, closeBeyondLips,
+            favorableBody, notOverextended
+        )
+        val pullback = isTeethPullback(
+            bullish, last.low, last.high, last.close, t, atr,
+            favorableBody, closeBeyondPrevious, notOverextended
+        )
+        val reentry = isMouthReentry(
+            recentInsideMouth, closeBeyondLips, favorableBody,
+            closeBeyondPrevious, notOverextended
+        )
         val jawBreakout = isJawBreakout(
             previousClose = previous.close,
             currentClose = last.close,
@@ -162,13 +161,15 @@ object AlligatorEngine {
             notOverextended = notOverextended
         )
 
-        val continuation = closeBeyondLips && favorableBody &&
-            closeBeyondPrevious && bodyAtr >= 0.16 && notOverextended
+        val continuation = isContinuation(
+            closeBeyondLips, favorableBody, closeBeyondPrevious,
+            bodyAtr, notOverextended
+        )
 
         val pattern = when {
-            awakening && notOverextended -> AlligatorPattern.AWAKENING
-            pullback && notOverextended -> AlligatorPattern.PULLBACK
-            reentry && notOverextended -> AlligatorPattern.REENTRY
+            awakening -> AlligatorPattern.AWAKENING
+            pullback -> AlligatorPattern.PULLBACK
+            reentry -> AlligatorPattern.REENTRY
             jawBreakout -> AlligatorPattern.JAW_BREAKOUT
             lipsTeethCross -> AlligatorPattern.LIPS_TEETH_CROSS
             continuation -> AlligatorPattern.CONTINUATION
@@ -237,6 +238,64 @@ object AlligatorEngine {
             atr = atr
         )
     }
+
+    /** Alligator mouth expansion after a compressed state. */
+    fun isAwakening(
+        previousSpread: Double,
+        spread: Double,
+        widthDelta: Double,
+        closeBeyondLips: Boolean,
+        favorableBody: Boolean,
+        notOverextended: Boolean
+    ): Boolean =
+        previousSpread < 0.30 &&
+            spread >= max(0.30, previousSpread * 1.18) &&
+            widthDelta > 0.035 && closeBeyondLips &&
+            favorableBody && notOverextended
+
+    /** Price retests the teeth and closes back in the aligned direction. */
+    fun isTeethPullback(
+        bullish: Boolean,
+        low: Double,
+        high: Double,
+        close: Double,
+        teeth: Double,
+        atr: Double,
+        favorableBody: Boolean,
+        closeBeyondPrevious: Boolean,
+        notOverextended: Boolean
+    ): Boolean {
+        if (!atr.isFinite() || atr <= 1e-9) return false
+        val touchedAndRecovered = if (bullish) {
+            low <= teeth + atr * 0.38 && close > teeth
+        } else {
+            high >= teeth - atr * 0.38 && close < teeth
+        }
+        return touchedAndRecovered && favorableBody &&
+            closeBeyondPrevious && notOverextended
+    }
+
+    /** Re-entry after a prior close moved back inside the Alligator mouth. */
+    fun isMouthReentry(
+        recentInsideMouth: Boolean,
+        closeBeyondLips: Boolean,
+        favorableBody: Boolean,
+        closeBeyondPrevious: Boolean,
+        notOverextended: Boolean
+    ): Boolean =
+        recentInsideMouth && closeBeyondLips && favorableBody &&
+            closeBeyondPrevious && notOverextended
+
+    /** Continuation candle beyond the lips, only when body size is meaningful. */
+    fun isContinuation(
+        closeBeyondLips: Boolean,
+        favorableBody: Boolean,
+        closeBeyondPrevious: Boolean,
+        bodyAtr: Double,
+        notOverextended: Boolean
+    ): Boolean =
+        closeBeyondLips && favorableBody && closeBeyondPrevious &&
+            bodyAtr >= 0.16 && notOverextended
 
     /** Pure, independently testable jaw-breakout trigger used by this engine only. */
     fun isJawBreakout(
