@@ -70,6 +70,25 @@ class ProfessionalStrategyQualityGateTest {
     }
 
     @Test
+    fun manualStrategyCannotPassAnAbnormallyExpandedTriggerCandle() {
+        val bars = trendBars(80)
+        val last = bars.last()
+        val normalAtr = bars.takeLast(14).map { it.high - it.low }.average()
+        val trigger = candle(
+            81,
+            last.close,
+            last.close + normalAtr * 3.0,
+            last.close + normalAtr * 3.1,
+            last.close - normalAtr * 0.1
+        )
+        val assessment = ProfessionalStrategyQualityGate.evaluate(
+            "T01", bars, trigger, decision("UP", "Donchian Trend Continuation")
+        )
+        assertFalse(assessment.accepted)
+        assertTrue(assessment.blockers.any { it.contains("شاذة الحجم") })
+    }
+
+    @Test
     fun unknownIdsAndMismatchedStrategyNamesCannotBorrowAnotherProfile() {
         assertEquals(null, ProfessionalStrategyQualityGate.familyFor("T99_UNKNOWN"))
         val bars = trendBars(80)

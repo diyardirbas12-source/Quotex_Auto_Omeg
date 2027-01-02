@@ -180,6 +180,7 @@ object ProfessionalStrategyQualityGate {
         }
         val directionalSequence = directionalSequenceCount >= 3
         val triggerRangeAtr = triggerRange / atr
+        val lastClosedRangeAtr = (bars.last().high - bars.last().low) / atr
         val impulse = triggerSupports && triggerBodyRatio >= 0.36 &&
             (triggerBodyAtr >= 0.22 || triggerRangeAtr >= 0.55)
 
@@ -283,8 +284,14 @@ object ProfessionalStrategyQualityGate {
         if (obstacleRoom != null && obstacleRoom < 0.08) {
             blockers += "السيولة المعاكسة قريبة جدًا (${format(obstacleRoom)} ATR)."
         }
-        if (volatilityRatio > 3.80 || triggerRangeAtr > 4.00) {
-            blockers += "توسع التذبذب خارج النطاق الطبيعي (${format(volatilityRatio)}× ATR)."
+        if (lastClosedRangeAtr >= 2.65) {
+            blockers += "الشمعة المغلقة الأخيرة شاذة الحجم (${format(lastClosedRangeAtr)} ATR)."
+        }
+        if (triggerRangeAtr >= 2.65) {
+            blockers += "شمعة التفعيل شاذة الحجم (${format(triggerRangeAtr)} ATR)."
+        }
+        if (volatilityRatio > 3.80) {
+            blockers += "توسع التذبذب المستمر خارج النطاق الطبيعي (${format(volatilityRatio)}× ATR)."
         }
         val extensionLimit = when (family) {
             IndependentStrategyFamily.TREND -> 3.60
