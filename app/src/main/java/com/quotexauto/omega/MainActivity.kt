@@ -116,18 +116,18 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            "FIVE INDEPENDENT ENGINES",
+                            "SEVEN INDEPENDENT ENGINES",
                             color = accent,
                             fontSize = 25.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "5 INDEPENDENT ENGINES  •  AUTO REGIME ROUTER  •  M1",
+                            "7 INDEPENDENT ENGINES  •  REGIME-FIRST ROUTER  •  M1",
                             color = Color.LightGray,
                             fontSize = 10.sp
                         )
                         Text(
-                            "خمسة محركات مستقلة؛ يختار المصنّف محركاً واحداً بحسب حالة السوق دون تصويت أو دمج استراتيجيات.",
+                            "سبعة محركات مستقلة؛ يصنّف النظام حالة السوق أولاً ثم يفعّل محركاً واحداً فقط دون تصويت أو دمج.",
                             color = Color.White,
                             fontSize = 12.sp
                         )
@@ -196,7 +196,7 @@ class MainActivity : ComponentActivity() {
                                 Modifier.fillMaxWidth().padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text("المحركات الخمسة المستقلة", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("المحركات السبعة المستقلة", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Text("1. Trend Following + Pullback", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 Text("تصحيح EMA20 • تصحيح EMA50 • اختراق وإعادة اختبار • توقف ثم استمرار", color = Color.LightGray, fontSize = 9.sp)
                                 Text("2. Support & Resistance Rejection", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -207,7 +207,11 @@ class MainActivity : ComponentActivity() {
                                 Text("اختراق بعد انكماش • إعادة اختبار • توسع Bandwidth", color = Color.LightGray, fontSize = 9.sp)
                                 Text("5. Multi-Timeframe Analysis", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 Text("توافق M1 وM5 وM15 • تصحيح M1 • إعادة اختبار • استمرار بعد توقف", color = Color.LightGray, fontSize = 9.sp)
-                                Text("كل نمط يُفحص منفرداً داخل محركه. المصنّف لا يصوّت ولا يدمج المحركات؛ قد تظهر WAIT عند رفض الإعداد.", color = Color.LightGray, fontSize = 10.sp)
+                                Text("6. Range Mean Reversion", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("رفض الحد السفلي • رفض الحد العلوي • اختراق فاشل للنطاق • عودة نحو المتوسط", color = Color.LightGray, fontSize = 9.sp)
+                                Text("7. Momentum Breakout", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("اختراق بزخم • إعادة اختبار • اندفاع ثلاث شمعات • استمرار بعد توقف قصير", color = Color.LightGray, fontSize = 9.sp)
+                                Text("يُحدد المصنّف حالة السوق أولاً، ثم يفحص محركاً واحداً فقط. لا يوجد تصويت أو انتقال لمحرك آخر إذا كانت النتيجة WAIT.", color = Color.LightGray, fontSize = 10.sp)
                             }
                         }
 
@@ -218,7 +222,7 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 Text("وضع الانتقاء", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    "يُختار محرك واحد وفق بنية السوق. الأوضاع تغيّر الحد الأدنى للجودة فقط ولا تدمج المحركات أو تسمح بالتصويت بينها.",
+                                    "يُصنّف السوق أولاً ثم يُشغّل محرك واحد فقط. إذا أعاد المحرك WAIT فلا تتم تجربة محرك بديل. الأوضاع تغيّر الحد الأدنى للجودة فقط.",
                                     color = Color.LightGray,
                                     fontSize = 11.sp
                                 )

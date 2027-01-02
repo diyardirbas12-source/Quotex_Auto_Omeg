@@ -13,6 +13,8 @@ enum class MarketRegime(val label: String, val strategyName: String) {
     SUPPORT_RESISTANCE("رفض دعم أو مقاومة", "Support & Resistance Rejection"),
     MULTI_TIMEFRAME("توافق M1 وM5 وM15", "Multi-Timeframe Analysis"),
     TREND("اتجاه مع تصحيح", "Trend Following + Pullback"),
+    RANGE("سوق عرضي / ارتداد إلى المتوسط", "Range Mean Reversion"),
+    MOMENTUM_BREAKOUT("اختراق بزخم", "Momentum Breakout"),
     UNSTABLE("سوق غير واضح", "لا يوجد محرك مناسب"),
     INSUFFICIENT("بيانات غير كافية", "لا يوجد محرك مناسب")
 }
@@ -109,9 +111,9 @@ object PriceMath {
 }
 
 /**
- * Exactly five independent strategies are routed in a fixed order.
- * A strategy is accepted only from its own detector; no voting, averaging,
- * fallback substitution, or cross-strategy condition aggregation is used.
+ * Seven isolated engines. The regime classifier runs first and selects exactly
+ * one engine. The selected engine alone may evaluate entry patterns; no fallback,
+ * voting, averaging, or cross-engine aggregation is permitted.
  */
 object FiveStrategyCoordinator {
     const val MIN_CANDLES = 55
@@ -121,7 +123,9 @@ object FiveStrategyCoordinator {
         "Support & Resistance Rejection",
         "False Breakout / Liquidity Sweep",
         "Bollinger Bands Squeeze",
-        "Multi-Timeframe Analysis"
+        "Multi-Timeframe Analysis",
+        "Range Mean Reversion",
+        "Momentum Breakout"
     )
 
     fun evaluate(
@@ -136,24 +140,30 @@ object FiveStrategyCoordinator {
             return wait(MarketRegime.UNSTABLE, "بيانات OHLC غير متسقة؛ تم إيقاف التحليل.")
         }
 
-        // Exclusive first-match router. Each engine evaluates only its own patterns.
-        val selected = listOf(
-            FalseBreakoutEngine.evaluate(candles, mode),
-            BollingerSqueezeEngine.evaluate(candles, mode),
-            SupportResistanceEngine.evaluate(candles, mode),
-            MultiTimeframeEngine.evaluate(candles, mode),
-            TrendFollowingEngine.evaluate(candles, mode)
-        ).firstOrNull { it.hasSignal }
-            ?: wait(MarketRegime.UNSTABLE,
-                "لم يكتمل أي إعداد مستقل من المحركات الخمسة؛ الانتظار أفضل من فرض صفقة.")
+        // Classification is separate from entry detection. Exactly one engine is called.
+        val regime = MarketRegimeClassifier.classify(candles)
+        val selected = when (regime) {
+            MarketRegime.SWEEP -> FalseBreakoutEngine.evaluate(candles, mode)
+            MarketRegime.SQUEEZE -> BollingerSqueezeEngine.evaluate(candles, mode)
+            MarketRegime.SUPPORT_RESISTANCE -> SupportResistanceEngine.evaluate(candles, mode)
+            MarketRegime.MULTI_TIMEFRAME -> MultiTimeframeEngine.evaluate(candles, mode)
+            MarketRegime.TREND -> TrendFollowingEngine.evaluate(candles, mode)
+            MarketRegime.RANGE -> RangeMeanReversionEngine.evaluate(candles, mode)
+            MarketRegime.MOMENTUM_BREAKOUT -> MomentumBreakoutEngine.evaluate(candles, mode)
+            MarketRegime.UNSTABLE -> wait(regime,
+                "حالة السوق غير واضحة أو متداخلة؛ لم يُفعّل أي محرك.")
+            MarketRegime.INSUFFICIENT -> wait(regime,
+                "بيانات غير كافية لتصنيف السوق.")
+        }
 
+        // Do not fall through to another strategy if the selected engine returns WAIT.
         if (!selected.hasSignal) return selected
         if (selected.score < mode.minimumScore) {
             return selected.copy(
                 direction = SignalDirection.WAIT,
                 reason = "اكتشف " + selected.strategyName + " إعداداً بدرجة " +
                     selected.score + "/100، وهي أقل من الحد " + mode.minimumScore +
-                    " في وضع " + mode.label + "."
+                    " في وضع " + mode.label + ". تم إيقاف الدخول دون تجربة محرك آخر."
             )
         }
         return selected
@@ -562,6 +572,20 @@ object BollingerSqueezeEngine {
         )
     }
 
+    fun hasReleaseContext(candles: List<MarketCandle>): Boolean {
+        if (candles.size < 55 || candles.any { !it.isValid() }) return false
+        val i = candles.lastIndex
+        val atr = PriceMath.atr(candles)
+        if (!atr.isFinite() || atr <= 1e-9) return false
+        val bands = bandsAt(candles, i - 1) ?: return false
+        val last = candles[i]
+        val bodyAtr = abs(last.close - last.open) / atr
+        val breakoutUp = last.close > bands.upper + atr * 0.025 && last.close > last.open
+        val breakoutDown = last.close < bands.lower - atr * 0.025 && last.close < last.open
+        return isSqueezed(candles, i - 1) && bodyAtr >= 0.16 &&
+            (breakoutUp || breakoutDown)
+    }
+
     private fun bandsAt(candles: List<MarketCandle>, end: Int): Bands? {
         if (end < 19 || end >= candles.size) return null
         val values = (end - 19..end).map { candles[it].close }
@@ -676,6 +700,28 @@ object MultiTimeframeEngine {
         )
     }
 
+    fun hasContextAlignment(candles: List<MarketCandle>): Boolean {
+        if (candles.size < FiveStrategyCoordinator.MTF_MIN_CANDLES ||
+            candles.any { !it.isValid() }
+        ) return false
+        val alignedBaseSize = (candles.size / 15) * 15
+        val alignedBase = candles.takeLast(alignedBaseSize)
+        val m5 = aggregate(alignedBase, 5)
+        val m15 = aggregate(alignedBase, 15)
+        if (m5.size < 12 || m15.size < 5) return false
+        val m5Direction = higherTimeframeDirection(m5, 4, 8)
+        val m15Direction = higherTimeframeDirection(m15, 3, 5)
+        if (m5Direction == 0 || m5Direction != m15Direction) return false
+        val closes = candles.map { it.close }
+        val ema9 = PriceMath.ema(closes, 9)
+        val localDirection = when {
+            ema9.last() > ema9[ema9.lastIndex - 3] -> 1
+            ema9.last() < ema9[ema9.lastIndex - 3] -> -1
+            else -> 0
+        }
+        return localDirection != 0 && localDirection == m5Direction
+    }
+
     private fun aggregate(candles: List<MarketCandle>, size: Int): List<MarketCandle> {
         val usable = (candles.size / size) * size
         if (usable < size) return emptyList()
@@ -709,3 +755,360 @@ object MultiTimeframeEngine {
         "لا يوجد توافق زمني مكتمل", MarketRegime.MULTI_TIMEFRAME, reason
     )
 }
+
+/* -------------------------------------------------------------------------
+ * 6. RANGE MEAN REVERSION
+ * ---------------------------------------------------------------------- */
+
+enum class RangeMeanReversionPattern(val label: String) {
+    LOWER_EDGE_REJECTION("رفض الحد السفلي للنطاق"),
+    UPPER_EDGE_REJECTION("رفض الحد العلوي للنطاق"),
+    FAILED_RANGE_BREAK("اختراق حد النطاق ثم العودة داخله"),
+    MIDLINE_REVERSION("عودة السعر نحو متوسط النطاق")
+}
+
+object RangeMeanReversionEngine {
+    private data class RangeBox(
+        val low: Double,
+        val high: Double,
+        val mean: Double,
+        val deviation: Double,
+        val atr: Double
+    )
+
+    fun isRangeMarket(candles: List<MarketCandle>): Boolean {
+        if (candles.size < 60 || candles.any { !it.isValid() }) return false
+        val sample = candles.takeLast(24)
+        val path = sample.zipWithNext { a, b -> abs(b.close - a.close) }.sum()
+        if (path <= 1e-9) return false
+        val efficiency = abs(sample.last().close - sample.first().close) / path
+        val atr = PriceMath.atr(candles)
+        if (!atr.isFinite() || atr <= 1e-9) return false
+        val window = candles.takeLast(36)
+        val widthAtr = (window.maxOf { it.high } - window.minOf { it.low }) / atr
+        val closes = candles.map { it.close }
+        val ema20 = PriceMath.ema(closes, 20)
+        val ema50 = PriceMath.ema(closes, 50)
+        val i = closes.lastIndex
+        val slopeAtr = abs(ema20[i] - ema20[i - 5]) / atr
+        val separationAtr = abs(ema20[i] - ema50[i]) / atr
+        return efficiency <= 0.30 && slopeAtr <= 0.24 &&
+            separationAtr <= 0.60 && widthAtr in 1.60..10.0
+    }
+
+    fun evaluate(
+        candles: List<MarketCandle>,
+        mode: SignalMode = SignalMode.ACTIVE
+    ): FiveStrategyDecision {
+        val found = RangeMeanReversionPattern.values().mapNotNull {
+            evaluatePattern(candles, it)
+        }
+        return found.maxByOrNull { it.score } ?: rejected(
+            "السوق ليس نطاقاً مستقراً أو لم يكتمل رفض أحد الحدّين/العودة إلى المتوسط."
+        )
+    }
+
+    fun evaluatePattern(
+        candles: List<MarketCandle>,
+        pattern: RangeMeanReversionPattern
+    ): FiveStrategyDecision? {
+        if (candles.size < 60 || candles.any { !it.isValid() } ||
+            !isRangeMarket(candles)
+        ) return null
+        val box = rangeBox(candles) ?: return null
+        val last = candles.last()
+        val previous = candles[candles.lastIndex - 1]
+        val body = abs(last.close - last.open)
+        val lowerWick = min(last.open, last.close) - last.low
+        val upperWick = last.high - max(last.open, last.close)
+
+        val bullish = when (pattern) {
+            RangeMeanReversionPattern.LOWER_EDGE_REJECTION ->
+                last.low <= box.low + box.atr * 0.22 &&
+                    last.close > box.low && last.close > last.open &&
+                    lowerWick >= max(body * 0.55, box.atr * 0.10) &&
+                    PriceMath.candlePosition(last) >= 0.58
+            RangeMeanReversionPattern.UPPER_EDGE_REJECTION -> false
+            RangeMeanReversionPattern.FAILED_RANGE_BREAK ->
+                last.low < box.low - box.atr * 0.06 &&
+                    last.close > box.low && last.close > last.open &&
+                    lowerWick >= max(body * 0.55, box.atr * 0.10)
+            RangeMeanReversionPattern.MIDLINE_REVERSION ->
+                previous.close < box.mean - box.deviation * 0.55 &&
+                    last.close > box.mean - box.deviation * 0.55 &&
+                    last.close > last.open && last.close > previous.close
+        }
+        val bearish = when (pattern) {
+            RangeMeanReversionPattern.LOWER_EDGE_REJECTION -> false
+            RangeMeanReversionPattern.UPPER_EDGE_REJECTION ->
+                last.high >= box.high - box.atr * 0.22 &&
+                    last.close < box.high && last.close < last.open &&
+                    upperWick >= max(body * 0.55, box.atr * 0.10) &&
+                    PriceMath.candlePosition(last) <= 0.42
+            RangeMeanReversionPattern.FAILED_RANGE_BREAK ->
+                last.high > box.high + box.atr * 0.06 &&
+                    last.close < box.high && last.close < last.open &&
+                    upperWick >= max(body * 0.55, box.atr * 0.10)
+            RangeMeanReversionPattern.MIDLINE_REVERSION ->
+                previous.close > box.mean + box.deviation * 0.55 &&
+                    last.close < box.mean + box.deviation * 0.55 &&
+                    last.close < last.open && last.close < previous.close
+        }
+        if (!bullish && !bearish) return null
+        val wick = if (bullish) lowerWick else upperWick
+        val proximity = if (bullish) {
+            1.0 - abs(last.low - box.low) / max(box.atr * 0.30, 1e-9)
+        } else {
+            1.0 - abs(last.high - box.high) / max(box.atr * 0.30, 1e-9)
+        }
+        val score = (54.0 + PriceMath.clamp(wick / (box.atr * 0.75)) * 17.0 +
+            PriceMath.clamp(proximity) * 13.0 +
+            (if (pattern == RangeMeanReversionPattern.FAILED_RANGE_BREAK) 7.0 else 4.0))
+            .toInt().coerceIn(0, 100)
+        return FiveStrategyDecision(
+            if (bullish) SignalDirection.CALL else SignalDirection.PUT,
+            score, "Range Mean Reversion", pattern.label, MarketRegime.RANGE,
+            "تم تحديد نطاق منخفض الكفاءة الاتجاهية وظهرت استجابة عكسية عند حدوده/متوسطه. لا يُستخدم هذا المحرك خارج السوق العرضي."
+        )
+    }
+
+    private fun rangeBox(candles: List<MarketCandle>): RangeBox? {
+        val prior = candles.dropLast(1).takeLast(40)
+        if (prior.size < 30) return null
+        val atr = PriceMath.atr(candles)
+        if (!atr.isFinite() || atr <= 1e-9) return null
+        val closes = prior.map { it.close }
+        val mean = closes.average()
+        val deviation = kotlin.math.sqrt(closes.map { (it - mean) * (it - mean) }.average())
+        if (!deviation.isFinite() || deviation <= 1e-9) return null
+        return RangeBox(
+            low = prior.minOf { it.low },
+            high = prior.maxOf { it.high },
+            mean = mean,
+            deviation = deviation,
+            atr = atr
+        )
+    }
+
+    private fun rejected(reason: String) = FiveStrategyDecision(
+        SignalDirection.WAIT, 0, "Range Mean Reversion",
+        "لا يوجد ارتداد نطاق مكتمل", MarketRegime.RANGE, reason
+    )
+}
+
+/* -------------------------------------------------------------------------
+ * 7. MOMENTUM BREAKOUT
+ * ---------------------------------------------------------------------- */
+
+enum class MomentumBreakoutPattern(val label: String) {
+    RANGE_EXPANSION_BREAKOUT("اختراق نطاق سابق بشمعة زخم"),
+    BREAKOUT_RETEST("إعادة اختبار الاختراق ثم الاستمرار"),
+    THREE_CANDLE_IMPULSE("اندفاع ثلاث شمعات مع كسر بنيوي"),
+    PAUSE_CONTINUATION("استمرار الزخم بعد توقف قصير")
+}
+
+object MomentumBreakoutEngine {
+    fun evaluate(
+        candles: List<MarketCandle>,
+        mode: SignalMode = SignalMode.ACTIVE
+    ): FiveStrategyDecision {
+        val found = MomentumBreakoutPattern.values().mapNotNull {
+            evaluatePattern(candles, it)
+        }
+        return found.maxByOrNull { it.score } ?: rejected(
+            "لم يظهر اختراق بنيوي مصحوب بزخم كافٍ أو إعادة اختبار ناجحة."
+        )
+    }
+
+    fun hasImpulseContext(candles: List<MarketCandle>): Boolean {
+        if (candles.size < 55 || candles.any { !it.isValid() }) return false
+        val atr = PriceMath.atr(candles)
+        if (!atr.isFinite() || atr <= 1e-9) return false
+        val last = candles.last()
+        val prior = candles.dropLast(1).takeLast(20)
+        val bodyAtr = abs(last.close - last.open) / atr
+        val upBreak = last.close > prior.maxOf { it.high } + atr * 0.05 &&
+            bodyAtr >= 0.50 && PriceMath.candlePosition(last) >= 0.72
+        val downBreak = last.close < prior.minOf { it.low } - atr * 0.05 &&
+            bodyAtr >= 0.50 && PriceMath.candlePosition(last) <= 0.28
+        if (upBreak || downBreak) return true
+        if (candles.size < 56) return false
+        val breakout = candles[candles.lastIndex - 1]
+        val levelCandles = candles.dropLast(2).takeLast(20)
+        val levelHigh = levelCandles.maxOf { it.high }
+        val levelLow = levelCandles.minOf { it.low }
+        val breakoutBody = abs(breakout.close - breakout.open)
+        val upRetest = breakout.close > levelHigh + atr * 0.04 &&
+            breakout.close > breakout.open && breakoutBody >= atr * 0.40 &&
+            last.low <= levelHigh + atr * 0.30 && last.close > levelHigh &&
+            last.close > last.open
+        val downRetest = breakout.close < levelLow - atr * 0.04 &&
+            breakout.close < breakout.open && breakoutBody >= atr * 0.40 &&
+            last.high >= levelLow - atr * 0.30 && last.close < levelLow &&
+            last.close < last.open
+        return upRetest || downRetest
+    }
+
+    fun evaluatePattern(
+        candles: List<MarketCandle>,
+        pattern: MomentumBreakoutPattern
+    ): FiveStrategyDecision? {
+        if (candles.size < 55 || candles.any { !it.isValid() }) return null
+        val i = candles.lastIndex
+        val last = candles[i]
+        val atr = PriceMath.atr(candles)
+        if (!atr.isFinite() || atr <= 1e-9) return null
+        val bodyAtr = abs(last.close - last.open) / atr
+        val prior20 = candles.dropLast(1).takeLast(20)
+        val prior10 = candles.dropLast(1).takeLast(10)
+
+        val bullish = when (pattern) {
+            MomentumBreakoutPattern.RANGE_EXPANSION_BREAKOUT ->
+                last.close > prior20.maxOf { it.high } + atr * 0.05 &&
+                    last.close > last.open && bodyAtr >= 0.50 &&
+                    PriceMath.candlePosition(last) >= 0.72
+            MomentumBreakoutPattern.BREAKOUT_RETEST -> {
+                if (candles.size < 56) false else {
+                    val breakout = candles[i - 1]
+                    val level = candles.dropLast(2).takeLast(20).maxOf { it.high }
+                    breakout.close > level + atr * 0.04 &&
+                        breakout.close > breakout.open &&
+                        abs(breakout.close - breakout.open) >= atr * 0.40 &&
+                        last.low <= level + atr * 0.30 && last.close > level &&
+                        last.close > last.open && bodyAtr >= 0.10
+                }
+            }
+            MomentumBreakoutPattern.THREE_CANDLE_IMPULSE -> {
+                val lastThree = candles.takeLast(3)
+                lastThree.all { it.close > it.open } &&
+                    last.close - lastThree.first().open >= atr * 0.90 &&
+                    last.close > prior10.maxOf { it.high }
+            }
+            MomentumBreakoutPattern.PAUSE_CONTINUATION ->
+                bodyAtr >= 0.50 && last.close > last.open &&
+                    last.close > candles.dropLast(1).takeLast(6).maxOf { it.high } &&
+                    abs(candles[i - 1].close - candles[i - 1].open) <= atr * 0.40 &&
+                    abs(candles[i - 2].close - candles[i - 2].open) <= atr * 0.50
+        }
+
+        val bearish = when (pattern) {
+            MomentumBreakoutPattern.RANGE_EXPANSION_BREAKOUT ->
+                last.close < prior20.minOf { it.low } - atr * 0.05 &&
+                    last.close < last.open && bodyAtr >= 0.50 &&
+                    PriceMath.candlePosition(last) <= 0.28
+            MomentumBreakoutPattern.BREAKOUT_RETEST -> {
+                if (candles.size < 56) false else {
+                    val breakout = candles[i - 1]
+                    val level = candles.dropLast(2).takeLast(20).minOf { it.low }
+                    breakout.close < level - atr * 0.04 &&
+                        breakout.close < breakout.open &&
+                        abs(breakout.close - breakout.open) >= atr * 0.40 &&
+                        last.high >= level - atr * 0.30 && last.close < level &&
+                        last.close < last.open && bodyAtr >= 0.10
+                }
+            }
+            MomentumBreakoutPattern.THREE_CANDLE_IMPULSE -> {
+                val lastThree = candles.takeLast(3)
+                lastThree.all { it.close < it.open } &&
+                    lastThree.first().open - last.close >= atr * 0.90 &&
+                    last.close < prior10.minOf { it.low }
+            }
+            MomentumBreakoutPattern.PAUSE_CONTINUATION ->
+                bodyAtr >= 0.50 && last.close < last.open &&
+                    last.close < candles.dropLast(1).takeLast(6).minOf { it.low } &&
+                    abs(candles[i - 1].close - candles[i - 1].open) <= atr * 0.40 &&
+                    abs(candles[i - 2].close - candles[i - 2].open) <= atr * 0.50
+        }
+        if (!bullish && !bearish) return null
+        val closeQuality = if (bullish) PriceMath.candlePosition(last)
+            else 1.0 - PriceMath.candlePosition(last)
+        val score = (54.0 + PriceMath.clamp(bodyAtr / 1.10) * 19.0 +
+            PriceMath.clamp(closeQuality) * 12.0 +
+            (if (pattern == MomentumBreakoutPattern.BREAKOUT_RETEST) 7.0 else 4.0))
+            .toInt().coerceIn(0, 100)
+        return FiveStrategyDecision(
+            if (bullish) SignalDirection.CALL else SignalDirection.PUT,
+            score, "Momentum Breakout", pattern.label,
+            MarketRegime.MOMENTUM_BREAKOUT,
+            "الاختراق مدعوم بجسم شمعة وزخم وإغلاق قرب الطرف؛ لا يتم قبول تجاوز سعري ضعيف أو مجرد ذيل."
+        )
+    }
+
+    private fun rejected(reason: String) = FiveStrategyDecision(
+        SignalDirection.WAIT, 0, "Momentum Breakout",
+        "لا يوجد اختراق بزخم مكتمل", MarketRegime.MOMENTUM_BREAKOUT, reason
+    )
+}
+
+/* -------------------------------------------------------------------------
+ * MARKET REGIME CLASSIFIER — RUNS BEFORE ALL ENTRY ENGINES
+ * ---------------------------------------------------------------------- */
+
+object MarketRegimeClassifier {
+    fun classify(candles: List<MarketCandle>): MarketRegime {
+        if (candles.size < FiveStrategyCoordinator.MIN_CANDLES) return MarketRegime.INSUFFICIENT
+        if (candles.any { !it.isValid() }) return MarketRegime.UNSTABLE
+        if (hasSweepContext(candles)) return MarketRegime.SWEEP
+        if (BollingerSqueezeEngine.hasReleaseContext(candles)) return MarketRegime.SQUEEZE
+        if (MomentumBreakoutEngine.hasImpulseContext(candles)) return MarketRegime.MOMENTUM_BREAKOUT
+        if (RangeMeanReversionEngine.isRangeMarket(candles)) return MarketRegime.RANGE
+        if (hasSupportResistanceRejectionContext(candles)) return MarketRegime.SUPPORT_RESISTANCE
+        if (MultiTimeframeEngine.hasContextAlignment(candles)) return MarketRegime.MULTI_TIMEFRAME
+        if (PriceMath.trend(candles) != 0) return MarketRegime.TREND
+        return MarketRegime.UNSTABLE
+    }
+
+    private fun hasSweepContext(candles: List<MarketCandle>): Boolean {
+        if (candles.size < 55) return false
+        val last = candles.last()
+        val atr = PriceMath.atr(candles)
+        if (!atr.isFinite() || atr <= 1e-9) return false
+        val body = abs(last.close - last.open)
+        val upper = last.high - max(last.open, last.close)
+        val lower = min(last.open, last.close) - last.low
+        val prior = candles.dropLast(1).takeLast(20)
+        val high = prior.maxOf { it.high }
+        val low = prior.minOf { it.low }
+        val bearishSweep = last.high > high + atr * 0.04 && last.close < high &&
+            last.close < last.open && upper >= max(body * 0.60, atr * 0.10)
+        val bullishSweep = last.low < low - atr * 0.04 && last.close > low &&
+            last.close > last.open && lower >= max(body * 0.60, atr * 0.10)
+        if (bearishSweep || bullishSweep) return true
+
+        if (candles.size >= 56) {
+            val sweepBar = candles[candles.lastIndex - 1]
+            val before = candles.dropLast(2).takeLast(12)
+            val priorHigh = before.maxOf { it.high }
+            val priorLow = before.minOf { it.low }
+            val sweepUpper = sweepBar.high - max(sweepBar.open, sweepBar.close)
+            val sweepLower = min(sweepBar.open, sweepBar.close) - sweepBar.low
+            val sweepBody = abs(sweepBar.close - sweepBar.open)
+            val bearSweep = sweepBar.high > priorHigh + atr * 0.05 &&
+                sweepBar.close < priorHigh && sweepUpper >= max(sweepBody * 0.60, atr * 0.10)
+            val bullSweep = sweepBar.low < priorLow - atr * 0.05 &&
+                sweepBar.close > priorLow && sweepLower >= max(sweepBody * 0.60, atr * 0.10)
+            if (bearSweep && last.close < sweepBar.close && last.close < last.open) return true
+            if (bullSweep && last.close > sweepBar.close && last.close > last.open) return true
+        }
+        return false
+    }
+
+    private fun hasSupportResistanceRejectionContext(candles: List<MarketCandle>): Boolean {
+        val prior = candles.dropLast(1).takeLast(40)
+        if (prior.size < 20) return false
+        val last = candles.last()
+        val atr = PriceMath.atr(candles)
+        if (!atr.isFinite() || atr <= 1e-9) return false
+        val resistance = prior.maxOf { it.high }
+        val support = prior.minOf { it.low }
+        val body = abs(last.close - last.open)
+        val lowerWick = min(last.open, last.close) - last.low
+        val upperWick = last.high - max(last.open, last.close)
+        val bull = last.low <= support + atr * 0.20 && last.close > support &&
+            last.close > last.open && lowerWick >= max(body * 0.55, atr * 0.10)
+        val bear = last.high >= resistance - atr * 0.20 && last.close < resistance &&
+            last.close < last.open && upperWick >= max(body * 0.55, atr * 0.10)
+        return bull || bear
+    }
+}
+

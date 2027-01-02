@@ -1,0 +1,90 @@
+package com.quotexauto.omega
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.sin
+
+class SevenStrategyRoutingTest {
+    private fun rangeCandles(count: Int = 90): MutableList<MarketCandle> =
+        (0 until count).map { i ->
+            val close = 100.0 + sin(i * 0.83) * 0.42
+            val open = 100.0 + sin((i - 1) * 0.83) * 0.42
+            MarketCandle(
+                open,
+                maxOf(open, close) + 0.16,
+                minOf(open, close) - 0.16,
+                close
+            )
+        }.toMutableList()
+
+    private fun flatCandles(count: Int = 75): MutableList<MarketCandle> =
+        MutableList(count) { MarketCandle(100.0, 100.20, 99.80, 100.0) }
+
+    @Test
+    fun rangeClassifierSelectsRangeEngineOnly() {
+        val candles = rangeCandles()
+        assertEquals(MarketRegime.RANGE, MarketRegimeClassifier.classify(candles))
+        val decision = FiveStrategyCoordinator.evaluate(candles)
+        assertEquals("Range Mean Reversion", decision.strategyName)
+        assertEquals(SignalDirection.WAIT, decision.direction)
+    }
+
+    @Test
+    fun rangeLowerEdgeRejectionIsDetectedIndependently() {
+        val candles = rangeCandles()
+        val support = candles.takeLast(40).minOf { it.low }
+        val atr = PriceMath.atr(candles)
+        val last = MarketCandle(
+            open = support + atr * 0.18,
+            high = support + atr * 0.70,
+            low = support - atr * 0.01,
+            close = support + atr * 0.48
+        )
+        candles += last
+        val result = RangeMeanReversionEngine.evaluatePattern(
+            candles, RangeMeanReversionPattern.LOWER_EDGE_REJECTION
+        )
+        assertNotNull(result)
+        assertEquals(SignalDirection.CALL, result!!.direction)
+        assertEquals("Range Mean Reversion", result.strategyName)
+    }
+
+    @Test
+    fun momentumBreakoutPatternIsDetectedWithoutCallingOtherEngines() {
+        val candles = flatCandles()
+        candles += MarketCandle(100.00, 101.25, 99.98, 101.15)
+        val result = MomentumBreakoutEngine.evaluatePattern(
+            candles, MomentumBreakoutPattern.RANGE_EXPANSION_BREAKOUT
+        )
+        assertNotNull(result)
+        assertEquals(SignalDirection.CALL, result!!.direction)
+        assertEquals("Momentum Breakout", result.strategyName)
+        assertEquals(MarketRegime.MOMENTUM_BREAKOUT, MarketRegimeClassifier.classify(candles))
+    }
+
+    @Test
+    fun chosenEngineWaitDoesNotFallThroughToAnotherEngine() {
+        val candles = rangeCandles()
+        assertEquals(MarketRegime.RANGE, MarketRegimeClassifier.classify(candles))
+        val result = FiveStrategyCoordinator.evaluate(candles)
+        assertEquals("Range Mean Reversion", result.strategyName)
+        assertEquals(MarketRegime.RANGE, result.regime)
+        assertEquals(SignalDirection.WAIT, result.direction)
+    }
+
+    @Test
+    fun newEnginesRejectInsufficientOrInvalidHistory() {
+        val short = flatCandles(40)
+        assertNull(RangeMeanReversionEngine.evaluatePattern(
+            short, RangeMeanReversionPattern.LOWER_EDGE_REJECTION
+        ))
+        assertNull(MomentumBreakoutEngine.evaluatePattern(
+            short, MomentumBreakoutPattern.RANGE_EXPANSION_BREAKOUT
+        ))
+        val invalid = MutableList(80) { MarketCandle(100.0, 99.0, 101.0, 100.0) }
+        assertEquals(MarketRegime.UNSTABLE, MarketRegimeClassifier.classify(invalid))
+    }
+}
