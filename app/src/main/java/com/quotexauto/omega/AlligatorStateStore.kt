@@ -10,7 +10,7 @@ data class AlligatorUiState(
     val mouthState: String = "في انتظار البيانات",
     val reason: String = "ابدأ مشاركة شاشة Quotex على مخطط M1.",
     val candleCount: Int = 0,
-    val mode: AlligatorMode = AlligatorMode.BALANCED,
+    val mode: AlligatorMode = AlligatorMode.FREQUENT,
     val updatedAt: Long = 0L,
     val lastSignalAt: Long = 0L
 )
@@ -39,8 +39,8 @@ object AlligatorStateStore {
             AlligatorDirection.valueOf(p.getString("direction", "WAIT") ?: "WAIT")
         }.getOrDefault(AlligatorDirection.WAIT)
         val mode = runCatching {
-            AlligatorMode.valueOf(p.getString("mode", "BALANCED") ?: "BALANCED")
-        }.getOrDefault(AlligatorMode.BALANCED)
+            AlligatorMode.valueOf(p.getString("mode", "FREQUENT") ?: "FREQUENT")
+        }.getOrDefault(AlligatorMode.FREQUENT)
         return AlligatorUiState(
             active = p.getBoolean("active", false),
             direction = direction,
@@ -76,7 +76,7 @@ object ChartRegionStore {
         return ChartRegion(
             leftPercent = p.getFloat("left", 0.04f),
             topPercent = p.getFloat("top", 0.16f),
-            rightPercent = p.getFloat("right", 0.96f),
+            rightPercent = p.getFloat("right", 0.92f),
             bottomPercent = p.getFloat("bottom", 0.78f)
         ).normalized()
     }

@@ -53,9 +53,9 @@ class AlligatorCaptureService : Service() {
     private var lastAnalysisElapsed = 0L
     private var lastSignalFingerprint = ""
     private var lastSignalDirection = AlligatorDirection.WAIT
-    private var lastSignalBarCount = -100
+    private var lastSignalMinuteId = Long.MIN_VALUE
     private var lastSignalAt = 0L
-    private var currentMode = AlligatorMode.BALANCED
+    private var currentMode = AlligatorMode.FREQUENT
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -235,15 +235,28 @@ class AlligatorCaptureService : Service() {
         val plane = image.planes.firstOrNull() ?: return null
         val pixelStride = plane.pixelStride
         val rowStride = plane.rowStride
-        if (pixelStride <= 0 || rowStride <= 0) return null
-        val paddedWidth = rowStride / pixelStride
-        val padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
+        if (pixelStride < 4 || rowStride <= 0) return null
+        val width = image.width
+        val height = image.height
         val buffer = plane.buffer
-        buffer.rewind()
-        padded.copyPixelsFromBuffer(buffer)
-        val cropped = Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
-        padded.recycle()
-        return cropped
+        val requiredBytes = (height - 1) * rowStride + (width - 1) * pixelStride + 4
+        if (buffer.limit() < requiredBytes) return null
+
+        // ImageReader was requested as RGBA_8888. Decode channels explicitly
+        // instead of copying raw bytes into ARGB_8888 (which can swap red/blue).
+        val pixels = IntArray(width * height)
+        for (y in 0 until height) {
+            val rowOffset = y * rowStride
+            for (x in 0 until width) {
+                val offset = rowOffset + x * pixelStride
+                val red = buffer.get(offset).toInt() and 0xFF
+                val green = buffer.get(offset + 1).toInt() and 0xFF
+                val blue = buffer.get(offset + 2).toInt() and 0xFF
+                val alpha = buffer.get(offset + 3).toInt() and 0xFF
+                pixels[y * width + x] = android.graphics.Color.argb(alpha, red, green, blue)
+            }
+        }
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
     }
 
     private fun analyzeFrame(bitmap: Bitmap) {
@@ -273,19 +286,21 @@ class AlligatorCaptureService : Service() {
 
         var visibleDecision = decision
         if (decision.hasSignal) {
+            val minuteId = now / 60_000L
             val repeatedSameBar = fingerprint == lastSignalFingerprint
             val sameDirectionTooSoon = decision.direction == lastSignalDirection &&
-                closed.size - lastSignalBarCount < 2
+                lastSignalMinuteId != Long.MIN_VALUE &&
+                minuteId - lastSignalMinuteId < 2L
             if (repeatedSameBar || sameDirectionTooSoon) {
                 visibleDecision = AlligatorDecision(
                     AlligatorDirection.WAIT, 0, null, decision.mouthState,
                     if (repeatedSameBar) "تم منع تكرار الإشارة على الشمعة نفسها."
-                    else "تم تطبيق فاصل شمعة بين إشارتين متتاليتين في الاتجاه نفسه."
+                    else "تم منع تكرار الاتجاه خلال شمعة M1 واحدة."
                 )
             } else {
                 lastSignalFingerprint = fingerprint
                 lastSignalDirection = decision.direction
-                lastSignalBarCount = closed.size
+                lastSignalMinuteId = minuteId
                 lastSignalAt = now
             }
         }

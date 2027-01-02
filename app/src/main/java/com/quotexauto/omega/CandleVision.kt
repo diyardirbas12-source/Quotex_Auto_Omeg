@@ -110,7 +110,7 @@ object CandleVision {
             }
             if (maxY - minY < minCandleHeight || green + red < 7 || green == red) continue
 
-            val bodyThreshold = max(1, (candleWidth * 0.48).toInt())
+            val bodyThreshold = max(2, (candleWidth * 0.48).toInt())
             var bodyTop = bottom
             var bodyBottom = top
             for (row in rowHits.indices) {
