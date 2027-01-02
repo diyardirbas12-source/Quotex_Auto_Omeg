@@ -167,6 +167,7 @@ class ExpandedEntryPatternTest {
         val result = EmaPullbackEngine.evaluatePattern(candles, EmaEntryPattern.CROSS_RETEST)
         assertNotNull(result)
         assertEquals(AlligatorDirection.CALL, result!!.direction)
+        assertEquals(MarketRegime.ORDERLY_TREND, MarketRegimeClassifier.classify(candles))
     }
 
     @Test
