@@ -5,6 +5,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
+private const val TREND_MIN_CANDLES = 55
+
 enum class MarketRegime(val label: String, val strategyName: String) {
     SWEEP("سحب سيولة / اختراق كاذب", "False Breakout / Liquidity Sweep"),
     SQUEEZE("ضغط ثم توسع تقلب", "Bollinger Bands Squeeze"),
@@ -183,7 +185,7 @@ object TrendFollowingEngine {
     }
 
     fun evaluatePattern(candles: List<MarketCandle>, pattern: TrendEntryPattern): FiveStrategyDecision? {
-        if (candles.size < MIN_CANDLES || candles.any { !it.isValid() }) return null
+        if (candles.size < TREND_MIN_CANDLES || candles.any { !it.isValid() }) return null
         val i = candles.lastIndex
         val last = candles[i]
         val previous = candles[i - 1]
@@ -277,7 +279,6 @@ object TrendFollowingEngine {
         "لا يوجد نمط تصحيح مكتمل", MarketRegime.TREND, reason
     )
 
-    private companion object { const val MIN_CANDLES = 55 }
 }
 
 /* -------------------------------------------------------------------------
