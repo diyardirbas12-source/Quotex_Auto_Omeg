@@ -38,7 +38,7 @@ class ChartCaptureService : Service() {
         const val ACTION_STOP = "com.quotexauto.fivestrat.STOP"
         const val EXTRA_RESULT_CODE = "projection_result_code"
         const val EXTRA_DATA = "projection_data"
-        private const val CHANNEL_ID = "alligator_capture"
+        private const val CHANNEL_ID = "independent_strategy_capture"
         private const val NOTIFICATION_ID = 7401
     }
 
