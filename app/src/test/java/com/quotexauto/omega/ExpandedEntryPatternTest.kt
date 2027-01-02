@@ -256,7 +256,7 @@ class ExpandedEntryPatternTest {
             val close = 100.0 + i * 0.20
             AlligatorCandle(close + 0.02, close + 0.05, close - 0.05, close)
         }.toMutableList()
-        candles += AlligatorCandle(114.0, 114.35, 113.95, 114.0)
+        candles += AlligatorCandle(113.95, 114.35, 113.65, 113.75)
         val result = FalseBreakoutEngine.evaluatePattern(
             candles, FalseBreakoutEntryPattern.SWING_FAILURE
         )
