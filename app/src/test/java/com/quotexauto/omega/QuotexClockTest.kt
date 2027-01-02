@@ -28,6 +28,41 @@ class QuotexClockTest {
     }
 
     @Test
+    fun findsCountdownEvenWhenOtherChartTimesAppearFirst() {
+        val remaining = QuotexClockParser.parseM1Countdown(
+            "18:24 19:12 00:05 19:44 20:00"
+        )
+        assertEquals(5, remaining)
+    }
+
+    @Test
+    fun detectsExplicitUtcLabelBesideClock() {
+        assertTrue(QuotexClockParser.hasUtcTimezoneLabel("19:33:55\nUTC"))
+        assertTrue(QuotexClockParser.hasUtcTimezoneLabel("19:33:55 utc"))
+        assertFalse(QuotexClockParser.hasUtcTimezoneLabel("19:33:55 GMT"))
+    }
+
+    @Test
+    fun preservesReadableClockWhenCountdownIsMissing() {
+        val sync = QuotexClockSynchronizer()
+        val snapshot = sync.observe("19:33:55 UTC", null, 10_000L)
+        assertEquals(QuotexClockSyncStatus.NOT_READABLE, snapshot.status)
+        assertEquals("19:33:55", snapshot.platformClockText)
+        assertEquals(19, snapshot.hour)
+        assertTrue(snapshot.reason.contains("عداد"))
+    }
+
+    @Test
+    fun parsesVisibleScreenshotClockAndCountdownPair() {
+        val sync = QuotexClockSynchronizer()
+        val first = sync.observe("19:33:55\nUTC", "18:24 00:05", 10_000L)
+        val second = sync.observe("19:33:56\nUTC", "00:04 19:44", 11_000L)
+        assertEquals(QuotexClockSyncStatus.VERIFYING, first.status)
+        assertEquals(QuotexClockSyncStatus.SYNCHRONIZED, second.status)
+        assertEquals("19:33:56", second.platformClockText)
+    }
+
+    @Test
     fun rejectsExpiryDurationsLongerThanOneMinute() {
         assertEquals(null, QuotexClockParser.parseM1Countdown("02:43"))
     }

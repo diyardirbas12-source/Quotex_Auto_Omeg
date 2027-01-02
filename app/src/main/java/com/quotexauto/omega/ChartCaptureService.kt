@@ -291,7 +291,10 @@ class ChartCaptureService : Service() {
             rawClock?.countdownText,
             frameElapsed
         )
-        val utcConfirmed = SignalStateStore.isQuotexUtcConfirmed(this)
+        // Prefer the explicit UTC marker read beside the on-screen Quotex clock.
+        // The manual profile confirmation remains as a fallback if OCR misses the marker.
+        val utcConfirmed = SignalStateStore.isQuotexUtcConfirmed(this) ||
+            rawClock?.utcLabelDetected == true
 
         val vision = CandleVision.extract(bitmap, ChartRegionStore.read(this))
         if (vision.candles.size < FiveStrategyCoordinator.MIN_CANDLES + 1) {

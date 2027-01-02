@@ -8,7 +8,7 @@ import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 /**
- * Local on-device OCR of the Quotex HH:mm:ss clock and the MM:SS M1 countdown.
+ * Local on-device OCR of the Quotex HH:mm:ss clock and the moving M1 countdown.
  * Captured pixels are processed locally; no screenshot is sent to a remote OCR service.
  */
 class QuotexScreenClockReader : AutoCloseable {
@@ -16,10 +16,24 @@ class QuotexScreenClockReader : AutoCloseable {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
     fun read(bitmap: Bitmap): QuotexClockText {
-        if (bitmap.width < 500 || bitmap.height < 250) return QuotexClockText(null, null)
-        val clockText = recognizeRegion(bitmap, 0.11f, 0.19f, 0.25f, 0.33f)
-        val countdownText = recognizeRegion(bitmap, 0.59f, 0.47f, 0.70f, 0.64f)
-        return QuotexClockText(clockText, countdownText)
+        if (bitmap.width < 500 || bitmap.height < 250) {
+            return QuotexClockText(null, null)
+        }
+
+        // Quotex shows the platform clock and its UTC marker in the upper-left.
+        val clockText = recognizeRegion(bitmap, 0.105f, 0.18f, 0.27f, 0.35f)
+
+        // The MM:SS badge follows the horizontal current-price line, so its Y
+        // coordinate is not fixed. Scan a narrow vertical strip around the
+        // chart's current-time marker instead of the old fixed 47%-64% band.
+        // This strip contains the badge in both upper and lower price positions.
+        val countdownText = recognizeRegion(bitmap, 0.50f, 0.18f, 0.68f, 0.96f)
+
+        return QuotexClockText(
+            clockText = clockText,
+            countdownText = countdownText,
+            utcLabelDetected = QuotexClockParser.hasUtcTimezoneLabel(clockText)
+        )
     }
 
     private fun recognizeRegion(

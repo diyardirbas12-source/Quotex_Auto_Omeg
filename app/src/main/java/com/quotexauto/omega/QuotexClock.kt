@@ -3,7 +3,11 @@ package com.quotexauto.omega
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-data class QuotexClockText(val clockText: String?, val countdownText: String?)
+data class QuotexClockText(
+    val clockText: String?,
+    val countdownText: String?,
+    val utcLabelDetected: Boolean = false
+)
 
 enum class QuotexClockSyncStatus { NOT_READABLE, VERIFYING, SYNCHRONIZED, MISMATCH }
 
@@ -23,7 +27,7 @@ data class QuotexClockSnapshot(
         get() = if (hour != null && minute != null) "%02d:%02d".format(hour, minute) else null
 
     companion object {
-        fun unavailable(reason: String = "لم تُقرأ ساعة Quotex وعداد M1 بوضوح.") =
+        fun unavailable(reason: String = "لم تُقرأ ساعة Quotex بوضوح.") =
             QuotexClockSnapshot(
                 status = QuotexClockSyncStatus.NOT_READABLE,
                 reason = reason,
@@ -43,18 +47,38 @@ object QuotexClockParser {
         val match = Regex("""(?<!\d)([01]?\d|2[0-3]):([0-5]\d):([0-5]\d)(?!\d)""")
             .find(text) ?: return null
         return runCatching {
-            TimeOfDay(match.groupValues[1].toInt(), match.groupValues[2].toInt(), match.groupValues[3].toInt())
+            TimeOfDay(
+                match.groupValues[1].toInt(),
+                match.groupValues[2].toInt(),
+                match.groupValues[3].toInt()
+            )
         }.getOrNull()
     }
 
-    /** Accept the active M1 countdown only (00:00..01:00), not longer expiry timers. */
+    /**
+     * The clock OCR region is deliberately limited to the clock and its
+     * adjacent timezone marker. Only an explicit UTC token confirms UTC.
+     */
+    fun hasUtcTimezoneLabel(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        return Regex("""(?i)(?<![A-Z])UTC(?![A-Z])""").containsMatchIn(raw)
+    }
+
+    /**
+     * Search every time-like token in the OCR result. The countdown scan is
+     * intentionally tall and may also see chart labels such as 18:24 or 20:00;
+     * accept only a one-minute countdown (00:00..01:00).
+     */
     fun parseM1Countdown(raw: String?): Int? {
         val text = normalize(raw ?: return null)
-        val match = Regex("""(?<!\d)(\d{1,2}):([0-5]\d)(?!\d)""").find(text) ?: return null
-        val minutes = match.groupValues[1].toIntOrNull() ?: return null
-        val seconds = match.groupValues[2].toIntOrNull() ?: return null
-        val total = minutes * 60 + seconds
-        return total.takeIf { minutes in 0..1 && it in 0..60 }
+        val pattern = Regex("""(?<!\d)(\d{1,2}):([0-5]\d)(?!\d)""")
+        for (match in pattern.findAll(text)) {
+            val minutes = match.groupValues[1].toIntOrNull() ?: continue
+            val seconds = match.groupValues[2].toIntOrNull() ?: continue
+            val total = minutes * 60 + seconds
+            if (minutes in 0..1 && total in 0..60) return total
+        }
+        return null
     }
 
     private fun normalize(value: String): String = buildString(value.length) {
@@ -67,7 +91,7 @@ object QuotexClockParser {
                     '۵' -> '5'; '۶' -> '6'; '۷' -> '7'; '۸' -> '8'; '۹' -> '9'
                     'O', 'o' -> '0'
                     'I', 'l', '|' -> '1'
-                    '.', '：' -> ':'
+                    '.', '：', '﹕' -> ':'
                     else -> ch
                 }
             )
@@ -92,11 +116,26 @@ class QuotexClockSynchronizer {
 
     fun observe(clockText: String?, countdownText: String?, elapsedRealtimeMs: Long): QuotexClockSnapshot {
         val clock = QuotexClockParser.parseClock(clockText)
-        val remaining = QuotexClockParser.parseM1Countdown(countdownText)
-        if (clock == null || remaining == null) {
+        if (clock == null) {
             reset()
             return QuotexClockSnapshot.unavailable(
-                "لم أتعرف على ساعة HH:mm:ss وعداد شمعة M1 بصيغة MM:SS داخل منطقتيهما."
+                "لم أتعرف على ساعة Quotex بصيغة HH:mm:ss داخل منطقة الساعة أعلى يسار المخطط."
+            )
+        }
+
+        val remaining = QuotexClockParser.parseM1Countdown(countdownText)
+        if (remaining == null) {
+            reset()
+            return QuotexClockSnapshot(
+                status = QuotexClockSyncStatus.NOT_READABLE,
+                hour = clock.hour,
+                minute = clock.minute,
+                second = clock.second,
+                platformClockText = clock.display,
+                statusLabel = "الساعة مقروءة؛ عداد M1 غير مقروء",
+                reason = "قرأت ساعة Quotex (" + clock.display +
+                    ")، لكن لم أتعرف على عداد MM:SS المتحرك على خط السعر. لم تبدأ مزامنة UTC بعد.",
+                observedElapsedMs = elapsedRealtimeMs
             )
         }
 
@@ -111,7 +150,7 @@ class QuotexClockSynchronizer {
                 remainingSeconds = remaining,
                 platformClockText = clock.display,
                 statusLabel = "تعارض ساعة/عداد Quotex",
-                reason = "ثواني ساعة Quotex لا تتوافق مع عداد شمعة M1؛ أوقفت توقيت الدخول.",
+                reason = "ساعة Quotex " + clock.display + " لا تتوافق مع عداد M1؛ أوقفت التحليل.",
                 observedElapsedMs = elapsedRealtimeMs
             )
         }
