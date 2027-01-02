@@ -94,21 +94,10 @@ object MarketRegimeClassifier {
         val range = last.high - last.low
         val closePosition = if (range > 1e-9) (last.close - last.low) / range else 0.5
 
-        val sweptHigh = last.high > priorHigh + atr * 0.06 &&
-            last.close < priorHigh && last.close < last.open &&
-            upperWick >= max(body * 0.70, atr * 0.12) && closePosition < 0.66
-        val sweptLow = last.low < priorLow - atr * 0.06 &&
-            last.close > priorLow && last.close > last.open &&
-            lowerWick >= max(body * 0.70, atr * 0.12) && closePosition > 0.34
-        if (sweptHigh || sweptLow) return MarketRegime.SWEEP
+        if (FalseBreakoutEngine.hasAnySweep(candles)) return MarketRegime.SWEEP
 
-        val brokeUp = last.close > priorHigh + atr * 0.035 &&
-            last.close > last.open && closePosition >= 0.68 &&
-            body >= atr * 0.28 && body <= atr * 1.75
-        val brokeDown = last.close < priorLow - atr * 0.035 &&
-            last.close < last.open && closePosition <= 0.32 &&
-            body >= atr * 0.28 && body <= atr * 1.75
-        if (brokeUp || brokeDown) return MarketRegime.BREAKOUT
+        if (DonchianBreakoutEngine.hasAnyBreakout(candles)) return MarketRegime.BREAKOUT
+        if (BollingerReversalEngine.hasSqueezeRelease(candles)) return MarketRegime.RANGE
 
         val recent = candles.takeLast(30)
         val path = recent.zipWithNext().sumOf { pair -> abs(pair.second.close - pair.first.close) }
@@ -138,186 +127,497 @@ object MarketRegimeClassifier {
     }
 }
 
+enum class EmaEntryPattern(val label: String) {
+    EMA20_PULLBACK("ارتداد EMA20"),
+    EMA50_RECLAIM("استعادة EMA50"),
+    CROSS_RETEST("إعادة اختبار تقاطع EMA20/EMA50")
+}
+
 object EmaPullbackEngine {
     fun evaluate(candles: List<AlligatorCandle>, mode: AlligatorMode): FiveStrategyDecision {
-        val regime = MarketRegime.ORDERLY_TREND
-        if (candles.size < 55) return rejected(regime, "بيانات EMA غير كافية.")
+        val candidates = EmaEntryPattern.values().mapNotNull { evaluatePattern(candles, it, mode) }
+        return candidates.maxByOrNull { it.score }
+            ?: rejected("لا يوجد ارتداد أو استعادة أو إعادة اختبار EMA مكتملة.")
+    }
+
+    /** Evaluate one pattern in isolation; null means that pattern did not trigger. */
+    fun evaluatePattern(
+        candles: List<AlligatorCandle>,
+        pattern: EmaEntryPattern,
+        mode: AlligatorMode = AlligatorMode.FREQUENT
+    ): FiveStrategyDecision? {
+        if (candles.size < 55 || candles.any { !it.isValid() }) return null
         val closes = candles.map { it.close }
-        val ema20 = PriceMath.ema(closes, 20)
-        val ema50 = PriceMath.ema(closes, 50)
+        val fast = PriceMath.ema(closes, 20)
+        val slow = PriceMath.ema(closes, 50)
         val atr = PriceMath.atr(candles, 14)
         val i = candles.lastIndex
+        if (!atr.isFinite() || atr <= 1e-9) return null
         val last = candles[i]
         val previous = candles[i - 1]
-        if (atr <= 1e-9) return rejected(regime, "ATR غير صالح.")
-        val bullish = ema20[i] > ema50[i] && ema20[i] > ema20[i - 5]
-        val bearish = ema20[i] < ema50[i] && ema20[i] < ema20[i - 5]
-        val slopeAtr = abs(ema20[i] - ema20[i - 5]) / atr
-        val separationAtr = abs(ema20[i] - ema50[i]) / atr
+        val bullish = fast[i] > slow[i] &&
+            fast[i] > fast[i - 5] && slow[i] >= slow[i - 5]
+        val bearish = fast[i] < slow[i] &&
+            fast[i] < fast[i - 5] && slow[i] <= slow[i - 5]
         val bodyAtr = abs(last.close - last.open) / atr
-        val distance = abs(last.close - ema20[i]) / atr
-        val pullbackBull = last.low <= ema20[i] + atr * 0.24 &&
-            last.close > ema20[i] && last.close > last.open &&
-            last.close >= previous.close && distance <= 1.10
-        val pullbackBear = last.high >= ema20[i] - atr * 0.24 &&
-            last.close < ema20[i] && last.close < last.open &&
-            last.close <= previous.close && distance <= 1.10
-        val isBull = bullish && pullbackBull
-        val isBear = bearish && pullbackBear
-        if (!isBull && !isBear) {
-            return rejected(regime,
-                "لم يكتمل رجوع السعر إلى EMA20 ثم إغلاقه مجدداً مع اتجاه EMA50؛ لا نطارد السعر.")
+        val distanceFast = abs(last.close - fast[i]) / atr
+
+        val bull = when (pattern) {
+            EmaEntryPattern.EMA20_PULLBACK ->
+                bullish && last.low <= fast[i] + atr * 0.28 &&
+                    last.close > fast[i] && last.close > last.open &&
+                    last.close >= previous.close && distanceFast <= 1.10
+            EmaEntryPattern.EMA50_RECLAIM ->
+                bullish && previous.close <= slow[i - 1] + atr * 0.08 &&
+                    last.close > slow[i] + atr * 0.04 &&
+                    last.close > last.open && distanceFast <= 1.35
+            EmaEntryPattern.CROSS_RETEST ->
+                bullish && hadBullishCross(fast, slow, i) &&
+                    last.low <= fast[i] + atr * 0.32 &&
+                    last.close > fast[i] && last.close > last.open &&
+                    distanceFast <= 0.90
         }
-        val score = (48.0 +
-            PriceMath.clamp(slopeAtr / 0.30) * 13.0 +
-            PriceMath.clamp(separationAtr / 0.75) * 12.0 +
-            (if (bodyAtr in 0.12..0.85) 13.0 else 6.0) +
-            (if (distance <= 0.55) 10.0 else 6.0)).toInt().coerceIn(0, 100)
+        val bear = when (pattern) {
+            EmaEntryPattern.EMA20_PULLBACK ->
+                bearish && last.high >= fast[i] - atr * 0.28 &&
+                    last.close < fast[i] && last.close < last.open &&
+                    last.close <= previous.close && distanceFast <= 1.10
+            EmaEntryPattern.EMA50_RECLAIM ->
+                bearish && previous.close >= slow[i - 1] - atr * 0.08 &&
+                    last.close < slow[i] - atr * 0.04 &&
+                    last.close < last.open && distanceFast <= 1.35
+            EmaEntryPattern.CROSS_RETEST ->
+                bearish && hadBearishCross(fast, slow, i) &&
+                    last.high >= fast[i] - atr * 0.32 &&
+                    last.close < fast[i] && last.close < last.open &&
+                    distanceFast <= 0.90
+        }
+        if (!bull && !bear) return null
+
+        val slopeAtr = abs(fast[i] - fast[i - 5]) / atr
+        val separationAtr = abs(fast[i] - slow[i]) / atr
+        val proximityPoints = PriceMath.clamp((1.35 - distanceFast) / 1.35) * 12.0
+        val bodyPoints = if (bodyAtr in 0.10..0.95) 12.0 else 5.0
+        val patternBonus = when (pattern) {
+            EmaEntryPattern.EMA20_PULLBACK -> 5.0
+            EmaEntryPattern.EMA50_RECLAIM -> 3.0
+            EmaEntryPattern.CROSS_RETEST -> 6.0
+        }
+        val score = (47.0 +
+            PriceMath.clamp(slopeAtr / 0.32) * 12.0 +
+            PriceMath.clamp(separationAtr / 0.80) * 12.0 +
+            proximityPoints + bodyPoints + patternBonus).toInt().coerceIn(0, 100)
         return FiveStrategyDecision(
-            if (isBull) AlligatorDirection.CALL else AlligatorDirection.PUT,
-            score, "EMA Pullback", "ارتداد EMA20 مع استمرار اتجاه EMA50",
-            regime,
-            "اتجاه EMA20/EMA50 متوافق، وحدثت ملامسة لمنطقة EMA20 ثم إغلاق تأكيدي. الدرجة مقياس جودة إعداد وليست احتمال ربح."
+            if (bull) AlligatorDirection.CALL else AlligatorDirection.PUT,
+            score, "EMA Pullback", pattern.label, MarketRegime.ORDERLY_TREND,
+            "تم تأكيد نمط " + pattern.label +
+                " مع اتجاه EMA20/EMA50 وميل المتوسطات؛ هذه درجة جودة إعداد وليست احتمال ربح."
         )
     }
 
-    private fun rejected(regime: MarketRegime, reason: String) = FiveStrategyDecision(
-        AlligatorDirection.WAIT, 0, "EMA Pullback", "لا يوجد ارتداد مكتمل", regime, reason
+    fun hasRecentCross(candles: List<AlligatorCandle>): Boolean {
+        if (candles.size < 55 || candles.any { !it.isValid() }) return false
+        val closes = candles.map { it.close }
+        val fast = PriceMath.ema(closes, 20)
+        val slow = PriceMath.ema(closes, 50)
+        val i = candles.lastIndex
+        return hadBullishCross(fast, slow, i) || hadBearishCross(fast, slow, i)
+    }
+
+    private fun hadBullishCross(fast: DoubleArray, slow: DoubleArray, i: Int): Boolean =
+        (max(1, i - 5) until i).any { k ->
+            fast[k - 1] <= slow[k - 1] && fast[k] > slow[k]
+        }
+
+    private fun hadBearishCross(fast: DoubleArray, slow: DoubleArray, i: Int): Boolean =
+        (max(1, i - 5) until i).any { k ->
+            fast[k - 1] >= slow[k - 1] && fast[k] < slow[k]
+        }
+
+    private fun rejected(reason: String) = FiveStrategyDecision(
+        AlligatorDirection.WAIT, 0, "EMA Pullback", "لا يوجد نمط EMA مكتمل",
+        MarketRegime.ORDERLY_TREND, reason
     )
 }
 
+enum class BollingerEntryPattern(val label: String) {
+    OUTER_BAND_REJECTION("رفض الحد الخارجي"),
+    MID_BAND_RECLAIM("استعادة الخط الأوسط"),
+    SQUEEZE_RELEASE("انفراج بعد ضغط النطاق")
+}
+
 object BollingerReversalEngine {
+    private data class Bands(val middle: Double, val upper: Double, val lower: Double, val width: Double)
+
     fun evaluate(candles: List<AlligatorCandle>, mode: AlligatorMode): FiveStrategyDecision {
-        val regime = MarketRegime.RANGE
-        if (candles.size < 55) return rejected(regime, "بيانات Bollinger غير كافية.")
-        val closes = candles.map { it.close }
-        val window = closes.takeLast(20)
-        val middle = window.average()
-        val variance = window.map { (it - middle) * (it - middle) }.average()
-        val deviation = sqrt(variance)
-        val upper = middle + 2.0 * deviation
-        val lower = middle - 2.0 * deviation
+        val candidates = BollingerEntryPattern.values().mapNotNull { evaluatePattern(candles, it, mode) }
+        return candidates.maxByOrNull { it.score }
+            ?: rejected("لا يوجد رفض أو استعادة للوسط أو انفراج ضغط مكتمل.")
+    }
+
+    /** Evaluate a single Bollinger setup without invoking its sibling patterns. */
+    fun evaluatePattern(
+        candles: List<AlligatorCandle>,
+        pattern: BollingerEntryPattern,
+        mode: AlligatorMode = AlligatorMode.FREQUENT
+    ): FiveStrategyDecision? {
+        if (candles.size < 55 || candles.any { !it.isValid() }) return null
+        val i = candles.lastIndex
+        val last = candles[i]
+        val previous = candles[i - 1]
         val atr = PriceMath.atr(candles, 14)
-        if (atr <= 1e-9 || deviation <= 1e-9) {
-            return rejected(regime, "النطاق أو التذبذب لا يسمح بقياس موثوق.")
-        }
-        val last = candles.last()
-        val previous = candles[candles.lastIndex - 1]
+        if (!atr.isFinite() || atr <= 1e-9) return null
+        val bands = bandsAt(candles, i - 1) ?: return null
+        val closes = candles.map { it.close }
         val rsi = PriceMath.rsi(closes, 7)
-        val lowerRejection = last.low <= lower + atr * 0.10 &&
-            last.close > lower && last.close > last.open &&
-            last.close >= previous.close && rsi <= 42.0
-        val upperRejection = last.high >= upper - atr * 0.10 &&
-            last.close < upper && last.close < last.open &&
-            last.close <= previous.close && rsi >= 58.0
-        if (!lowerRejection && !upperRejection) {
-            return rejected(regime, "لم يظهر رفض واضح عند الحد الخارجي لبولينجر مع عودة الإغلاق للداخل.")
+        val bodyAtr = abs(last.close - last.open) / atr
+
+        val bull = when (pattern) {
+            BollingerEntryPattern.OUTER_BAND_REJECTION ->
+                last.low <= bands.lower + atr * 0.12 &&
+                    last.close > bands.lower && last.close > last.open &&
+                    last.close >= previous.close && rsi <= 44.0
+            BollingerEntryPattern.MID_BAND_RECLAIM ->
+                previous.close < bands.middle && last.close > bands.middle &&
+                    last.close > last.open && last.close < bands.upper &&
+                    rsi in 35.0..58.0
+            BollingerEntryPattern.SQUEEZE_RELEASE ->
+                isSqueezedBefore(candles, i - 1) &&
+                    last.close > bands.upper + atr * 0.035 &&
+                    last.close > last.open && bodyAtr in 0.20..1.35
         }
-        val distanceFromBand = if (lowerRejection) last.close - lower else upper - last.close
-        val score = (55.0 +
-            PriceMath.clamp((abs(rsi - 50.0) - 8.0) / 22.0) * 16.0 +
-            PriceMath.clamp((atr * 0.55 - distanceFromBand) / (atr * 0.55)) * 12.0 +
-            (if (abs(last.close - last.open) / atr >= 0.14) 9.0 else 4.0)).toInt().coerceIn(0, 100)
+        val bear = when (pattern) {
+            BollingerEntryPattern.OUTER_BAND_REJECTION ->
+                last.high >= bands.upper - atr * 0.12 &&
+                    last.close < bands.upper && last.close < last.open &&
+                    last.close <= previous.close && rsi >= 56.0
+            BollingerEntryPattern.MID_BAND_RECLAIM ->
+                previous.close > bands.middle && last.close < bands.middle &&
+                    last.close < last.open && last.close > bands.lower &&
+                    rsi in 42.0..65.0
+            BollingerEntryPattern.SQUEEZE_RELEASE ->
+                isSqueezedBefore(candles, i - 1) &&
+                    last.close < bands.lower - atr * 0.035 &&
+                    last.close < last.open && bodyAtr in 0.20..1.35
+        }
+        if (!bull && !bear) return null
+
+        val distance = if (bull) abs(last.close - bands.lower) else abs(last.close - bands.upper)
+        val distancePoints = PriceMath.clamp(1.0 - distance / (atr * 2.2)) * 10.0
+        val bodyPoints = if (bodyAtr in 0.14..1.0) 10.0 else 4.0
+        val patternPoints = when (pattern) {
+            BollingerEntryPattern.OUTER_BAND_REJECTION -> 7.0
+            BollingerEntryPattern.MID_BAND_RECLAIM -> 4.0
+            BollingerEntryPattern.SQUEEZE_RELEASE -> 8.0
+        }
+        val rsiPoints = when {
+            bull -> PriceMath.clamp((50.0 - rsi) / 25.0) * 12.0
+            else -> PriceMath.clamp((rsi - 50.0) / 25.0) * 12.0
+        }
+        val score = (48.0 + distancePoints + bodyPoints + patternPoints + rsiPoints).toInt().coerceIn(0, 100)
         return FiveStrategyDecision(
-            if (lowerRejection) AlligatorDirection.CALL else AlligatorDirection.PUT,
-            score, "Bollinger Bands Reversal",
-            if (lowerRejection) "رفض الحد السفلي والعودة داخل النطاق" else "رفض الحد العلوي والعودة داخل النطاق",
-            regime,
-            "إغلاق انعكاسي عند نطاق بولينجر مع فلتر RSI قصير. لا تُستخدم الاستراتيجية في اتجاه قوي."
+            if (bull) AlligatorDirection.CALL else AlligatorDirection.PUT,
+            score, "Bollinger Bands", pattern.label, MarketRegime.RANGE,
+            "تم تفعيل " + pattern.label + " وفق نطاقات محسوبة من الشموع السابقة فقط، وليس من إغلاق الشمعة الجاري اختبارها."
         )
     }
 
-    private fun rejected(regime: MarketRegime, reason: String) = FiveStrategyDecision(
-        AlligatorDirection.WAIT, 0, "Bollinger Bands Reversal", "لا يوجد رفض مكتمل", regime, reason
+    fun hasSqueezeRelease(candles: List<AlligatorCandle>): Boolean =
+        evaluatePattern(candles, BollingerEntryPattern.SQUEEZE_RELEASE) != null
+
+    private fun bandsAt(candles: List<AlligatorCandle>, endIndex: Int): Bands? {
+        if (endIndex < 19 || endIndex >= candles.size) return null
+        val values = (endIndex - 19..endIndex).map { candles[it].close }
+        val middle = values.average()
+        val deviation = sqrt(values.map { (it - middle) * (it - middle) }.average())
+        if (!deviation.isFinite() || deviation <= 1e-9) return null
+        val upper = middle + 2.0 * deviation
+        val lower = middle - 2.0 * deviation
+        return Bands(middle, upper, lower, upper - lower)
+    }
+
+    private fun isSqueezedBefore(candles: List<AlligatorCandle>, endIndex: Int): Boolean {
+        if (endIndex < 39) return false
+        val widths = (endIndex - 19..endIndex).mapNotNull { index ->
+            val bands = bandsAt(candles, index) ?: return@mapNotNull null
+            val atr = PriceMath.atr(candles.take(index + 1), 14)
+            if (atr <= 1e-9) null else bands.width / atr
+        }
+        if (widths.size < 20) return false
+        val older = widths.dropLast(5).average()
+        val recent = widths.takeLast(5).average()
+        return older > 1e-6 && recent <= older * 0.78
+    }
+
+    private fun rejected(reason: String) = FiveStrategyDecision(
+        AlligatorDirection.WAIT, 0, "Bollinger Bands", "لا يوجد نمط بولينجر مكتمل",
+        MarketRegime.RANGE, reason
     )
+}
+
+enum class DonchianEntryPattern(val label: String) {
+    CHANNEL_CLOSE_BREAKOUT("اختراق وإغلاق خارج القناة"),
+    BREAKOUT_RETEST("إعادة اختبار مستوى الاختراق"),
+    SQUEEZE_EXPANSION("اختراق قناة ضيقة")
 }
 
 object DonchianBreakoutEngine {
     fun evaluate(candles: List<AlligatorCandle>, mode: AlligatorMode): FiveStrategyDecision {
-        val regime = MarketRegime.BREAKOUT
-        if (candles.size < 55) return rejected(regime, "بيانات Donchian غير كافية.")
-        val last = candles.last()
-        val previousWindow = candles.dropLast(1).takeLast(20)
-        val upper = previousWindow.maxOf { it.high }
-        val lower = previousWindow.minOf { it.low }
+        val candidates = DonchianEntryPattern.values().mapNotNull { evaluatePattern(candles, it, mode) }
+        return candidates.maxByOrNull { it.score }
+            ?: rejected("لا يوجد إغلاق اختراق أو إعادة اختبار أو توسع قناة مكتمل.")
+    }
+
+    /** A pattern-specific Donchian evaluation; it never consults other strategies. */
+    fun evaluatePattern(
+        candles: List<AlligatorCandle>,
+        pattern: DonchianEntryPattern,
+        mode: AlligatorMode = AlligatorMode.FREQUENT
+    ): FiveStrategyDecision? {
+        if (candles.size < 55 || candles.any { !it.isValid() }) return null
+        val i = candles.lastIndex
+        val last = candles[i]
         val atr = PriceMath.atr(candles, 14)
-        if (atr <= 1e-9) return rejected(regime, "ATR غير صالح.")
-        val body = abs(last.close - last.open)
+        if (!atr.isFinite() || atr <= 1e-9) return null
+        val prior20 = candles.dropLast(1).takeLast(20)
+        val upper = prior20.maxOf { it.high }
+        val lower = prior20.minOf { it.low }
         val range = last.high - last.low
+        val body = abs(last.close - last.open)
         val position = if (range > 1e-9) (last.close - last.low) / range else 0.5
-        val breakoutUp = last.close > upper + atr * 0.035 &&
-            last.close > last.open && position >= 0.68 &&
-            body >= atr * 0.28 && body <= atr * 1.75 &&
-            last.close - upper <= atr * 1.05
-        val breakoutDown = last.close < lower - atr * 0.035 &&
-            last.close < last.open && position <= 0.32 &&
-            body >= atr * 0.28 && body <= atr * 1.75 &&
-            lower - last.close <= atr * 1.05
-        if (!breakoutUp && !breakoutDown) {
-            return rejected(regime,
-                "لا يوجد إغلاق واضح خارج قناة Donchian السابقة أو أن شمعة الاختراق متمددة.")
+
+        val bull = when (pattern) {
+            DonchianEntryPattern.CHANNEL_CLOSE_BREAKOUT ->
+                last.close > upper + atr * 0.035 && last.close > last.open &&
+                    position >= 0.68 && body in (atr * 0.28)..(atr * 1.75) &&
+                    last.close - upper <= atr * 1.05
+            DonchianEntryPattern.BREAKOUT_RETEST ->
+                isBullishRetest(candles, atr)
+            DonchianEntryPattern.SQUEEZE_EXPANSION ->
+                channelWasCompressed(prior20, atr) &&
+                    last.close > upper + atr * 0.035 && last.close > last.open &&
+                    position >= 0.68 && body >= atr * 0.24 &&
+                    last.close - upper <= atr * 1.20
         }
+        val bear = when (pattern) {
+            DonchianEntryPattern.CHANNEL_CLOSE_BREAKOUT ->
+                last.close < lower - atr * 0.035 && last.close < last.open &&
+                    position <= 0.32 && body in (atr * 0.28)..(atr * 1.75) &&
+                    lower - last.close <= atr * 1.05
+            DonchianEntryPattern.BREAKOUT_RETEST ->
+                isBearishRetest(candles, atr)
+            DonchianEntryPattern.SQUEEZE_EXPANSION ->
+                channelWasCompressed(prior20, atr) &&
+                    last.close < lower - atr * 0.035 && last.close < last.open &&
+                    position <= 0.32 && body >= atr * 0.24 &&
+                    lower - last.close <= atr * 1.20
+        }
+        if (!bull && !bear) return null
+
         val bodyRatio = if (range > 1e-9) body / range else 0.0
-        val overshoot = if (breakoutUp) (last.close - upper) / atr else (lower - last.close) / atr
-        val score = (56.0 +
-            PriceMath.clamp(bodyRatio / 0.70) * 15.0 +
-            PriceMath.clamp((1.10 - overshoot) / 1.10) * 15.0 +
-            (if (position >= 0.82 || position <= 0.18) 8.0 else 4.0)).toInt().coerceIn(0, 100)
+        val overshoot = if (bull) (last.close - upper) / atr else (lower - last.close) / atr
+        val bodyPoints = PriceMath.clamp(bodyRatio / 0.72) * 14.0
+        val distancePoints = PriceMath.clamp((1.25 - overshoot) / 1.25) * 14.0
+        val bonus = when (pattern) {
+            DonchianEntryPattern.CHANNEL_CLOSE_BREAKOUT -> 5.0
+            DonchianEntryPattern.BREAKOUT_RETEST -> 8.0
+            DonchianEntryPattern.SQUEEZE_EXPANSION -> 7.0
+        }
+        val score = (51.0 + bodyPoints + distancePoints + bonus).toInt().coerceIn(0, 100)
         return FiveStrategyDecision(
-            if (breakoutUp) AlligatorDirection.CALL else AlligatorDirection.PUT,
-            score, "Donchian Breakout", "إغلاق الشمعة خارج أعلى/أدنى 20 شمعة سابقة",
-            regime,
-            "الاختراق محسوب بالنسبة إلى القناة السابقة، والشمعة الحالية لا تدخل في حساب حد القناة."
+            if (bull) AlligatorDirection.CALL else AlligatorDirection.PUT,
+            score, "Donchian Channel", pattern.label, MarketRegime.BREAKOUT,
+            "تم تأكيد " + pattern.label + " من مستويات الشموع السابقة، واستُبعدت شمعة التفعيل من حساب الحد."
         )
     }
 
-    private fun rejected(regime: MarketRegime, reason: String) = FiveStrategyDecision(
-        AlligatorDirection.WAIT, 0, "Donchian Breakout", "لا يوجد اختراق مؤكد", regime, reason
+    fun hasAnyBreakout(candles: List<AlligatorCandle>): Boolean =
+        DonchianEntryPattern.values().any { evaluatePattern(candles, it) != null }
+
+    private fun isBullishRetest(candles: List<AlligatorCandle>, atr: Double): Boolean {
+        if (candles.size < 22) return false
+        val prior = candles.dropLast(2).takeLast(20)
+        val level = prior.maxOf { it.high }
+        val breakout = candles[candles.lastIndex - 1]
+        val retest = candles.last()
+        return breakout.close > level + atr * 0.035 &&
+            breakout.close > breakout.open &&
+            retest.low <= level + atr * 0.28 &&
+            retest.close > level + atr * 0.025 &&
+            retest.close > retest.open &&
+            retest.close - level <= atr * 1.15
+    }
+
+    private fun isBearishRetest(candles: List<AlligatorCandle>, atr: Double): Boolean {
+        if (candles.size < 22) return false
+        val prior = candles.dropLast(2).takeLast(20)
+        val level = prior.minOf { it.low }
+        val breakout = candles[candles.lastIndex - 1]
+        val retest = candles.last()
+        return breakout.close < level - atr * 0.035 &&
+            breakout.close < breakout.open &&
+            retest.high >= level - atr * 0.28 &&
+            retest.close < level - atr * 0.025 &&
+            retest.close < retest.open &&
+            level - retest.close <= atr * 1.15
+    }
+
+    private fun channelWasCompressed(candles: List<AlligatorCandle>, atr: Double): Boolean {
+        if (candles.isEmpty() || atr <= 1e-9) return false
+        return (candles.maxOf { it.high } - candles.minOf { it.low }) / atr <= 3.2
+    }
+
+    private fun rejected(reason: String) = FiveStrategyDecision(
+        AlligatorDirection.WAIT, 0, "Donchian Channel", "لا يوجد نمط اختراق مكتمل",
+        MarketRegime.BREAKOUT, reason
     )
+}
+
+enum class FalseBreakoutEntryPattern(val label: String) {
+    SWING_FAILURE("فشل اختراق قمة/قاع"),
+    EQUAL_LEVEL_SWEEP("سحب سيولة من قمم/قيعان متساوية"),
+    TWO_CANDLE_CONFIRMATION("تأكيد الاختراق الكاذب على شمعتين")
 }
 
 object FalseBreakoutEngine {
     fun evaluate(candles: List<AlligatorCandle>, mode: AlligatorMode): FiveStrategyDecision {
-        val regime = MarketRegime.SWEEP
-        if (candles.size < 55) return rejected(regime, "بيانات Swing Sweep غير كافية.")
-        val last = candles.last()
-        val previousWindow = candles.dropLast(1).takeLast(12)
-        val swingHigh = previousWindow.maxOf { it.high }
-        val swingLow = previousWindow.minOf { it.low }
+        val candidates = FalseBreakoutEntryPattern.values().mapNotNull { evaluatePattern(candles, it, mode) }
+        return candidates.maxByOrNull { it.score }
+            ?: rejected("لم يكتمل سحب قمة/قاع أو تجمع مستويات متساوية أو تأكيد الشمعتين.")
+    }
+
+    /** Evaluate one sweep pattern alone. */
+    fun evaluatePattern(
+        candles: List<AlligatorCandle>,
+        pattern: FalseBreakoutEntryPattern,
+        mode: AlligatorMode = AlligatorMode.FREQUENT
+    ): FiveStrategyDecision? {
+        if (candles.size < 55 || candles.any { !it.isValid() }) return null
+        val i = candles.lastIndex
+        val last = candles[i]
         val atr = PriceMath.atr(candles, 14)
-        if (atr <= 1e-9) return rejected(regime, "ATR غير صالح.")
+        if (!atr.isFinite() || atr <= 1e-9) return null
+
+        val signal = when (pattern) {
+            FalseBreakoutEntryPattern.SWING_FAILURE -> singleSweep(candles, atr)
+            FalseBreakoutEntryPattern.EQUAL_LEVEL_SWEEP -> equalLevelSweep(candles, atr)
+            FalseBreakoutEntryPattern.TWO_CANDLE_CONFIRMATION -> twoCandleConfirmation(candles, atr)
+        } ?: return null
+
+        val (bull, wick, body, position) = signal
+        val wickPoints = PriceMath.clamp(wick / (atr * 0.90)) * 17.0
+        val bodyPoints = PriceMath.clamp(body / (atr * 0.65)) * 10.0
+        val closePoints = if ((bull && position >= 0.62) || (!bull && position <= 0.38)) 8.0 else 4.0
+        val bonus = when (pattern) {
+            FalseBreakoutEntryPattern.SWING_FAILURE -> 5.0
+            FalseBreakoutEntryPattern.EQUAL_LEVEL_SWEEP -> 8.0
+            FalseBreakoutEntryPattern.TWO_CANDLE_CONFIRMATION -> 9.0
+        }
+        val score = (48.0 + wickPoints + bodyPoints + closePoints + bonus).toInt().coerceIn(0, 100)
+        return FiveStrategyDecision(
+            if (bull) AlligatorDirection.CALL else AlligatorDirection.PUT,
+            score, "False Breakout / Swing Sweep", pattern.label, MarketRegime.SWEEP,
+            "تأكد " + pattern.label + " بعد تجاوز المستوى والعودة/التأكيد داخله؛ لم يُعتبر الذيل وحده إشارة."
+        )
+    }
+
+    fun hasAnySweep(candles: List<AlligatorCandle>): Boolean =
+        FalseBreakoutEntryPattern.values().any { evaluatePattern(candles, it) != null }
+
+    private data class SweepSignal(
+        val bullish: Boolean,
+        val wick: Double,
+        val body: Double,
+        val closePosition: Double
+    ) {
+        operator fun component1() = bullish
+        operator fun component2() = wick
+        operator fun component3() = body
+        operator fun component4() = closePosition
+    }
+
+    private fun singleSweep(candles: List<AlligatorCandle>, atr: Double): SweepSignal? {
+        val last = candles.last()
+        val prior = candles.dropLast(1).takeLast(12)
+        val swingHigh = prior.maxOf { it.high }
+        val swingLow = prior.minOf { it.low }
         val body = abs(last.close - last.open)
         val upperWick = last.high - max(last.open, last.close)
         val lowerWick = min(last.open, last.close) - last.low
         val range = last.high - last.low
         val position = if (range > 1e-9) (last.close - last.low) / range else 0.5
-        val sweepHigh = last.high > swingHigh + atr * 0.06 &&
+        val highSweep = last.high > swingHigh + atr * 0.06 &&
             last.close < swingHigh && last.close < last.open &&
             upperWick >= max(body * 0.70, atr * 0.12) && position < 0.62
-        val sweepLow = last.low < swingLow - atr * 0.06 &&
+        val lowSweep = last.low < swingLow - atr * 0.06 &&
             last.close > swingLow && last.close > last.open &&
             lowerWick >= max(body * 0.70, atr * 0.12) && position > 0.38
-        if (!sweepHigh && !sweepLow) {
-            return rejected(regime,
-                "لم يحدث تجاوز لقمة/قاع سابق ثم إغلاق عائد داخل المستوى مع شمعة رفض.")
+        return when {
+            highSweep -> SweepSignal(false, upperWick, body, position)
+            lowSweep -> SweepSignal(true, lowerWick, body, position)
+            else -> null
         }
-        val wick = if (sweepHigh) upperWick else lowerWick
-        val directionalPosition = if (sweepHigh) (0.62 - position) / 0.62 else (position - 0.38) / 0.62
-        val score = (58.0 +
-            PriceMath.clamp(wick / (atr * 0.85)) * 18.0 +
-            PriceMath.clamp(body / (atr * 0.55)) * 9.0 +
-            PriceMath.clamp(directionalPosition) * 10.0).toInt().coerceIn(0, 100)
-        return FiveStrategyDecision(
-            if (sweepLow) AlligatorDirection.CALL else AlligatorDirection.PUT,
-            score, "False Breakout / Swing Sweep",
-            if (sweepHigh) "سحب سيولة فوق قمة ثم إغلاق هابط داخلها" else "سحب سيولة تحت قاع ثم إغلاق صاعد داخله",
-            regime,
-            "تم اعتماد شمعة مغلقة تجاوزت مستوى swing ثم عادت وأغلقت داخله؛ لا تُلاحق ذيل الاختراق."
-        )
     }
 
-    private fun rejected(regime: MarketRegime, reason: String) = FiveStrategyDecision(
-        AlligatorDirection.WAIT, 0, "False Breakout / Swing Sweep", "لا يوجد سحب سيولة مكتمل", regime, reason
+    private fun equalLevelSweep(candles: List<AlligatorCandle>, atr: Double): SweepSignal? {
+        val last = candles.last()
+        val prior = candles.dropLast(1).takeLast(20)
+        val levelHigh = prior.maxOf { it.high }
+        val levelLow = prior.minOf { it.low }
+        val tolerance = atr * 0.18
+        val equalHighs = prior.count { abs(it.high - levelHigh) <= tolerance }
+        val equalLows = prior.count { abs(it.low - levelLow) <= tolerance }
+        val upperWick = last.high - max(last.open, last.close)
+        val lowerWick = min(last.open, last.close) - last.low
+        val body = abs(last.close - last.open)
+        val range = last.high - last.low
+        val position = if (range > 1e-9) (last.close - last.low) / range else 0.5
+        val highSweep = equalHighs >= 2 && last.high > levelHigh + atr * 0.06 &&
+            last.close < levelHigh && last.close < last.open &&
+            upperWick >= max(body * 0.65, atr * 0.12) && position < 0.62
+        val lowSweep = equalLows >= 2 && last.low < levelLow - atr * 0.06 &&
+            last.close > levelLow && last.close > last.open &&
+            lowerWick >= max(body * 0.65, atr * 0.12) && position > 0.38
+        return when {
+            highSweep -> SweepSignal(false, upperWick, body, position)
+            lowSweep -> SweepSignal(true, lowerWick, body, position)
+            else -> null
+        }
+    }
+
+    private fun twoCandleConfirmation(candles: List<AlligatorCandle>, atr: Double): SweepSignal? {
+        if (candles.size < 56) return null
+        val sweep = candles[candles.lastIndex - 1]
+        val last = candles.last()
+        val prior = candles.dropLast(2).takeLast(12)
+        val high = prior.maxOf { it.high }
+        val low = prior.minOf { it.low }
+        val sweepUpperWick = sweep.high - max(sweep.open, sweep.close)
+        val sweepLowerWick = min(sweep.open, sweep.close) - sweep.low
+        val sweepBody = abs(sweep.close - sweep.open)
+        val bearishSweep = sweep.high > high + atr * 0.06 &&
+            sweep.close < high && sweep.close < sweep.open &&
+            sweepUpperWick >= max(sweepBody * 0.65, atr * 0.12)
+        val bullishSweep = sweep.low < low - atr * 0.06 &&
+            sweep.close > low && sweep.close > sweep.open &&
+            sweepLowerWick >= max(sweepBody * 0.65, atr * 0.12)
+        val lastBody = abs(last.close - last.open)
+        val lastRange = last.high - last.low
+        val position = if (lastRange > 1e-9) (last.close - last.low) / lastRange else 0.5
+        val confirmBearish = bearishSweep && last.close < last.open &&
+            last.close < sweep.open && lastBody >= atr * 0.12
+        val confirmBullish = bullishSweep && last.close > last.open &&
+            last.close > sweep.open && lastBody >= atr * 0.12
+        return when {
+            confirmBearish -> SweepSignal(false, sweepUpperWick, lastBody, position)
+            confirmBullish -> SweepSignal(true, sweepLowerWick, lastBody, position)
+            else -> null
+        }
+    }
+
+    private fun rejected(reason: String) = FiveStrategyDecision(
+        AlligatorDirection.WAIT, 0, "False Breakout / Swing Sweep", "لا يوجد نمط سحب سيولة مكتمل",
+        MarketRegime.SWEEP, reason
     )
 }
 
