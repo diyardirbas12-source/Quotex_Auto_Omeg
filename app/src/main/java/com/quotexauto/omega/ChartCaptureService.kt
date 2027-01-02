@@ -284,6 +284,8 @@ class ChartCaptureService : Service() {
                 candleCount = vision.candles.size,
                 mode = currentMode,
                 guardStatus = lockedGuardStatus,
+                entryTimingTitle = "وقت الدخول: لا توجد إشارة",
+                entryTimingDetail = "لا تتوفر شموع مكتملة كافية لتحديد توقيت دخول.",
                 updatedAt = System.currentTimeMillis(),
                 lastSignalAt = lastSignalAt
             ))
@@ -442,6 +444,8 @@ class ChartCaptureService : Service() {
                 score = 0,
                 pattern = "",
                 reason = "تم إيقاف تحليل الشاشة.",
+                entryTimingTitle = "وقت الدخول: لا توجد إشارة",
+                entryTimingDetail = "أوقف التحليل؛ لم تعد الإشارة الحالية صالحة.",
                 updatedAt = System.currentTimeMillis()
             )
         )

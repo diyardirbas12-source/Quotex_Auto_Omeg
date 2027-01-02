@@ -3,6 +3,9 @@ package com.quotexauto.omega
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class M1EntryTimingTest {
     @Test
@@ -15,8 +18,9 @@ class M1EntryTimingTest {
         assertEquals(EntryWindowStatus.OPEN, view.status)
         assertTrue(view.title.contains("الدخول الآن"))
         assertTrue(view.title.contains("6 ث"))
-        assertTrue(view.detail.contains("00:30:00"))
-        assertTrue(view.detail.contains("00:30:10"))
+        val formatter = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+        assertTrue(view.detail.contains(formatter.format(Date(minuteOpen))))
+        assertTrue(view.detail.contains(formatter.format(Date(minuteOpen + M1EntryTiming.ENTRY_WINDOW_MS))))
     }
 
     @Test

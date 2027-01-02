@@ -81,6 +81,8 @@ object SignalStateStore {
         write(context, current.copy(mode = mode, direction = SignalDirection.WAIT,
             score = 0, pattern = "", reason = "تغير نمط الحساسية؛ انتظر إغلاق الشمعة التالية.",
             guardStatus = "أعيد ضبط تحليل الحساسية؛ حارس التكرار محفوظ.",
+            entryTimingTitle = "وقت الدخول: لا توجد إشارة",
+            entryTimingDetail = "تغير نمط الحساسية؛ انتظر إشارة جديدة.",
             updatedAt = System.currentTimeMillis()))
     }
 }
