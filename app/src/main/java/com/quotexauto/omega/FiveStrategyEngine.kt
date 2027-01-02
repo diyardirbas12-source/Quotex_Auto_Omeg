@@ -15,6 +15,14 @@ enum class MarketRegime(val label: String, val strategyName: String) {
     TREND("اتجاه مع تصحيح", "Trend Following + Pullback"),
     RANGE("سوق عرضي / ارتداد إلى المتوسط", "Range Mean Reversion"),
     MOMENTUM_BREAKOUT("اختراق بزخم", "Momentum Breakout"),
+    RSI_DIVERGENCE("دايفرجنس السعر وRSI", "RSI Divergence Reversal"),
+    STOCHASTIC_REVERSAL("انعكاس ستوكاستك من التشبع", "Stochastic Oscillator Reversal"),
+    MACD_SHIFT("تحول زخم MACD", "MACD Momentum Shift"),
+    ICHIMOKU("بنية سحابة إيشيموكو", "Ichimoku Cloud Structure"),
+    PARABOLIC_SAR("انقلاب Parabolic SAR", "Parabolic SAR Trend Flip"),
+    DONCHIAN("اختراق قناة Donchian", "Donchian Channel Breakout"),
+    KELTNER("اختراق قناة Keltner", "Keltner Channel Breakout"),
+    HEIKIN_ASHI("انتقال اتجاه Heikin-Ashi", "Heikin-Ashi Trend Transition"),
     UNSTABLE("سوق غير واضح", "لا يوجد محرك مناسب"),
     INSUFFICIENT("بيانات غير كافية", "لا يوجد محرك مناسب")
 }
@@ -111,7 +119,7 @@ object PriceMath {
 }
 
 /**
- * Seven isolated engines. The regime classifier runs first and selects exactly
+ * Fifteen isolated engines. The regime classifier runs first and selects exactly
  * one engine. The selected engine alone may evaluate entry patterns; no fallback,
  * voting, averaging, or cross-engine aggregation is permitted.
  */
@@ -125,7 +133,15 @@ object FiveStrategyCoordinator {
         "Bollinger Bands Squeeze",
         "Multi-Timeframe Analysis",
         "Range Mean Reversion",
-        "Momentum Breakout"
+        "Momentum Breakout",
+        "RSI Divergence Reversal",
+        "Stochastic Oscillator Reversal",
+        "MACD Momentum Shift",
+        "Ichimoku Cloud Structure",
+        "Parabolic SAR Trend Flip",
+        "Donchian Channel Breakout",
+        "Keltner Channel Breakout",
+        "Heikin-Ashi Trend Transition"
     )
 
     fun evaluate(
@@ -134,7 +150,7 @@ object FiveStrategyCoordinator {
     ): FiveStrategyDecision {
         if (candles.size < MIN_CANDLES) {
             return wait(MarketRegime.INSUFFICIENT,
-                "يلزم 55 شمعة مغلقة على الأقل؛ لا توجد بيانات كافية.")
+                "يلزم 30 شمعة مغلقة على الأقل؛ لا توجد بيانات كافية.")
         }
         if (candles.any { !it.isValid() }) {
             return wait(MarketRegime.UNSTABLE, "بيانات OHLC غير متسقة؛ تم إيقاف التحليل.")
@@ -150,6 +166,14 @@ object FiveStrategyCoordinator {
             MarketRegime.TREND -> TrendFollowingEngine.evaluate(candles, mode)
             MarketRegime.RANGE -> RangeMeanReversionEngine.evaluate(candles, mode)
             MarketRegime.MOMENTUM_BREAKOUT -> MomentumBreakoutEngine.evaluate(candles, mode)
+            MarketRegime.RSI_DIVERGENCE -> RsiDivergenceEngine.evaluate(candles, mode)
+            MarketRegime.STOCHASTIC_REVERSAL -> StochasticReversalEngine.evaluate(candles, mode)
+            MarketRegime.MACD_SHIFT -> MacdMomentumEngine.evaluate(candles, mode)
+            MarketRegime.ICHIMOKU -> IchimokuCloudEngine.evaluate(candles, mode)
+            MarketRegime.PARABOLIC_SAR -> ParabolicSarEngine.evaluate(candles, mode)
+            MarketRegime.DONCHIAN -> DonchianChannelEngine.evaluate(candles, mode)
+            MarketRegime.KELTNER -> KeltnerChannelEngine.evaluate(candles, mode)
+            MarketRegime.HEIKIN_ASHI -> HeikinAshiEngine.evaluate(candles, mode)
             MarketRegime.UNSTABLE -> wait(regime,
                 "حالة السوق غير واضحة أو متداخلة؛ لم يُفعّل أي محرك.")
             MarketRegime.INSUFFICIENT -> wait(regime,
@@ -1097,12 +1121,21 @@ object MarketRegimeClassifier {
     fun classify(candles: List<MarketCandle>): MarketRegime {
         if (candles.size < FiveStrategyCoordinator.MIN_CANDLES) return MarketRegime.INSUFFICIENT
         if (candles.any { !it.isValid() }) return MarketRegime.UNSTABLE
+        // Deterministic routing: first matching regime owns this closed-candle snapshot.
+        // Entry engines never vote, merge scores, or fall through to a second engine.
         if (BollingerSqueezeEngine.hasReleaseContext(candles)) return MarketRegime.SQUEEZE
         if (MomentumBreakoutEngine.hasImpulseContext(candles)) return MarketRegime.MOMENTUM_BREAKOUT
-        // In a stable sideways range, route false edge breaks to the range engine;
-        // the dedicated liquidity-sweep engine owns sweeps outside that regime.
+        if (DonchianChannelEngine.hasContext(candles)) return MarketRegime.DONCHIAN
+        if (KeltnerChannelEngine.hasContext(candles)) return MarketRegime.KELTNER
+        // Stable sideways conditions own their edge failures before reversal engines.
         if (RangeMeanReversionEngine.isRangeMarket(candles)) return MarketRegime.RANGE
         if (hasSweepContext(candles)) return MarketRegime.SWEEP
+        if (RsiDivergenceEngine.hasContext(candles)) return MarketRegime.RSI_DIVERGENCE
+        if (StochasticReversalEngine.hasContext(candles)) return MarketRegime.STOCHASTIC_REVERSAL
+        if (MacdMomentumEngine.hasContext(candles)) return MarketRegime.MACD_SHIFT
+        if (ParabolicSarEngine.hasContext(candles)) return MarketRegime.PARABOLIC_SAR
+        if (IchimokuCloudEngine.hasContext(candles)) return MarketRegime.ICHIMOKU
+        if (HeikinAshiEngine.hasContext(candles)) return MarketRegime.HEIKIN_ASHI
         if (hasSupportResistanceRejectionContext(candles)) return MarketRegime.SUPPORT_RESISTANCE
         if (MultiTimeframeEngine.hasContextAlignment(candles)) return MarketRegime.MULTI_TIMEFRAME
         if (PriceMath.trend(candles) != 0) return MarketRegime.TREND
