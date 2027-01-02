@@ -158,11 +158,15 @@ class ExpandedEntryPatternTest {
             val open = close - 0.15
             AlligatorCandle(open, close + 0.25, close - 0.25, close)
         }.toMutableList()
-        val fast = ema(candles.map { it.close }, 20).last()
-        val atr = 0.725
-        val close = fast + atr * 0.40
+        val initialFast = ema(candles.map { it.close }, 20).last()
+        val close = initialFast + 0.725 * 0.40
+        // First set the closed price; the EMA itself depends on that close.
         candles[candles.lastIndex] = AlligatorCandle(
-            close - 0.10, close + 0.15, fast + 0.05, close
+            close - 0.10, close + 0.15, close - 0.20, close
+        )
+        val currentFast = ema(candles.map { it.close }, 20).last()
+        candles[candles.lastIndex] = AlligatorCandle(
+            close - 0.10, close + 0.15, currentFast + 0.05, close
         )
         val result = EmaPullbackEngine.evaluatePattern(candles, EmaEntryPattern.CROSS_RETEST)
         assertNotNull(result)
