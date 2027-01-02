@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 data class CandleVisionResult(
-    val candles: List<AlligatorCandle>,
+    val candles: List<MarketCandle>,
     val reason: String
 )
 
@@ -82,7 +82,7 @@ object CandleVision {
 
         val maxCandleWidth = max(5, (width * 0.035).toInt())
         val minCandleHeight = max(7, (height * 0.012).toInt())
-        val result = ArrayList<Pair<Int, AlligatorCandle>>()
+        val result = ArrayList<Pair<Int, MarketCandle>>()
 
         for (group in groups) {
             val candleWidth = group.last - group.first + 1
@@ -132,7 +132,7 @@ object CandleVision {
             val bodyLow = ((bottom - bodyBottom).toDouble() / height * 100.0).coerceIn(0.0, 100.0)
             val open = if (bullish) bodyLow else bodyHigh
             val close = if (bullish) bodyHigh else bodyLow
-            val candle = AlligatorCandle(
+            val candle = MarketCandle(
                 open = open,
                 high = max(high, max(open, close)),
                 low = min(low, min(open, close)),
@@ -144,7 +144,7 @@ object CandleVision {
         }
 
         val ordered = result.sortedBy { it.first }
-            .fold(mutableListOf<Pair<Int, AlligatorCandle>>()) { acc, item ->
+            .fold(mutableListOf<Pair<Int, MarketCandle>>()) { acc, item ->
                 val previous = acc.lastOrNull()
                 if (previous == null || item.first - previous.first > 2) {
                     acc.add(item)
@@ -158,7 +158,7 @@ object CandleVision {
 
         val reason = when {
             ordered.size < FiveStrategyCoordinator.MIN_CANDLES + 1 ->
-                "اكتُشفت " + ordered.size + " شمعة فقط؛ اعرض 56 شمعة أو أكثر واضبط منطقة الرسم."
+                "اكتُشفت " + ordered.size + " شمعة فقط؛ اعرض 56 شمعة M1 أو أكثر واضبط منطقة الرسم."
             else -> "تم اكتشاف " + ordered.size + " شمعة مرئية؛ استُبعدت أحدث شمعة لأنها قد تكون غير مكتملة."
         }
         return CandleVisionResult(ordered, reason)
