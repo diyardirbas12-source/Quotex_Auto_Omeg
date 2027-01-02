@@ -1234,9 +1234,7 @@ class ScreenAnalyzerService : Service() {
                         )
                     } else {
                         val metadataMessage =
-                            if (overlayMetadataDetected &&
-                                (parsed.uniquePair == null || parsed.uniqueTimeframe == null)
-                            ) {
+                            if (overlayMetadataDetected) {
                                 "استُبعد نص نافذة Q-ENGINE MAX العائمة من التعرف؛ صغّر النافذة أو حرّكها حتى يظهر اسم الزوج وإطار الرسم من Quotex بوضوح."
                             } else {
                                 "لم تُقرأ هوية الزوج والإطار؛ تحليل الشموع يستمر على مخطط M1 الحالي، دون تسجيل نتائج مرتبطة بزوج غير مؤكد."

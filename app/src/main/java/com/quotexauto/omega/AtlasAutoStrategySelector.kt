@@ -230,16 +230,18 @@ object AtlasAutoStrategySelector {
         val selected = selectedId?.let { id ->
             candidates.firstOrNull { it.option.id == id }
         }
-        val ranked = selected?.let { candidate ->
+        val rankedSelection = selected?.let { candidate ->
             rankingOrder.firstOrNull { it.strategyName == candidate.option.name }
+                ?.let { rank -> candidate to rank }
         }
 
-        val result = if (ranked == null || selected == null) {
+        val result = if (rankedSelection == null) {
             AtlasAutoSelectionResult(
                 null, regime.label, 0, 0,
                 "AUTO ADAPTIVE 100 لم يجد محركًا مؤهلاً بعد ترتيب الأداء وإزالة التشابه؛ لم تُصدر إشارة."
             )
         } else {
+            val (selectedCandidate, ranked) = rankedSelection
             val targetNote = if (
                 ranked.samples >= StrategyPerformanceRanking.MIN_DECISIVE_SAMPLES &&
                 StrategyPerformanceRanking.hasConservativeTargetEvidence(ranked.wins, ranked.samples)
@@ -249,13 +251,13 @@ object AtlasAutoStrategySelector {
                 "هدف 60% غير مثبت بعد بحد الثقة المحافظ؛ لا يُعرض كدقة مضمونة."
             }
             AtlasAutoSelectionResult(
-                option = selected.option,
+                option = selectedCandidate.option,
                 marketRegime = regime.label,
-                setupScore = selected.decision.strengthScore,
+                setupScore = selectedCandidate.decision.strengthScore,
                 historicalSamples = ranked.samples,
                 explanation = "AUTO ADAPTIVE 100: السوق " + regime.label +
                     "؛ فُحصت " + candidateIds.size + " استراتيجية من العائلة المناسبة، واجتاز إعداد الشموع الحية " +
-                    candidates.size + ". اختير محرك واحد: " + selected.option.name +
+                    candidates.size + ". اختير محرك واحد: " + selectedCandidate.option.name +
                     "؛ جودة الإعداد=" + ranked.setupScore + "/100؛ درجة الترتيب=" +
                     String.format(Locale.US, "%.1f", ranked.combinedScore) +
                     "/100؛ نتائج الزوج/السوق=" + ranked.samples +
@@ -284,7 +286,7 @@ object AtlasAutoStrategySelector {
         val built = linkedMapOf<String, List<String?>>()
         ids.forEach { id ->
             val minimum = IndependentStrategyAdaptiveLearner.minimumScore(
-                context, id, pair, regime.name, 56
+                context, id, pair, regime.name, ProfessionalStrategyQualityGate.baseEngineScore(id)
             )
             built[id] = historicalSignalFingerprint(id, closedCandles, minimum)
         }

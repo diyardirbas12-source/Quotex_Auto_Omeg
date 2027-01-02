@@ -32,7 +32,7 @@ class ProfessionalStrategyQualityGateTest {
     fun healthyTrendContinuationPassesItsOwnProfileWithoutNeedingEveryConfluence() {
         val bars = trendBars(80)
         val last = bars.last()
-        val trigger = candle(81, last.close, last.close + 0.025, last.close + 0.07, last.close - 0.07)
+        val trigger = candle(81, last.close, last.close + 0.0010, last.close + 0.0014, last.close - 0.0069)
         val assessment = ProfessionalStrategyQualityGate.evaluate(
             "T01", bars, trigger, decision("UP", "Donchian Trend Continuation")
         )
@@ -44,7 +44,7 @@ class ProfessionalStrategyQualityGateTest {
     fun strongOpposingTriggerIsBlockedForTheSelectedStrategyOnly() {
         val bars = trendBars(80)
         val last = bars.last()
-        val trigger = candle(81, last.close + 0.06, last.close - 0.06, last.close + 0.065, last.close - 0.065)
+        val trigger = candle(81, last.close + 0.0007, last.close - 0.0007, last.close + 0.00075, last.close - 0.00075)
         val assessment = ProfessionalStrategyQualityGate.evaluate(
             "T01", bars, trigger, decision("UP", "Donchian Trend Continuation")
         )
@@ -73,7 +73,7 @@ class ProfessionalStrategyQualityGateTest {
     fun malformedOrUnknownCandidateCannotPassProfessionalValidation() {
         val bars = trendBars(80)
         val last = bars.last()
-        val trigger = candle(81, last.close, last.close + 0.01, last.close + 0.02, last.close - 0.02)
+        val trigger = candle(81, last.close, last.close + 0.0005, last.close + 0.0008, last.close - 0.0065)
         val unknown = ProfessionalStrategyQualityGate.evaluate(
             "UNKNOWN", bars, trigger, decision("UP", "Unknown")
         )
@@ -97,9 +97,11 @@ class ProfessionalStrategyQualityGateTest {
     )
 
     private fun trendBars(count: Int): List<VisualCandle> = (0 until count).map { index ->
-        val close = 100.0 + index * 0.004
-        val open = close - 0.002
-        candle(index, open, close, close + 0.050, open - 0.050)
+        val close = 100.0 + index * 0.001
+        val open = close - 0.0006
+        // Modest upper wick avoids manufacturing a repeated false-breakout pattern.
+        // The lower rejection tail keeps ATR realistic without hiding the rising closes.
+        candle(index, open, close, close + 0.0004, open - 0.0064)
     }
 
     private fun candle(
