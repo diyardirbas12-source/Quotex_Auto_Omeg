@@ -15,10 +15,10 @@ Standalone Android companion for visual analysis of the visible Quotex M1 chart.
 ## Routing: classify first, then run one engine
 
 The router calculates the market regime first. It then invokes exactly one entry engine for that regime:
-- Liquidity sweep → False Breakout / Liquidity Sweep.
 - Squeeze release → Bollinger Bands Squeeze.
 - Strong range breakout → Momentum Breakout.
-- Low-efficiency sideways range → Range Mean Reversion.
+- Low-efficiency sideways range (including failed range-edge breaks) → Range Mean Reversion.
+- Liquidity sweep outside a stable sideways regime → False Breakout / Liquidity Sweep.
 - Confirmed level rejection outside a range → Support & Resistance Rejection.
 - Aligned M1/M5/M15 context → Multi-Timeframe Analysis.
 - Directional trend without the higher-timeframe route → Trend Following + Pullback.

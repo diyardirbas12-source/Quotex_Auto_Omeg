@@ -791,7 +791,7 @@ object RangeMeanReversionEngine {
     )
 
     fun isRangeMarket(candles: List<MarketCandle>): Boolean {
-        if (candles.size < 60 || candles.any { !it.isValid() }) return false
+        if (candles.size < 55 || candles.any { !it.isValid() }) return false
         val sample = candles.takeLast(24)
         val path = sample.zipWithNext { a, b -> abs(b.close - a.close) }.sum()
         if (path <= 1e-9) return false
@@ -826,7 +826,7 @@ object RangeMeanReversionEngine {
         candles: List<MarketCandle>,
         pattern: RangeMeanReversionPattern
     ): FiveStrategyDecision? {
-        if (candles.size < 60 || candles.any { !it.isValid() } ||
+        if (candles.size < 55 || candles.any { !it.isValid() } ||
             !isRangeMarket(candles)
         ) return null
         val box = rangeBox(candles) ?: return null
@@ -1097,10 +1097,12 @@ object MarketRegimeClassifier {
     fun classify(candles: List<MarketCandle>): MarketRegime {
         if (candles.size < FiveStrategyCoordinator.MIN_CANDLES) return MarketRegime.INSUFFICIENT
         if (candles.any { !it.isValid() }) return MarketRegime.UNSTABLE
-        if (hasSweepContext(candles)) return MarketRegime.SWEEP
         if (BollingerSqueezeEngine.hasReleaseContext(candles)) return MarketRegime.SQUEEZE
         if (MomentumBreakoutEngine.hasImpulseContext(candles)) return MarketRegime.MOMENTUM_BREAKOUT
+        // In a stable sideways range, route false edge breaks to the range engine;
+        // the dedicated liquidity-sweep engine owns sweeps outside that regime.
         if (RangeMeanReversionEngine.isRangeMarket(candles)) return MarketRegime.RANGE
+        if (hasSweepContext(candles)) return MarketRegime.SWEEP
         if (hasSupportResistanceRejectionContext(candles)) return MarketRegime.SUPPORT_RESISTANCE
         if (MultiTimeframeEngine.hasContextAlignment(candles)) return MarketRegime.MULTI_TIMEFRAME
         if (PriceMath.trend(candles) != 0) return MarketRegime.TREND

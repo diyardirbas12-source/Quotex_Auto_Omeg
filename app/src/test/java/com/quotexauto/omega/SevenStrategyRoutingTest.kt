@@ -83,6 +83,39 @@ class SevenStrategyRoutingTest {
     }
 
     @Test
+    fun failedRangeBreakIsRoutedToRangeEngineBeforeGeneralSweepEngine() {
+        val candles = rangeCandles()
+        val rangeHigh = candles.takeLast(40).maxOf { it.high }
+        val atr = PriceMath.atr(candles)
+        candles += MarketCandle(
+            open = rangeHigh + atr * 0.05,
+            high = rangeHigh + atr * 0.18,
+            low = rangeHigh - atr * 0.20,
+            close = rangeHigh - atr * 0.10
+        )
+        assertEquals(MarketRegime.RANGE, MarketRegimeClassifier.classify(candles))
+        val pattern = RangeMeanReversionEngine.evaluatePattern(
+            candles, RangeMeanReversionPattern.FAILED_RANGE_BREAK
+        )
+        assertNotNull(pattern)
+        assertEquals(SignalDirection.PUT, pattern!!.direction)
+        val routed = FiveStrategyCoordinator.evaluate(candles)
+        assertEquals("Range Mean Reversion", routed.strategyName)
+    }
+
+    @Test
+    fun pauseContinuationIsReachableThroughMomentumRegimeRouting() {
+        val candles = flatCandles(80)
+        candles += MarketCandle(100.00, 100.24, 99.98, 100.02)
+        candles += MarketCandle(100.02, 100.25, 100.00, 100.04)
+        candles += MarketCandle(100.04, 101.30, 100.00, 101.20)
+        assertEquals(MarketRegime.MOMENTUM_BREAKOUT, MarketRegimeClassifier.classify(candles))
+        val routed = FiveStrategyCoordinator.evaluate(candles)
+        assertEquals("Momentum Breakout", routed.strategyName)
+        assertEquals(SignalDirection.CALL, routed.direction)
+    }
+
+    @Test
     fun chosenEngineWaitDoesNotFallThroughToAnotherEngine() {
         val candles = rangeCandles()
         assertEquals(MarketRegime.RANGE, MarketRegimeClassifier.classify(candles))
