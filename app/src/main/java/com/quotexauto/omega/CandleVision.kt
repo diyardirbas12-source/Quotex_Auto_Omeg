@@ -72,7 +72,7 @@ object CandleVision {
             if (active[x]) {
                 if (start < 0) start = x
                 lastActive = x
-            } else if (start >= 0 && x - lastActive > 1) {
+            } else if (start >= 0 && x - lastActive > 0) {
                 groups.add(start..lastActive)
                 start = -1
                 lastActive = -1
