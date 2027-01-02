@@ -541,6 +541,12 @@ class ScreenAnalyzerService : Service() {
                         visionResult.closedCandles.lastOrNull()
                     )
                 }
+                val inSignalWindow = signalTimingGate.isInPublishWindow(now)
+                val nextIntervalId = intervalId + 1L
+                val strategySelectionIntervalId = StrategySelectionInterval.forFrame(
+                    currentIntervalId = intervalId,
+                    isInPublishWindow = inSignalWindow
+                )
                 val baseDecision = visionResult.preCloseDecision ?: visionResult.decision
                 val selectedDecision = when {
                     activeTimeframe != "M1" -> AtlasStrategyRouter.waitDecision(
@@ -566,7 +572,7 @@ class ScreenAnalyzerService : Service() {
                             closedCandles = visionResult.closedCandles.size
                         ),
                         context = this@ScreenAnalyzerService,
-                        minuteIntervalId = intervalId
+                        minuteIntervalId = strategySelectionIntervalId
                     )
                 }
                 val rawAnalysis = visionResult.copy(
@@ -608,12 +614,10 @@ class ScreenAnalyzerService : Service() {
                     }
                 }
 
-                val inSignalWindow = signalTimingGate.isInPublishWindow(now)
                 val liveCandidate = if (inSignalWindow) {
                     rawAnalysis.preCloseDecision ?: rawAnalysis.decision
                 } else rawAnalysis.decision
                 val hasDirection = liveCandidate.signal == "UP" || liveCandidate.signal == "DOWN"
-                val nextIntervalId = intervalId + 1L
                 val historyReady = activeTimeframe == "M1" &&
                     visionResult.closedCandles.size >= AtlasStrategyRouter.REQUIRED_CANDLES
                 val frameQuality = SignalFrameQualityGate.evaluate(

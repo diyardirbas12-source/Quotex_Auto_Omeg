@@ -245,15 +245,18 @@ object AutoAdaptiveTenMarketClassifier {
         }
 
         val ranges = trueRanges(bars)
-        val atr14 = ranges.takeLast(14).average()
-        val atr40 = ranges.takeLast(40).average()
+        // Exclude the bar being classified from its own ATR baseline. Otherwise a
+        // volatility spike inflates ATR and partially hides its own abnormality.
+        val referenceRanges = ranges.dropLast(1)
+        val atr14 = referenceRanges.takeLast(14).average()
+        val atr40 = referenceRanges.takeLast(40).average()
         if (!atr14.isFinite() || !atr40.isFinite() || atr14 <= 1e-10 || atr40 <= 1e-10) {
             return AutoAdaptiveTenMarketState(AutoAdaptiveTenRegime.INSUFFICIENT_DATA)
         }
 
         val last = bars.last()
         val lastRange = (last.high - last.low).coerceAtLeast(1e-10)
-        val lastRangeAtr = lastRange / atr14
+        val lastRangeAtr = ranges.last() / atr14
         if (lastRangeAtr >= 2.65) {
             return AutoAdaptiveTenMarketState(
                 AutoAdaptiveTenRegime.ABNORMAL_VOLATILITY,

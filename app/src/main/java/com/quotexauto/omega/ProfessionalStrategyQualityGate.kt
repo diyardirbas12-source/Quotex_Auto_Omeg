@@ -82,8 +82,9 @@ object ProfessionalStrategyQualityGate {
         }
 
         val ranges = trueRanges(bars)
-        val atr = ranges.takeLast(14).average()
-        val baselineAtr = ranges.takeLast(40).average()
+        val referenceRanges = ranges.dropLast(1)
+        val atr = referenceRanges.takeLast(14).average()
+        val baselineAtr = referenceRanges.takeLast(40).average()
         if (!atr.isFinite() || !baselineAtr.isFinite() || atr <= 1e-10 || baselineAtr <= 1e-10) {
             return reject(strategyId, family, "تعذر تطبيع البنية باستخدام ATR.")
         }
@@ -179,8 +180,15 @@ object ProfessionalStrategyQualityGate {
             if (direction == "UP") it.close > it.open else it.close < it.open
         }
         val directionalSequence = directionalSequenceCount >= 3
-        val triggerRangeAtr = triggerRange / atr
-        val lastClosedRangeAtr = (bars.last().high - bars.last().low) / atr
+        val triggerTrueRange = max(
+            triggerRange,
+            max(
+                abs(trigger.high - bars.last().close),
+                abs(trigger.low - bars.last().close)
+            )
+        )
+        val triggerRangeAtr = triggerTrueRange / atr
+        val lastClosedRangeAtr = ranges.last() / atr
         val impulse = triggerSupports && triggerBodyRatio >= 0.36 &&
             (triggerBodyAtr >= 0.22 || triggerRangeAtr >= 0.55)
 

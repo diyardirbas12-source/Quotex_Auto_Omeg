@@ -46,6 +46,34 @@ class MinuteAutoSelectionLatchTest {
     }
 
     @Test
+    fun preCloseSelectionIsReusedWhenItsTargetMinuteOpens() {
+        val latch = MinuteAutoSelectionLatch()
+        val prepared = selection("ALLIGATOR", "Alligator")
+
+        val publicationInterval = StrategySelectionInterval.forFrame(
+            currentIntervalId = 100L,
+            isInPublishWindow = true
+        )
+        assertEquals(101L, publicationInterval)
+        assertSame(prepared, latch.lock("EURUSD", publicationInterval, prepared))
+
+        val openingInterval = StrategySelectionInterval.forFrame(
+            currentIntervalId = 101L,
+            isInPublishWindow = false
+        )
+        assertEquals(publicationInterval, openingInterval)
+        assertSame(prepared, latch.current("EURUSD", openingInterval))
+    }
+
+    @Test
+    fun ordinaryFramesKeepTheCurrentMinuteAsTheSelectionKey() {
+        assertEquals(
+            100L,
+            StrategySelectionInterval.forFrame(100L, isInPublishWindow = false)
+        )
+    }
+
+    @Test
     fun pairChangeCannotReusePreviousPairSelection() {
         val latch = MinuteAutoSelectionLatch()
         val first = selection("EMA_TREND", "EMA Trend")

@@ -3,6 +3,17 @@ package com.quotexauto.omega
 import java.util.Locale
 
 /**
+ * During the final publication window the current candle is about to expire,
+ * so AUTO must lock its choice against the next target interval. On ordinary
+ * frames the current interval remains the key. At the next open, that target
+ * interval becomes current and the existing lock is reused.
+ */
+internal object StrategySelectionInterval {
+    fun forFrame(currentIntervalId: Long, isInPublishWindow: Boolean): Long =
+        if (isInPublishWindow) currentIntervalId + 1L else currentIntervalId
+}
+
+/**
  * Holds the first valid AUTO engine selection for one source M1 interval.
  * Null/WAIT selections are deliberately not latched: AUTO may keep scanning
  * until an eligible setup appears, then the selected engine remains fixed.

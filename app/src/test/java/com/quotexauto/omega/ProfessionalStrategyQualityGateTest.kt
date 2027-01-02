@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.sin
 
 class ProfessionalStrategyQualityGateTest {
     @Test
@@ -103,6 +105,27 @@ class ProfessionalStrategyQualityGateTest {
         assertTrue("Breakout profile rejected: ${breakout.reason}", breakout.accepted)
         assertTrue("Range profile rejected: ${meanReversion.reason}", meanReversion.accepted)
         assertTrue("Reversal profile rejected: ${reversal.reason}", reversal.accepted)
+    }
+
+    @Test
+    fun manualStrategyCannotPassAnAbnormallyExpandedLastClosedCandle() {
+        val bars = trendBars(80).toMutableList()
+        val last = bars.last()
+        bars[bars.lastIndex] = candle(
+            last.x, last.open, last.close,
+            last.close + 0.02, last.open - 0.02
+        )
+        val trigger = candle(
+            last.x + 1, bars.last().close,
+            bars.last().close + 0.001,
+            bars.last().close + 0.0014,
+            bars.last().close - 0.0069
+        )
+        val assessment = ProfessionalStrategyQualityGate.evaluate(
+            "T01", bars, trigger, decision("UP", "Donchian Trend Continuation")
+        )
+        assertFalse(assessment.accepted)
+        assertTrue(assessment.blockers.any { it.contains("الشمعة المغلقة الأخيرة شاذة الحجم") })
     }
 
     @Test
