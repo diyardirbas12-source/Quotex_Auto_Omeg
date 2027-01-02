@@ -3,6 +3,7 @@
 ## Required automated checks
 
 - Assemble the Android debug APK.
+- Verify strategy-specific history gates: general 30, Bollinger Squeeze 42, Range Mean Reversion 40, Trend 55, MTF 75.
 - Run JVM unit tests for the seven-strategy catalogue, insufficient history, invalid OHLC, flat-market no-trade behavior, standalone pattern detectors for each new engine, regime-first routing, no-fallback behavior, support/resistance rejection, false-breakout confirmation, and the MTF history gate.
 - Run Android lint.
 

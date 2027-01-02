@@ -126,6 +126,23 @@ class SevenStrategyRoutingTest {
     }
 
     @Test
+    fun momentumEngineCanEvaluateWithThirtyClosedCandles() {
+        val candles = flatCandles(30)
+        candles += MarketCandle(100.00, 101.25, 99.98, 101.15)
+        assertEquals(MarketRegime.MOMENTUM_BREAKOUT, MarketRegimeClassifier.classify(candles))
+        val decision = FiveStrategyCoordinator.evaluate(candles)
+        assertEquals("Momentum Breakout", decision.strategyName)
+        assertEquals(SignalDirection.CALL, decision.direction)
+    }
+
+    @Test
+    fun rangeEngineCanClassifyWithFortyClosedCandles() {
+        val candles = rangeCandles(40)
+        assertTrue(RangeMeanReversionEngine.isRangeMarket(candles))
+        assertEquals(MarketRegime.RANGE, MarketRegimeClassifier.classify(candles))
+    }
+
+    @Test
     fun newEnginesRejectInsufficientOrInvalidHistory() {
         val short = flatCandles(40)
         assertNull(RangeMeanReversionEngine.evaluatePattern(

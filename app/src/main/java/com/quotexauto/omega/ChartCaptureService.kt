@@ -53,8 +53,6 @@ class ChartCaptureService : Service() {
     private var lastAnalysisElapsed = 0L
     private var lastProcessedFingerprint = ""
     private var lockedBarDecision: FiveStrategyDecision? = null
-    private var lastSignalDirection = SignalDirection.WAIT
-    private var lastSignalMinuteId = Long.MIN_VALUE
     private var lastSignalAt = 0L
     private var currentMode = SignalMode.ACTIVE
 
@@ -291,22 +289,8 @@ class ChartCaptureService : Service() {
         if (fingerprint == lastProcessedFingerprint && lockedBarDecision != null) {
             visibleDecision = lockedBarDecision!!
         } else {
-            var nextDecision = decision
-            val minuteId = now / 60_000L
-            val sameDirectionTooSoon = decision.hasSignal &&
-                decision.direction == lastSignalDirection &&
-                lastSignalMinuteId != Long.MIN_VALUE &&
-                minuteId - lastSignalMinuteId < 2L
-            if (sameDirectionTooSoon) {
-                nextDecision = decision.copy(
-                    direction = SignalDirection.WAIT,
-                    score = 0,
-                    reason = "تم تثبيت WAIT: توجد إشارة سابقة في الاتجاه نفسه ضمن آخر دقيقتين."
-                )
-            }
+            val nextDecision = decision
             if (nextDecision.hasSignal) {
-                lastSignalDirection = nextDecision.direction
-                lastSignalMinuteId = minuteId
                 lastSignalAt = now
             }
             lastProcessedFingerprint = fingerprint
@@ -376,7 +360,7 @@ class ChartCaptureService : Service() {
             SignalDirection.PUT -> "PUT  ↓"
             SignalDirection.WAIT -> "WAIT"
         }
-        view.text = "FIVE  •  " + state.pattern.substringBefore(" • ") + "  •  " + direction + "  •  " + state.score + "/100"
+        view.text = "SEVEN  •  " + state.pattern.substringBefore(" • ") + "  •  " + direction + "  •  " + state.score + "/100"
         val color = when (state.direction) {
             SignalDirection.CALL -> android.graphics.Color.rgb(45, 205, 143)
             SignalDirection.PUT -> android.graphics.Color.rgb(255, 91, 107)

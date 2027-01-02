@@ -28,7 +28,7 @@ class FiveStrategyEngineTest {
 
     @Test
     fun insufficientHistoryNeverProducesASignal() {
-        val result = FiveStrategyCoordinator.evaluate(flat(54))
+        val result = FiveStrategyCoordinator.evaluate(flat(29))
         assertEquals(SignalDirection.WAIT, result.direction)
         assertEquals(MarketRegime.INSUFFICIENT, result.regime)
     }

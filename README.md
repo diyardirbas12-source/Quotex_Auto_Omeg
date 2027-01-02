@@ -29,7 +29,7 @@ Each named strategy has its own detector and independently callable entry-patter
 
 ## Signal rules and limits
 
-- Only closed candles are evaluated; the rightmost forming candle is excluded.
+- Only closed candles are evaluated; the rightmost forming candle is excluded. General engines start from 30 closed candles; Bollinger Squeeze needs 42, Range Mean Reversion 40, Trend Following 55, and Multi-Timeframe 75.
 - A CALL/PUT decision is locked to the latest closed-bar fingerprint so repeated screen frames do not change its direction. A new closed candle permits a new analysis.
 - OHLC is estimated locally from screen pixels and candle colors. It is not broker-native data and may be inaccurate.
 - M5 and M15 are aggregated from consecutive visible M1 candles. They are not independent broker feeds; gaps or missing candles can reduce their validity.

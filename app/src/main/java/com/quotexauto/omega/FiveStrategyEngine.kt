@@ -116,7 +116,7 @@ object PriceMath {
  * voting, averaging, or cross-engine aggregation is permitted.
  */
 object FiveStrategyCoordinator {
-    const val MIN_CANDLES = 55
+    const val MIN_CANDLES = 30
     const val MTF_MIN_CANDLES = 75
     val STRATEGY_NAMES = listOf(
         "Trend Following + Pullback",
@@ -309,7 +309,7 @@ object SupportResistanceEngine {
     }
 
     fun evaluatePattern(candles: List<MarketCandle>, pattern: SupportResistancePattern): FiveStrategyDecision? {
-        if (candles.size < 55 || candles.any { !it.isValid() }) return null
+        if (candles.size < 30 || candles.any { !it.isValid() }) return null
         val i = candles.lastIndex
         val last = candles[i]
         val atr = PriceMath.atr(candles)
@@ -406,7 +406,7 @@ object FalseBreakoutEngine {
     }
 
     fun evaluatePattern(candles: List<MarketCandle>, pattern: FalseBreakoutPattern): FiveStrategyDecision? {
-        if (candles.size < 55 || candles.any { !it.isValid() }) return null
+        if (candles.size < 30 || candles.any { !it.isValid() }) return null
         val atr = PriceMath.atr(candles)
         if (!atr.isFinite() || atr <= 1e-9) return null
         val sweep = when (pattern) {
@@ -468,7 +468,7 @@ object FalseBreakoutEngine {
     }
 
     private fun twoCandleSweep(candles: List<MarketCandle>, atr: Double): Sweep? {
-        if (candles.size < 56) return null
+        if (candles.size < 14) return null
         val sweepBar = candles[candles.lastIndex - 1]
         val last = candles.last()
         val prior = candles.dropLast(2).takeLast(12)
@@ -518,7 +518,7 @@ object BollingerSqueezeEngine {
     }
 
     fun evaluatePattern(candles: List<MarketCandle>, pattern: BollingerSqueezePattern): FiveStrategyDecision? {
-        if (candles.size < 55 || candles.any { !it.isValid() }) return null
+        if (candles.size < 42 || candles.any { !it.isValid() }) return null
         val i = candles.lastIndex
         val last = candles[i]
         val atr = PriceMath.atr(candles)
@@ -573,7 +573,7 @@ object BollingerSqueezeEngine {
     }
 
     fun hasReleaseContext(candles: List<MarketCandle>): Boolean {
-        if (candles.size < 55 || candles.any { !it.isValid() }) return false
+        if (candles.size < 42 || candles.any { !it.isValid() }) return false
         val i = candles.lastIndex
         val atr = PriceMath.atr(candles)
         if (!atr.isFinite() || atr <= 1e-9) return false
@@ -791,7 +791,7 @@ object RangeMeanReversionEngine {
     )
 
     fun isRangeMarket(candles: List<MarketCandle>): Boolean {
-        if (candles.size < 55 || candles.any { !it.isValid() }) return false
+        if (candles.size < 40 || candles.any { !it.isValid() }) return false
         val sample = candles.takeLast(24)
         val path = sample.zipWithNext { a, b -> abs(b.close - a.close) }.sum()
         if (path <= 1e-9) return false
@@ -802,10 +802,10 @@ object RangeMeanReversionEngine {
         val widthAtr = (window.maxOf { it.high } - window.minOf { it.low }) / atr
         val closes = candles.map { it.close }
         val ema20 = PriceMath.ema(closes, 20)
-        val ema50 = PriceMath.ema(closes, 50)
+        val ema34 = PriceMath.ema(closes, 34)
         val i = closes.lastIndex
         val slopeAtr = abs(ema20[i] - ema20[i - 5]) / atr
-        val separationAtr = abs(ema20[i] - ema50[i]) / atr
+        val separationAtr = abs(ema20[i] - ema34[i]) / atr
         return efficiency <= 0.30 && slopeAtr <= 0.24 &&
             separationAtr <= 0.60 && widthAtr in 1.60..10.0
     }
@@ -826,7 +826,7 @@ object RangeMeanReversionEngine {
         candles: List<MarketCandle>,
         pattern: RangeMeanReversionPattern
     ): FiveStrategyDecision? {
-        if (candles.size < 55 || candles.any { !it.isValid() } ||
+        if (candles.size < 40 || candles.any { !it.isValid() } ||
             !isRangeMarket(candles)
         ) return null
         val box = rangeBox(candles) ?: return null
@@ -887,8 +887,8 @@ object RangeMeanReversionEngine {
     }
 
     private fun rangeBox(candles: List<MarketCandle>): RangeBox? {
-        val prior = candles.dropLast(1).takeLast(40)
-        if (prior.size < 30) return null
+        val prior = candles.dropLast(1).takeLast(30)
+        if (prior.size < 25) return null
         val atr = PriceMath.atr(candles)
         if (!atr.isFinite() || atr <= 1e-9) return null
         val closes = prior.map { it.close }
@@ -935,7 +935,7 @@ object MomentumBreakoutEngine {
     }
 
     fun hasImpulseContext(candles: List<MarketCandle>): Boolean {
-        if (candles.size < 55 || candles.any { !it.isValid() }) return false
+        if (candles.size < 30 || candles.any { !it.isValid() }) return false
         val atr = PriceMath.atr(candles)
         if (!atr.isFinite() || atr <= 1e-9) return false
         val i = candles.lastIndex
@@ -948,7 +948,7 @@ object MomentumBreakoutEngine {
             bodyAtr >= 0.50 && PriceMath.candlePosition(last) <= 0.28
         if (upBreak || downBreak) return true
 
-        if (candles.size >= 56) {
+        if (candles.size >= 22) {
             val breakout = candles[i - 1]
             val levels = candles.dropLast(2).takeLast(20)
             val levelHigh = levels.maxOf { it.high }
@@ -1000,7 +1000,7 @@ object MomentumBreakoutEngine {
         candles: List<MarketCandle>,
         pattern: MomentumBreakoutPattern
     ): FiveStrategyDecision? {
-        if (candles.size < 55 || candles.any { !it.isValid() }) return null
+        if (candles.size < 30 || candles.any { !it.isValid() }) return null
         val i = candles.lastIndex
         val last = candles[i]
         val atr = PriceMath.atr(candles)
@@ -1015,7 +1015,7 @@ object MomentumBreakoutEngine {
                     last.close > last.open && bodyAtr >= 0.50 &&
                     PriceMath.candlePosition(last) >= 0.72
             MomentumBreakoutPattern.BREAKOUT_RETEST -> {
-                if (candles.size < 56) false else {
+                if (candles.size < 22) false else {
                     val breakout = candles[i - 1]
                     val level = candles.dropLast(2).takeLast(20).maxOf { it.high }
                     breakout.close > level + atr * 0.04 &&
@@ -1110,7 +1110,7 @@ object MarketRegimeClassifier {
     }
 
     private fun hasSweepContext(candles: List<MarketCandle>): Boolean {
-        if (candles.size < 55) return false
+        if (candles.size < 30) return false
         val last = candles.last()
         val atr = PriceMath.atr(candles)
         if (!atr.isFinite() || atr <= 1e-9) return false

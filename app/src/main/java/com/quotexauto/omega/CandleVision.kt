@@ -53,8 +53,8 @@ object CandleVision {
                 val red = (pixel shr 16) and 0xFF
                 val green = (pixel shr 8) and 0xFF
                 val blue = pixel and 0xFF
-                val isGreen = green >= 82 && green > red * 1.20 && green > blue * 1.05
-                val isRed = red >= 88 && red > green * 1.20 && red > blue * 1.12
+                val isGreen = green >= 60 && green - red >= 16 && green - blue >= 8
+                val isRed = red >= 60 && red - green >= 16 && red - blue >= 12
                 if (isGreen || isRed) {
                     counts[x]++
                     if (isGreen) greenCounts[x]++ else redCounts[x]++
@@ -72,7 +72,7 @@ object CandleVision {
             if (active[x]) {
                 if (start < 0) start = x
                 lastActive = x
-            } else if (start >= 0 && x - lastActive > 2) {
+            } else if (start >= 0 && x - lastActive > 1) {
                 groups.add(start..lastActive)
                 start = -1
                 lastActive = -1
@@ -103,8 +103,8 @@ object CandleVision {
                     val pr = (pixel shr 16) and 0xFF
                     val pg = (pixel shr 8) and 0xFF
                     val pb = pixel and 0xFF
-                    if ((pg >= 82 && pg > pr * 1.20 && pg > pb * 1.05) ||
-                        (pr >= 88 && pr > pg * 1.20 && pr > pb * 1.12)
+                    if ((pg >= 60 && pg - pr >= 16 && pg - pb >= 8) ||
+                        (pr >= 60 && pr - pg >= 16 && pr - pb >= 12)
                     ) rowHits[y - top]++
                 }
             }
@@ -146,7 +146,7 @@ object CandleVision {
         val ordered = result.sortedBy { it.first }
             .fold(mutableListOf<Pair<Int, MarketCandle>>()) { acc, item ->
                 val previous = acc.lastOrNull()
-                if (previous == null || item.first - previous.first > 2) {
+                if (previous == null || item.first - previous.first > 1) {
                     acc.add(item)
                 } else if (item.second.high - item.second.low >
                     previous.second.high - previous.second.low
@@ -158,7 +158,7 @@ object CandleVision {
 
         val reason = when {
             ordered.size < FiveStrategyCoordinator.MIN_CANDLES + 1 ->
-                "اكتُشفت " + ordered.size + " شمعة فقط؛ اعرض 56 شمعة M1 أو أكثر واضبط منطقة الرسم."
+                "اكتُشفت " + ordered.size + " شمعة فقط؛ اعرض 31 شمعة مرئية على الأقل (30 مغلقة + الحالية) واضبط منطقة الرسم."
             else -> "تم اكتشاف " + ordered.size + " شمعة مرئية؛ استُبعدت أحدث شمعة لأنها قد تكون غير مكتملة."
         }
         return CandleVisionResult(ordered, reason)
