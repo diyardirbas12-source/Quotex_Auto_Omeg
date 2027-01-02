@@ -34,8 +34,8 @@ import android.widget.TextView
 
 class AlligatorCaptureService : Service() {
     companion object {
-        const val ACTION_START = "com.quotexauto.alligator.START"
-        const val ACTION_STOP = "com.quotexauto.alligator.STOP"
+        const val ACTION_START = "com.quotexauto.fivestrat.START"
+        const val ACTION_STOP = "com.quotexauto.fivestrat.STOP"
         const val EXTRA_RESULT_CODE = "projection_result_code"
         const val EXTRA_DATA = "projection_data"
         private const val CHANNEL_ID = "alligator_capture"
@@ -51,7 +51,8 @@ class AlligatorCaptureService : Service() {
     private var overlay: TextView? = null
     private var windowManager: WindowManager? = null
     private var lastAnalysisElapsed = 0L
-    private var lastSignalFingerprint = ""
+    private var lastProcessedFingerprint = ""
+    private var lockedBarDecision: FiveStrategyDecision? = null
     private var lastSignalDirection = AlligatorDirection.WAIT
     private var lastSignalMinuteId = Long.MIN_VALUE
     private var lastSignalAt = 0L
@@ -89,7 +90,7 @@ class AlligatorCaptureService : Service() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Alligator Quotex", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(CHANNEL_ID, "Five Strategy Quotex", NotificationManager.IMPORTANCE_LOW)
             )
         }
         val openApp = PendingIntent.getActivity(
@@ -99,7 +100,7 @@ class AlligatorCaptureService : Service() {
         )
         val notification: Notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("Alligator Quotex يعمل")
+                .setContentTitle("Five Strategy Quotex يعمل")
                 .setContentText("تحليل محلي لشاشة مخطط M1")
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentIntent(openApp)
@@ -262,7 +263,7 @@ class AlligatorCaptureService : Service() {
     private fun analyzeFrame(bitmap: Bitmap) {
         currentMode = AlligatorStateStore.read(this).mode
         val vision = CandleVision.extract(bitmap, ChartRegionStore.read(this))
-        if (vision.candles.size < AlligatorEngine.MIN_CANDLES + 1) {
+        if (vision.candles.size < FiveStrategyCoordinator.MIN_CANDLES + 1) {
             updateState(AlligatorUiState(
                 active = true,
                 reason = vision.reason,
@@ -275,7 +276,7 @@ class AlligatorCaptureService : Service() {
 
         // Exclude the rightmost candle because it may still be forming.
         val closed = vision.candles.dropLast(1)
-        val decision = AlligatorEngine.evaluate(closed, currentMode)
+        val decision = FiveStrategyCoordinator.evaluate(closed, currentMode)
         val now = System.currentTimeMillis()
         val fingerprint = closed.takeLast(4).joinToString("|") { candle ->
             String.format(
@@ -284,33 +285,41 @@ class AlligatorCaptureService : Service() {
             )
         }
 
-        var visibleDecision = decision
-        if (decision.hasSignal) {
+        // Lock the decision to the latest closed-bar fingerprint. Repeated screen
+        // frames cannot make a published CALL/PUT flicker into WAIT.
+        val visibleDecision: FiveStrategyDecision
+        if (fingerprint == lastProcessedFingerprint && lockedBarDecision != null) {
+            visibleDecision = lockedBarDecision!!
+        } else {
+            var nextDecision = decision
             val minuteId = now / 60_000L
-            val repeatedSameBar = fingerprint == lastSignalFingerprint
-            val sameDirectionTooSoon = decision.direction == lastSignalDirection &&
+            val sameDirectionTooSoon = decision.hasSignal &&
+                decision.direction == lastSignalDirection &&
                 lastSignalMinuteId != Long.MIN_VALUE &&
                 minuteId - lastSignalMinuteId < 2L
-            if (repeatedSameBar || sameDirectionTooSoon) {
-                visibleDecision = AlligatorDecision(
-                    AlligatorDirection.WAIT, 0, null, decision.mouthState,
-                    if (repeatedSameBar) "تم منع تكرار الإشارة على الشمعة نفسها."
-                    else "تم منع تكرار الاتجاه خلال شمعة M1 واحدة."
+            if (sameDirectionTooSoon) {
+                nextDecision = decision.copy(
+                    direction = AlligatorDirection.WAIT,
+                    score = 0,
+                    reason = "تم تثبيت WAIT: توجد إشارة سابقة في الاتجاه نفسه ضمن آخر دقيقتين."
                 )
-            } else {
-                lastSignalFingerprint = fingerprint
-                lastSignalDirection = decision.direction
+            }
+            if (nextDecision.hasSignal) {
+                lastSignalDirection = nextDecision.direction
                 lastSignalMinuteId = minuteId
                 lastSignalAt = now
             }
+            lastProcessedFingerprint = fingerprint
+            lockedBarDecision = nextDecision
+            visibleDecision = nextDecision
         }
 
         updateState(AlligatorUiState(
             active = true,
             direction = visibleDecision.direction,
             score = visibleDecision.score,
-            pattern = visibleDecision.pattern?.label ?: "",
-            mouthState = visibleDecision.mouthState,
+            pattern = visibleDecision.strategyName + " • " + visibleDecision.setup,
+            mouthState = visibleDecision.regime.label,
             reason = visibleDecision.reason,
             candleCount = closed.size,
             mode = currentMode,
@@ -367,7 +376,7 @@ class AlligatorCaptureService : Service() {
             AlligatorDirection.PUT -> "PUT  ↓"
             AlligatorDirection.WAIT -> "WAIT"
         }
-        view.text = "ALLIGATOR  •  " + direction + "  •  " + state.score + "/100"
+        view.text = "FIVE  •  " + state.pattern.substringBefore(" • ") + "  •  " + direction + "  •  " + state.score + "/100"
         val color = when (state.direction) {
             AlligatorDirection.CALL -> android.graphics.Color.rgb(45, 205, 143)
             AlligatorDirection.PUT -> android.graphics.Color.rgb(255, 91, 107)

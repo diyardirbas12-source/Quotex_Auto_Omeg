@@ -7,7 +7,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Alligator Quotex"
+        android:label="Five Strategy Quotex"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
         <activity

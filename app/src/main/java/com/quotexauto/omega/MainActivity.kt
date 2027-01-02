@@ -116,18 +116,18 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            "ALLIGATOR QUOTEX",
+                            "FIVE STRATEGY QUOTEX",
                             color = accent,
                             fontSize = 25.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "WILLIAMS ALLIGATOR ONLY  •  M1  •  LOCAL SCREEN ANALYSIS",
+                            "5 INDEPENDENT ENGINES  •  AUTO REGIME ROUTER  •  M1",
                             color = Color.LightGray,
                             fontSize = 10.sp
                         )
                         Text(
-                            "تطبيق مستقل عن Q-ENGINE السابق. لا توجد داخله استراتيجيات أخرى أو تصويت بين مؤشرات.",
+                            "خمسة محركات مستقلة؛ يختار المصنّف محركاً واحداً بحسب حالة السوق دون تصويت أو دمج استراتيجيات.",
                             color = Color.White,
                             fontSize = 12.sp
                         )
@@ -174,7 +174,7 @@ class MainActivity : ComponentActivity() {
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
-                                Text("حالة التمساح: " + state.mouthState, color = Color.White, fontSize = 13.sp)
+                                Text("حالة السوق: " + state.mouthState, color = Color.White, fontSize = 13.sp)
                                 Text("الشموع المرئية: " + state.candleCount, color = Color.LightGray, fontSize = 11.sp)
                                 Text("آخر تحديث: " + updateText, color = Color.LightGray, fontSize = 10.sp)
                                 Surface(
@@ -194,11 +194,26 @@ class MainActivity : ComponentActivity() {
                         Card(colors = CardDefaults.cardColors(containerColor = panel)) {
                             Column(
                                 Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Text("المحركات الخمسة المستقلة", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("1. Williams Alligator — الاتجاه القوي واستمراره", color = Color.White, fontSize = 11.sp)
+                                Text("2. EMA Pullback — رجوع السعر داخل اتجاه منتظم", color = Color.White, fontSize = 11.sp)
+                                Text("3. Bollinger Reversal — انعكاس السوق العرضي", color = Color.White, fontSize = 11.sp)
+                                Text("4. Donchian Breakout — اختراق إغلاق القناة السابقة", color = Color.White, fontSize = 11.sp)
+                                Text("5. False Breakout / Swing Sweep — اختراق كاذب وسحب سيولة", color = Color.White, fontSize = 11.sp)
+                                Text("المصنّف لا يجمع نتائجها: يختار واحداً فقط، وإذا لم يؤكد الإعداد تظهر WAIT.", color = Color.LightGray, fontSize = 10.sp)
+                            }
+                        }
+
+                        Card(colors = CardDefaults.cardColors(containerColor = panel)) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("قوة الانتقاء", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("وضع الانتقاء", color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    "النمط النشط يوازن عدد الفرص وجودتها. تغيير الحساسية لا يلغي شروط ترتيب خطوط التمساح أو تأكيد الشمعة.",
+                                    "يُختار محرك واحد وفق بنية السوق. الأوضاع تغيّر الحد الأدنى للجودة فقط ولا تدمج المحركات أو تسمح بالتصويت بينها.",
                                     color = Color.LightGray,
                                     fontSize = 11.sp
                                 )
@@ -276,7 +291,7 @@ class MainActivity : ComponentActivity() {
 
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "طريقة الاستخدام: افتح Quotex، اختر مخطط الشموع M1، أظهر 37 شمعة أو أكثر، ثم ابدأ مشاركة الشاشة. امنح صلاحية النافذة العائمة ليظهر CALL/PUT فوق Quotex.",
+                            "طريقة الاستخدام: افتح Quotex على مخطط شموع M1، أظهر 56 شمعة أو أكثر، اضبط منطقة الرسم، ثم ابدأ مشاركة الشاشة واسمح بالنافذة العائمة.",
                             color = Color.LightGray,
                             fontSize = 11.sp
                         )

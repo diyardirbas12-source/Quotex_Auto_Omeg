@@ -16,7 +16,7 @@ data class AlligatorUiState(
 )
 
 object AlligatorStateStore {
-    private const val PREFS = "alligator_only_state"
+    private const val PREFS = "five_strategy_state"
 
     fun write(context: Context, state: AlligatorUiState) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -69,7 +69,7 @@ object AlligatorStateStore {
 }
 
 object ChartRegionStore {
-    private const val PREFS = "alligator_chart_region"
+    private const val PREFS = "five_strategy_chart_region"
 
     fun read(context: Context): ChartRegion {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

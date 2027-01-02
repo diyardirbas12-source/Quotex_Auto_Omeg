@@ -157,8 +157,8 @@ object CandleVision {
             }.map { it.second }
 
         val reason = when {
-            ordered.size < AlligatorEngine.MIN_CANDLES + 1 ->
-                "اكتُشفت " + ordered.size + " شمعة فقط؛ اعرض 37 شمعة أو أكثر واضبط منطقة الرسم."
+            ordered.size < FiveStrategyCoordinator.MIN_CANDLES + 1 ->
+                "اكتُشفت " + ordered.size + " شمعة فقط؛ اعرض 56 شمعة أو أكثر واضبط منطقة الرسم."
             else -> "تم اكتشاف " + ordered.size + " شمعة مرئية؛ استُبعدت أحدث شمعة لأنها قد تكون غير مكتملة."
         }
         return CandleVisionResult(ordered, reason)
